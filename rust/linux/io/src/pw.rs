@@ -50,6 +50,8 @@ unsafe extern "C" {
         channels: u32,
         position: *const c_char,
         rate: u32,
+        quantum: u32,
+        drives: c_int,
         error: *mut c_int,
     ) -> *mut c_void;
     fn rl_pw_destroy_proxy(pw: *mut c_void, proxy: *mut c_void);
@@ -69,6 +71,11 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn rl_pw_stream_close(stream: *mut c_void);
 }
+
+/// One 5 ms packet at 48 kHz per cycle of the host's own sinks. PipeWire rounds what a stream asks
+/// for down to a power of two, and with 256 frames up to a packet waited for the next cycle and
+/// packets left 5.3 and 0 ms apart. Only a forced quantum may be another number.
+const SINK_QUANTUM: u32 = 240;
 
 /// A device or a program's stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -175,6 +182,12 @@ fn position_text(channels: usize) -> String {
         .map(|(name, _)| *name)
         .collect();
     names.join(",")
+}
+
+/// Whether the server has the clock that drives nodes without a device. Its configuration can leave
+/// the clock out, and a sink that does not drive itself would then never play.
+fn server_clock(nodes: &[Node]) -> bool {
+    nodes.iter().any(|node| node.name == "Dummy-Driver")
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -353,7 +366,8 @@ impl Connection {
             value.as_deref(),
         )
     }
-    /// A sink that plays nowhere, gone with the value or this process.
+    /// A sink that plays nowhere, gone with the value or this process. Programs on it play
+    /// [`SINK_QUANTUM`] frames per cycle.
     pub(crate) fn create_sink(
         self: &Arc<Self>,
         name: &str,
@@ -375,6 +389,8 @@ impl Connection {
                 channels as u32,
                 position.as_ptr(),
                 48_000,
+                SINK_QUANTUM,
+                (!server_clock(&self.nodes())).into(),
                 &mut error,
             )
         };
@@ -568,6 +584,16 @@ pub(crate) fn existing() -> Weak<Connection> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_sink_drives_itself_only_without_the_servers_clock() {
+        let node = |name: &str| Node {
+            name: name.into(),
+            ..std::default::Default::default()
+        };
+        assert!(server_clock(&[node("speakers"), node("Dummy-Driver")]));
+        assert!(!server_clock(&[node("speakers")]));
+        assert!(!server_clock(&[]));
+    }
     #[test]
     fn speaker_masks_follow_the_channel_order() {
         assert_eq!(mask(&positions(2)), 0x3);

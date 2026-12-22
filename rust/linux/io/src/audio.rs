@@ -13,7 +13,8 @@ use samples::CaptureSamples;
 
 /// What capture asks the graph for: 5.3 ms, where Windows delivers every 10 ms. The whole desktop
 /// runs at the pace of its quickest program and PipeWire rounds down to a power of two, so half
-/// of this makes games crackle and drops sound on a busy PC.
+/// of this makes games crackle and drops sound on a busy PC. The host's own sinks set a pace
+/// of their own (`pw::SINK_QUANTUM`), which wins over this; a real device keeps this one.
 const LATENCY_FRAMES: u32 = 256;
 /// The most the host lets wait; a reader later than this lost what came before.
 const ROOM: Duration = Duration::from_millis(200);
