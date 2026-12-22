@@ -1,6 +1,71 @@
 //! USB/IP client side: the kernel's own `vhci_hcd` through the `usbip` tool.
 use anyhow::{Context, Result, bail};
-use std::{path::PathBuf, process::Command};
+use butterpollo_input_policy::usbip::{BUS_ID, Device, Export};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
+
+/// The `usbip` tool, when this user may attach devices with it.
+pub(crate) fn usbip_exe() -> Option<PathBuf> {
+    UsbipDriver::find().map(|driver| driver.tool)
+}
+pub(super) fn usbip_available_cached() -> bool {
+    usbip_exe().is_some()
+}
+
+/// An attached device; dropping it detaches its own port.
+pub(super) struct UsbPad<D: Device> {
+    pub(super) export: Option<Export<D>>,
+    driver: Option<UsbipDriver>,
+    port: u32,
+}
+/// The gamepad thread's priority for a USB/IP server thread, for as long as it runs.
+fn input_priority() -> Box<dyn std::any::Any> {
+    // Test servers must not raise their priority.
+    #[cfg(not(test))]
+    let priority: Box<dyn std::any::Any> = Box::new(crate::os_helpers::InputPriority::enter());
+    #[cfg(test)]
+    let priority: Box<dyn std::any::Any> = Box::new(());
+    priority
+}
+impl<D: Device> UsbPad<D> {
+    /// Serves a device on loopback and attaches it.
+    pub(super) fn plug(exe: &Path, device: D, period: Duration) -> Result<Self> {
+        let export = Export::listen_started(device, period, input_priority)
+            .context("starting the USB/IP server")?;
+        let driver = UsbipDriver {
+            tool: exe.to_owned(),
+        };
+        let port = driver.attach(export.port(), BUS_ID)?;
+        Ok(Self {
+            export: Some(export),
+            driver: Some(driver),
+            port,
+        })
+    }
+    pub(super) fn port(&self) -> u32 {
+        self.port
+    }
+    #[cfg(test)]
+    pub(super) fn stub() -> Self {
+        Self {
+            export: None,
+            driver: None,
+            port: 0,
+        }
+    }
+}
+impl<D: Device> Drop for UsbPad<D> {
+    fn drop(&mut self) {
+        if let Some(driver) = &self.driver
+            && let Err(error) = driver.detach(self.port, 0, BUS_ID)
+        {
+            tracing::warn!(error = format!("{error:#}"), "USB controller detach failed");
+        }
+    }
+}
 
 pub struct UsbipDriver {
     tool: PathBuf,

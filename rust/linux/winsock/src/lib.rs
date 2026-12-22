@@ -19,12 +19,33 @@ pub mod core {
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct GUID(pub u128);
-    /// The last failed call's error.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[repr(transparent)]
+    pub struct HRESULT(pub i32);
+    /// A failed call's error, or a virtual device's refusal with the code the Windows driver
+    /// gives it.
     #[derive(Debug)]
-    pub struct Error(std::io::Error);
+    pub struct Error(std::io::Error, HRESULT);
     impl Error {
+        pub fn new(code: HRESULT, message: impl Into<String>) -> Self {
+            Self(std::io::Error::other(message.into()), code)
+        }
         pub fn from_thread() -> Self {
-            Self(std::io::Error::last_os_error())
+            std::io::Error::last_os_error().into()
+        }
+        pub fn code(&self) -> HRESULT {
+            self.1
+        }
+    }
+    impl From<std::io::Error> for Error {
+        /// The code is a general failure's: no caller tells Linux errors apart by it.
+        fn from(error: std::io::Error) -> Self {
+            Self(error, HRESULT(0x8000_4005_u32 as i32))
+        }
+    }
+    impl From<HRESULT> for Error {
+        fn from(code: HRESULT) -> Self {
+            Self::new(code, format!("error {:#010x}", code.0))
         }
     }
     impl std::fmt::Display for Error {
@@ -53,6 +74,20 @@ pub mod Win32 {
                 Self(!fd)
             }
         }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct WIN32_ERROR(pub u32);
+        impl WIN32_ERROR {
+            pub const fn to_hresult(self) -> crate::core::HRESULT {
+                crate::core::HRESULT((self.0 & 0xffff | 0x8007_0000) as i32)
+            }
+        }
+        pub const E_HANDLE: crate::core::HRESULT = WIN32_ERROR(6).to_hresult();
+        pub const ERROR_INVALID_FUNCTION: WIN32_ERROR = WIN32_ERROR(1);
+        pub const ERROR_NOT_SUPPORTED: WIN32_ERROR = WIN32_ERROR(50);
+        pub const ERROR_NO_MORE_ITEMS: WIN32_ERROR = WIN32_ERROR(259);
+        pub const ERROR_NOT_FOUND: WIN32_ERROR = WIN32_ERROR(1168);
+        pub const ERROR_DRIVER_PROCESS_TERMINATED: WIN32_ERROR = WIN32_ERROR(1291);
+        pub const ERROR_DEVICE_REMOVED: WIN32_ERROR = WIN32_ERROR(1617);
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct WAIT_EVENT(pub u32);
         pub const WAIT_OBJECT_0: WAIT_EVENT = WAIT_EVENT(0);
