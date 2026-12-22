@@ -259,6 +259,9 @@ struct Sending {
     /// When the first part was ready, which the send queue is counted from.
     prepared: Instant,
     bps: u64,
+    /// The stream's wire demand when the first batch may hold an average picture
+    /// ([`network_pacing::opening_burst_payload_limit`]).
+    opening_burst: Option<u64>,
     packets: usize,
     frame_bytes: usize,
     wire_bytes: usize,
@@ -389,6 +392,15 @@ impl Transport<'_> {
             );
         }
         self.send_buffer.fit(&self.socket, bps);
+        // Only where the adaptive controller found room above the demand for a client it knows is
+        // behind an access point. Keyframes and repairs stay spread.
+        let opening_burst = (cfg!(target_os = "linux")
+            && !frame.idr
+            && !frame.after_invalidation
+            && configured_kbps == 0
+            && s.client_wireless()
+            && s.automatic_pacing_enabled())
+        .then_some(needed);
         s.stats
             .video_frame
             .store(u64::from(frame.wire_frame) + 1, Ordering::Release);
@@ -414,6 +426,7 @@ impl Transport<'_> {
             dequeued,
             prepared: frame.prepared,
             bps,
+            opening_burst,
             packets: 0,
             frame_bytes: 0,
             wire_bytes: 0,
@@ -621,6 +634,17 @@ impl Transport<'_> {
             max_batch,
             period,
         );
+        let opening = cur.opening_burst.map_or(budget, |needed| {
+            network_pacing::opening_burst_payload_limit(
+                bps,
+                needed,
+                period,
+                super::early::datagram(&frame.packetizer),
+                wire_overhead,
+                budget,
+                max_batch,
+            )
+        });
         let part_packets: usize = frame.counts.iter().sum();
         let part_bytes = frame.blocks.used_bytes(frame.counts.as_slice());
         let part_wire = part_bytes + part_packets * wire_overhead;
@@ -685,10 +709,11 @@ impl Transport<'_> {
                     cur.pacing_wait += after_wait.saturating_duration_since(send_started);
                     send_started = after_wait;
                 }
+                let limit = if cur.batches == 0 { opening } else { budget };
                 let count =
                     frame
                         .blocks
-                        .batch_count(block_index, offset, block_count - offset, budget);
+                        .batch_count(block_index, offset, block_count - offset, limit);
                 let chunk = frame.blocks.chunk(block_index, offset, count);
                 let batch_wire_bytes = if frame.idr {
                     chunk.payload_bytes() + count * wire_overhead
