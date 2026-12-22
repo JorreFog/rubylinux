@@ -26,6 +26,49 @@ unsafe impl Send for Memory {}
 // SAFETY: as above; nothing is changed through a shared reference.
 unsafe impl Sync for Memory {}
 
+/// Tells a capture that has no free buffer when one comes back.
+pub(crate) struct Returns {
+    event: OwnedFd,
+    wanted: AtomicBool,
+}
+impl Returns {
+    pub fn new() -> std::io::Result<Self> {
+        // SAFETY: a new descriptor, owned here alone.
+        let event = unsafe {
+            let fd = libc::eventfd(0, libc::EFD_CLOEXEC | libc::EFD_NONBLOCK);
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            OwnedFd::from_raw_fd(fd)
+        };
+        Ok(Self {
+            event,
+            wanted: AtomicBool::new(false),
+        })
+    }
+    /// Readable once a buffer came back after [`Self::want`].
+    pub fn fd(&self) -> &OwnedFd {
+        &self.event
+    }
+    /// Look for a free buffer again after this: one may have come back just before.
+    pub fn want(&self) {
+        self.wanted.store(true, Ordering::SeqCst);
+    }
+    pub fn seen(&self) {
+        let mut count = [0u8; 8];
+        // SAFETY: eight bytes into a live local.
+        unsafe { libc::read(self.event.as_raw_fd(), count.as_mut_ptr().cast(), 8) };
+    }
+    pub fn give(&self, busy: &AtomicBool) {
+        busy.store(false, Ordering::SeqCst);
+        if self.wanted.swap(false, Ordering::SeqCst) {
+            let one = 1u64.to_ne_bytes();
+            // SAFETY: eight bytes from a live local.
+            unsafe { libc::write(self.event.as_raw_fd(), one.as_ptr().cast(), 8) };
+        }
+    }
+}
+
 pub(crate) struct Buffer {
     pub id: u64,
     pub width: u32,
@@ -400,5 +443,32 @@ mod tests {
     fn an_unknown_gpu_is_an_error() {
         assert!(Gbm::open(Some(Path::new("/dev/null")), None).is_err());
         assert!(render_node(Some(u64::MAX)).is_none());
+    }
+
+    fn told(returns: &Returns) -> bool {
+        let mut poll = libc::pollfd {
+            fd: returns.fd().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one live entry.
+        unsafe { libc::poll(&mut poll, 1, 0) == 1 }
+    }
+
+    /// With every buffer in use no copy is on its way, so only this can wake the capture.
+    #[test]
+    fn a_returned_buffer_wakes_a_capture_without_one() {
+        let returns = Returns::new().unwrap();
+        let busy = AtomicBool::new(true);
+        returns.give(&busy);
+        assert!(!told(&returns), "nobody asked");
+        busy.store(true, Ordering::SeqCst);
+        returns.want();
+        assert!(!told(&returns));
+        returns.give(&busy);
+        assert!(told(&returns) && !busy.load(Ordering::SeqCst));
+        returns.seen();
+        returns.give(&busy);
+        assert!(!told(&returns), "told once for each time it was asked");
     }
 }

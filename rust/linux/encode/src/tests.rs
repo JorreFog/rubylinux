@@ -348,7 +348,9 @@ fn speed() {
 #[test]
 #[ignore = "a measurement"]
 fn x264_choices() {
-    let Ok(choices) = std::env::var("RL_TRY") else { return };
+    let Ok(choices) = std::env::var("RL_TRY") else {
+        return;
+    };
     let height = std::env::var("RL_HEIGHT").map_or(720, |h| h.parse().unwrap());
     let width = height * 16 / 9;
     let kbps = height * height / 70;
@@ -375,7 +377,8 @@ fn x264_choices() {
                     let x = (x as u32 + i * 8) % width;
                     *out = if y < height * 17 / 20 {
                         let grain = (x.wrapping_mul(2654435761) ^ y.wrapping_mul(40503)) >> 28;
-                        (40 + (x * 75 + y * 75) / width + (((x / 48) ^ (y / 48)) & 1) * 40 + grain) as u8
+                        (40 + (x * 75 + y * 75) / width + (((x / 48) ^ (y / 48)) & 1) * 40 + grain)
+                            as u8
                     } else {
                         seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
                         (seed >> 24) as u8
@@ -390,11 +393,94 @@ fn x264_choices() {
                 *byte = (seed >> 24) as u8;
             }
             let start = Instant::now();
-            encoder.encode(i as i64, false, &mut |part| bytes += part.data.len()).unwrap();
-            if i > 20 { whole.push(start.elapsed().as_secs_f64() * 1e3) }
+            encoder
+                .encode(i as i64, false, &mut |part| bytes += part.data.len())
+                .unwrap();
+            if i > 20 {
+                whole.push(start.elapsed().as_secs_f64() * 1e3)
+            }
             std::thread::sleep(pause);
         }
         whole.sort_by(f64::total_cmp);
-        println!("{choice}: {:.2} ms, p95 {:.2}, {:.1} Mbps", whole[49], whole[94], bytes as f64 * 8. * 60. / 120e6);
+        println!(
+            "{choice}: {:.2} ms, p95 {:.2}, {:.1} Mbps",
+            whole[49],
+            whole[94],
+            bytes as f64 * 8. * 60. / 120e6
+        );
+    }
+}
+
+/// The client must see the picture of now, also with a noisy scene and one picture's bits to
+/// spend: starved of them, an encoder skips everything and the stream stands still.
+#[test]
+fn every_codec_keeps_up_with_motion() {
+    for codec in [Codec::H264, Codec::Hevc, Codec::Av1] {
+        let kbps = 7400;
+        let s = Settings {
+            bitrate_kbps: kbps,
+            vbv_kbits: kbps / 60,
+            threads: 2,
+            slices: 2,
+            whole_frames: true,
+            ..settings(codec, 1280, 720)
+        };
+        let (width, height) = (1280, 720);
+        let mut seed = 1u32;
+        let mut encoder = Encoder::open(&s).unwrap();
+        let (mut stream, mut drawn) = (Vec::new(), Vec::new());
+        for i in 0..40u32 {
+            let mut planes = encoder.planes().unwrap();
+            let stride = planes[0].stride;
+            for (y, row) in planes[0].data.chunks_mut(stride).take(height).enumerate() {
+                for (x, out) in row[..width].iter_mut().enumerate() {
+                    let at = (x as u32 + i * 8) / 48 + y as u32 / 48;
+                    *out = if y < height * 17 / 20 {
+                        (60 + at % 2 * 60 + (x + y) as u32 / 20) as u8
+                    } else {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        (seed >> 24) as u8
+                    };
+                }
+            }
+            drawn = planes[0]
+                .data
+                .chunks(stride)
+                .take(height)
+                .flat_map(|row| row[..width].to_vec())
+                .collect();
+            for plane in &mut planes[1..] {
+                plane.data.fill(128);
+            }
+            drop(planes);
+            encoder
+                .encode(i64::from(i) + 1, i == 0, &mut |p| {
+                    stream.extend_from_slice(p.data)
+                })
+                .unwrap();
+        }
+        let extension = ["h264", "hevc", "obu"][codec as usize];
+        let path =
+            std::env::temp_dir().join(format!("rl-{}-motion.{extension}", std::process::id()));
+        std::fs::write(&path, &stream).unwrap();
+        let run = Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-i"])
+            .arg(&path)
+            .args(["-f", "rawvideo", "-pix_fmt", "gray", "-"])
+            .output()
+            .unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let size = width * height;
+        assert_eq!(run.stdout.len(), 40 * size, "{codec:?}");
+        let clean = size * 17 / 20;
+        let last = &run.stdout[39 * size..][..clean];
+        let error: f64 = last
+            .iter()
+            .zip(&drawn)
+            .map(|(a, b)| (f64::from(*a) - f64::from(*b)).powi(2))
+            .sum();
+        let psnr = 10. * (255f64.powi(2) / (error / clean as f64)).log10();
+        println!("{codec:?}: {} bytes, {psnr:.1} dB", stream.len());
+        assert!(psnr > 25., "{codec:?} shows an old picture: {psnr:.1} dB");
     }
 }

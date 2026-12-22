@@ -9,18 +9,19 @@
 mod buffer;
 mod state;
 
-use buffer::{Buffer, Gbm};
+use buffer::{Buffer, Gbm, Returns};
 use state::{Session, State};
 use std::{
-    os::fd::{AsFd, AsRawFd, BorrowedFd},
+    os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},
     path::PathBuf,
-    sync::{Arc, atomic::Ordering},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use wayland_client::{Connection, DispatchError, EventQueue, backend::WaylandError};
 
 /// Pictures in rotation: one being filled, the others with the consumer or free.
-const BUFFERS: usize = 4;
+/// The encoder may hold two, the stream one to repeat and the newest one waits.
+const BUFFERS: usize = 6;
 /// How long a compositor may take to describe an output or answer the first request.
 const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -122,6 +123,7 @@ pub struct PlaneLayout {
 /// A captured picture. Its buffer returns to the capture when this is dropped, on any thread.
 pub struct Frame {
     buffer: Arc<Buffer>,
+    returns: Arc<Returns>,
     /// When the compositor showed the picture, `CLOCK_MONOTONIC`. 0 if it did not say.
     pub presented_ns: u64,
     /// When this process learned of the picture, `CLOCK_MONOTONIC`.
@@ -172,7 +174,7 @@ impl Frame {
 }
 impl Drop for Frame {
     fn drop(&mut self) {
-        self.buffer.busy.store(false, Ordering::Release);
+        self.returns.give(&self.buffer.busy);
     }
 }
 
@@ -189,6 +191,8 @@ pub struct Capture {
     state: State,
     queue: EventQueue<State>,
     connection: Connection,
+    /// The connection and the return of a buffer it waits for
+    events: OwnedFd,
     failures: u32,
 }
 
@@ -204,10 +208,12 @@ impl Capture {
         let handle = queue.handle();
         state.choose_output(options.output.as_deref().unwrap_or(""))?;
         state.start(&handle)?;
+        let events = watch(&[connection.as_fd(), state.returns.fd().as_fd()])
+            .map_err(|e| Error::Buffer(e.to_string()))?;
         let end = Instant::now() + PATIENCE;
         while !state.described() {
             state.check()?;
-            if !wait(&connection, &mut queue, &mut state, Some(end))? {
+            if !wait(&connection, &events, &mut queue, &mut state, Some(end))? {
                 return Err(Error::Refused);
             }
         }
@@ -216,6 +222,7 @@ impl Capture {
             state,
             queue,
             connection,
+            events,
             failures: 0,
         };
         capture.request();
@@ -261,7 +268,13 @@ impl Capture {
                 std::thread::sleep(Duration::from_millis(u64::from(self.failures) * 2));
             }
             self.request();
-            if !wait(&self.connection, &mut self.queue, &mut self.state, deadline)? {
+            if !wait(
+                &self.connection,
+                &self.events,
+                &mut self.queue,
+                &mut self.state,
+                deadline,
+            )? {
                 return Ok(None);
             }
         }
@@ -269,7 +282,7 @@ impl Capture {
 
     /// Readable when [`Self::next`] has something to do.
     pub fn poll_fd(&self) -> BorrowedFd<'_> {
-        self.connection.as_fd()
+        self.events.as_fd()
     }
 }
 
@@ -277,7 +290,7 @@ fn connect(options: &Options) -> Result<(Connection, EventQueue<State>, State), 
     let connection = Connection::connect_to_env().map_err(|e| Error::Connect(e.to_string()))?;
     let mut queue = connection.new_event_queue();
     let handle = queue.handle();
-    let mut state = State::new(options.cursor);
+    let mut state = State::new(options.cursor).map_err(|e| Error::Connect(e.to_string()))?;
     connection.display().get_registry(&handle, ());
     // The globals, then what the outputs say about themselves.
     queue.roundtrip(&mut state)?;
@@ -285,9 +298,38 @@ fn connect(options: &Options) -> Result<(Connection, EventQueue<State>, State), 
     Ok((connection, queue, state))
 }
 
+/// A descriptor that is readable while one of `fds` is.
+fn watch(fds: &[BorrowedFd<'_>]) -> std::io::Result<OwnedFd> {
+    // SAFETY: a new descriptor, owned here alone, and live events for the calls that read them.
+    unsafe {
+        let all = libc::epoll_create1(libc::EPOLL_CLOEXEC);
+        if all < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let all = OwnedFd::from_raw_fd(all);
+        for fd in fds {
+            let mut event = libc::epoll_event {
+                events: libc::EPOLLIN as u32,
+                u64: 0,
+            };
+            if libc::epoll_ctl(
+                all.as_raw_fd(),
+                libc::EPOLL_CTL_ADD,
+                fd.as_raw_fd(),
+                &mut event,
+            ) < 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
+        Ok(all)
+    }
+}
+
 /// Sends requests, waits for the compositor and handles what it sent. False at the deadline.
 fn wait(
     connection: &Connection,
+    events: &OwnedFd,
     queue: &mut EventQueue<State>,
     state: &mut State,
     deadline: Option<Instant>,
@@ -306,7 +348,7 @@ fn wait(
             tv_nsec: left.subsec_nanos().into(),
         });
         let mut poll = libc::pollfd {
-            fd: guard.connection_fd().as_raw_fd(),
+            fd: events.as_raw_fd(),
             events: libc::POLLIN,
             revents: 0,
         };

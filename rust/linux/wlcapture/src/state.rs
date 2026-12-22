@@ -1,7 +1,7 @@
 //! What the compositor said, and the requests that follow from it.
 use crate::{
     BUFFERS, Error, Frame, Options, Output, Rect,
-    buffer::{Buffer, Gbm, memory_file},
+    buffer::{Buffer, Gbm, Returns, memory_file},
     monotonic_ns,
 };
 use std::{
@@ -116,11 +116,14 @@ pub(crate) struct State {
     pub ready: Option<Frame>,
     pub failed: bool,
     trouble: Option<Error>,
+    pub returns: Arc<Returns>,
+    /// `returns` was asked to tell of a free buffer.
+    asked: bool,
 }
 
 impl State {
-    pub fn new(cursor: bool) -> Self {
-        Self {
+    pub fn new(cursor: bool) -> std::io::Result<Self> {
+        Ok(Self {
             shm: None,
             dmabuf: None,
             sources: None,
@@ -140,7 +143,9 @@ impl State {
             ready: None,
             failed: false,
             trouble: None,
-        }
+            returns: Arc::new(Returns::new()?),
+            asked: false,
+        })
     }
     pub fn outputs(&self) -> Vec<Output> {
         self.known
@@ -334,24 +339,27 @@ impl State {
             .iter()
             .position(|slot| !slot.buffer.busy.load(Ordering::Acquire))
     }
+    /// A free buffer. Without one, `returns` tells when one comes back.
+    fn vacant(&mut self) -> Option<usize> {
+        if std::mem::take(&mut self.asked) {
+            self.returns.seen();
+        }
+        self.free_slot().or_else(|| {
+            self.asked = true;
+            self.returns.want();
+            self.free_slot()
+        })
+    }
     /// Asks for the next picture unless one is on its way or waits to be taken.
     pub fn request(&mut self, handle: &QueueHandle<Self>) {
-        if self.slots.is_empty() || self.ready.is_some() {
+        if self.slots.is_empty() || self.ready.is_some() || self.pending.is_some() {
             return;
         }
+        let Some(at) = self.vacant() else { return };
         match &self.session {
             Session::None => {}
-            Session::Wlr if self.pending.is_none() => {
-                if self.free_slot().is_some() {
-                    self.request_wlr(handle);
-                }
-            }
-            Session::Wlr => {}
+            Session::Wlr => self.request_wlr(handle),
             Session::Ext { session, .. } => {
-                if self.pending.is_some() {
-                    return;
-                }
-                let Some(at) = self.free_slot() else { return };
                 let slot = &mut self.slots[at];
                 let frame = session.create_frame(handle, ());
                 frame.attach_buffer(&slot.buffer.proxy);
@@ -430,6 +438,7 @@ impl State {
         }
         self.ready = Some(Frame {
             buffer: self.slots[at].buffer.clone(),
+            returns: self.returns.clone(),
             presented_ns: facts.presented_ns,
             arrived_ns: monotonic_ns(),
             damage: facts.damage,
