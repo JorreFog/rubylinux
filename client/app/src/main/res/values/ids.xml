@@ -1,0 +1,26 @@
+<resources>
+    <item name="resolution_width" type="id" />
+    <item name="resolution_height" type="id" />
+    <item name="controller_mapping_capture" type="id" />
+    <item name="controller_studio_rumble_test" type="id" />
+    <item name="adaptive_layout" type="id" />
+    <item name="pad_safe_insets_observer" type="id" />
+    <!-- Navigation buttons and bodies created by com.limelight.ui.TopAppBar -->
+    <item name="page_navigate_up" type="id" />
+    <item name="page_scroll" type="id" />
+    <item name="settings_back" type="id" />
+    <item name="library_back" type="id" />
+    <item name="add_pc_back" type="id" />
+    <item name="qr_scan_back" type="id" />
+    <item name="host_profile_back" type="id" />
+    <item name="gpu_driver_back" type="id" />
+    <item name="color_lut_back" type="id" />
+    <item name="spring_scale_x" type="id" />
+    <item name="spring_scale_y" type="id" />
+    <item name="spring_translation_y" type="id" />
+    <item name="stream_menu_cover" type="id" />
+    <item name="stream_menu_close" type="id" />
+    <item name="cover_bound_tuple" type="id" />
+    <item name="glass_filter_popover_overlay" type="id" />
+    <item name="glass_filter_popover_card" type="id" />
+</resources>

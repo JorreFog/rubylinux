@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_display">Ekran ve görüntü</string>
+    <string name="settings_display_adaptive">Değişken yenileme hızı</string>
+    <string name="settings_display_no_upscaling">Ölçeklendirme yok</string>
+    <string name="settings_section_audio">Ses</string>
+    <string name="settings_section_streaming">Yayın</string>
+    <string name="settings_section_streaming_summary">Katman, pencere içinde pencere ve ağ kurtarma</string>
+    <string name="settings_category_refresh">Yenileme hızı</string>
+    <string name="settings_category_image">Görüntü</string>
+    <string name="settings_category_pc_display">Bilgisayar ekranı</string>
+    <string name="settings_category_usb">USB</string>
+    <string name="settings_category_keyboard">Klavye</string>
+    <string name="settings_category_diagnostics">Tanılama</string>
+    <string name="settings_needs_host_support">Bilgisayar desteği gerekir</string>
+    <string name="settings_help_summary">Kurulum kılavuzu, eşleştirme yönergeleri ve yaygın çözümler.</string>
+    <string name="settings_latency_benchmark_summary">Bilgisayara bağlanmadan bu cihazın yerel video kod çözme ve görüntüleme gecikmesini ölçün.</string>
+    <string name="upscaling_hdr_short">HDR ile kullanılmaz</string>
+    <string name="upscaling_pyrowave_short">PyroWave SGSR kullanır</string>
+    <string name="settings_touch_mode_help">Trackpad: imleci taşımak için sürükleyin, tıklamak için dokunun.\nTrackpad (dokunmatik yüzey hareketleri): dokunup sürükleme, iki parmakla kaydırma ve savurma ivmesi ekler.\nDoğrudan fare: dokunduğunuz yere tıklar.\nÇoklu dokunma: yerel dokunma girişi gönderir (desteklenmiyorsa Doğrudan fare moduna döner).\nYerel imleç: parmağınızı izleyen yerel bir işaretçi çizer; tıklamak için dokunun.\nDokunma kapalı: kumandayla oynarken dokunma girişini yok sayar.</string>
+    <string name="resolution_screen">Ekran boyutu (%1$s)</string>
+    <string name="resolution_screen_cutout">Ekran boyutu, kamera kesiği hariç (%1$s)</string>
+    <string name="resolution_screen_portrait">Ekran boyutu, dikey (%1$s)</string>
+    <string name="resolution_screen_cutout_portrait">Ekran boyutu, dikey, kamera kesiği hariç (%1$s)</string>
+    <string name="fps_screen">Ekran yenileme hızı (%1$d FPS)</string>
+    <string name="resolution_screen_percent">Ekran boyutunun %1$s kadarı (%2$s)</string>
+</resources>

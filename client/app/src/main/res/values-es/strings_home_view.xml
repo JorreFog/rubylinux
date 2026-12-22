@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_view">Vista</string>
+    <string name="home_view_layout">Diseño</string>
+    <string name="home_view_layout_grid">Cuadrícula</string>
+    <string name="home_view_layout_rows">Filas</string>
+    <string name="home_view_layout_list">Lista</string>
+    <string name="home_view_group">Agrupar por</string>
+    <string name="home_view_group_store">Tienda</string>
+    <string name="home_view_group_type">Tipo</string>
+    <string name="home_view_group_none">Ninguno</string>
+    <string name="console_row_games">Juegos</string>
+    <string name="home_view_size">Tamaño de tarjeta</string>
+    <string name="home_view_size_small">Pequeño</string>
+    <string name="home_view_size_medium">Mediano</string>
+    <string name="home_view_size_large">Grande</string>
+    <string name="console_list_not_played">Sin jugar todavía</string>
+    <string name="console_list_played_today">Jugado hoy</string>
+    <string name="console_list_played_yesterday">Jugado ayer</string>
+    <plurals name="console_list_played_days">
+        <item quantity="one">Jugado hace %d día</item>
+        <item quantity="many">Jugado hace %d días</item>
+        <item quantity="other">Jugado hace %d días</item>
+    </plurals>
+    <string name="home_view_group_collection">Colección</string>
+    <string name="console_row_no_collection">Sin colección</string>
+    <string name="console_filter_hidden">Ocultos</string>
+    <string name="home_view_group_installation">Instalación</string>
+    <string name="home_view_sort">Ordenar por</string>
+    <string name="home_view_sort_title">Título</string>
+    <string name="home_view_sort_last_played">Jugado por última vez</string>
+    <string name="home_view_sort_playtime">Tiempo de juego</string>
+    <string name="home_view_order_ascending">Ascendente</string>
+    <string name="home_view_order_descending">Descendente</string>
+    <string name="home_view_sort_host_order">Orden del host</string>
+    <string name="home_games">Juegos</string>
+    <string name="home_work">Trabajo</string>
+    <string name="home_workspaces">Espacios de trabajo</string>
+</resources>

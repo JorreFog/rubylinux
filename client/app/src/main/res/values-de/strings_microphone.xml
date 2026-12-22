@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_enable_mic">Mikrofon-Weiterleitung</string>
+    <string name="summary_checkbox_enable_mic">Sendet das Mikrofon dieses Geräts für Sprachchat an den PC. Stummschaltung im Kontrollzentrum; erfordert PC-Unterstützung.</string>
+    <string name="mic_permission_denied">Der Mikrofonzugriff wurde nicht erlaubt, daher bleibt das Mikrofon aus. Erlaube ihn in den Android-Einstellungen, um über den PC zu sprechen.</string>
+    <string name="mic_status_sending">Mikrofon: wird gesendet</string>
+    <string name="mic_status_muted">Mikrofon: stumm</string>
+    <string name="mic_status_not_offered">Mikrofon: vom PC nicht angeboten</string>
+    <string name="mic_status_unavailable">Mikrofon: nicht verfügbar</string>
+    <string name="mic_status_no_permission">Mikrofon: Berechtigung fehlt</string>
+    <string name="title_list_mic_echo_cancel">Echounterdrückung</string>
+    <string name="summary_list_mic_echo_cancel">Verhindert, dass Stream-Ton ins Mikrofon zurückhallt. Automatisch schaltet bei Kopfhörern aus; wähle An, wenn Echo bleibt.</string>
+    <string name="mic_echo_auto">Automatisch</string>
+    <string name="mic_echo_on">An</string>
+    <string name="mic_echo_off">Aus</string>
+    <string name="title_checkbox_mic_noise_suppression">Rauschunterdrückung</string>
+    <string name="summary_checkbox_mic_noise_suppression">Reduziert gleichmäßige Hintergrundgeräusche wie Lüfter im Mikrofon.</string>
+    <string name="title_checkbox_mic_auto_gain">Automatische Verstärkung</string>
+    <string name="summary_checkbox_mic_auto_gain">Gleicht die Mikrofonlautstärke automatisch an, wenn deine Stimme zu leise oder zu laut ist.</string>
+    <string name="title_seekbar_mic_gain">Mikrofonverstärkung</string>
+    <string name="summary_seekbar_mic_gain">Passt die Mikrofonlautstärke vor dem Senden an den PC an.</string>
+    <string name="title_checkbox_mic_button">Mikrofontaste</string>
+    <string name="summary_checkbox_mic_button">Zeigt eine verschiebbare Schaltfläche über dem Stream, um dein Mikrofon mit einem Tipp stummzuschalten.</string>
+    <string name="mic_button_mute">Mikrofon stummschalten</string>
+    <string name="mic_button_unmute">Mikrofon einschalten</string>
+    <string name="stream_mic_button_show">Mikrofontaste einblenden</string>
+    <string name="stream_mic_button_hide">Mikrofontaste ausblenden</string>
+    <string name="mic_effects_missing">Auf diesem Gerät nicht vorhanden: %1$s. Das Mikrofon wird ohne diese Verarbeitung gesendet.</string>
+    <string name="mic_effect_not_on_device">Auf diesem Gerät nicht vorhanden</string>
+    <string name="mic_failed">Das Mikrofon funktioniert nicht mehr und ist jetzt stumm. Heb die Stummschaltung auf, um es erneut zu versuchen.</string>
+    <string name="title_list_mic_input_device">Mikrofoneingang</string>
+    <string name="summary_list_mic_input_device">Wählt den Android-Mikrofoneingang für den Stream. Automatisch hält klassische Bluetooth-Kopfhörer in Stereo, indem das integrierte Mikrofon verwendet wird.</string>
+    <string name="mic_input_auto">Automatisch</string>
+    <string name="mic_input_builtin">Integriertes Mikrofon</string>
+    <string name="mic_input_wired">Kabelgebundenes Headset</string>
+    <string name="mic_input_usb">USB-Mikrofon</string>
+    <string name="mic_input_bluetooth">Bluetooth-Headset</string>
+    <string name="title_checkbox_mic_allow_bluetooth">Bluetooth-Headset-Mikrofon erlauben</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">Nimmt über klassische Bluetooth-Headsets (HFP/SCO) auf. Solange aktiv, wechselt klassischer Bluetooth-Spielton von Stereo auf Mono-Freisprechqualität; LE-Audio-Headsets bleiben in Stereo.</string>
+    <string name="stream_mic_input_menu">Mikrofoneingang</string>
+    <string name="mic_input_sheet_active">Aktiver Eingang: %1$s</string>
+    <string name="mic_input_sheet_not_connected">Nicht verbunden</string>
+    <string name="mic_input_sheet_a2dp_protected">Klassische Bluetooth-Kopfhörer bleiben in Stereo (integriertes Mikrofon aktiv).</string>
+    <string name="mic_input_sheet_bt_sco_active">Klassisches Bluetooth-Headset-Mikrofon aktiv (Spielton nutzt Mono-Freisprechprofil).</string>
+    <string name="mic_input_sheet_bt_blocked">Aktiviere unten \"Bluetooth-Headset-Mikrofon erlauben\", um ein klassisches Bluetooth-Headset zu nutzen.</string>
+    <string name="mic_input_sheet_bt_tradeoff">Erlaubt die Aufnahme über klassische Bluetooth-Headsets, wodurch klassisches Bluetooth-Audio im ungemuteten Zustand von Stereo (A2DP) auf Mono (HFP) wechselt. LE Audio bleibt in Stereo.</string>
+</resources>

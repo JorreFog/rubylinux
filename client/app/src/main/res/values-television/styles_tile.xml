@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- On TV, Add PC is a Rubylight Ruby pill under the PC tiles (lifting to HC AAA under High Contrast). -->
+    <style name="Widget.Nightjar.ExtendedFab" parent="Widget.Material3.ExtendedFloatingActionButton.Icon.Primary">
+        <item name="backgroundTint">?attr/nightjarFilledCtaFill</item>
+        <item name="android:textColor">?attr/nightjarFilledCtaText</item>
+        <item name="iconTint">?attr/nightjarFilledCtaText</item>
+        <item name="rippleColor">@color/tv_pill_ripple</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.Nightjar.TvPill</item>
+        <!-- Focus is an amber ring outside the pill, as on a PC tile (TV run: the focused pill only darkened and read
+             as disabled). The pill sits 5dp inside the view, which grows by as much (extended_fab_min_height). -->
+        <item name="android:minHeight">@dimen/extended_fab_min_height</item>
+        <item name="android:insetLeft">5dp</item>
+        <item name="android:insetRight">5dp</item>
+        <item name="android:insetTop">5dp</item>
+        <item name="android:insetBottom">5dp</item>
+        <item name="android:paddingStart">21dp</item>
+        <item name="android:paddingLeft">21dp</item>
+        <item name="android:paddingEnd">25dp</item>
+        <item name="android:paddingRight">25dp</item>
+        <item name="android:foreground">@drawable/tv_pill_ring</item>
+    </style>
+    <style name="ShapeAppearance.Nightjar.TvPill" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">50%</item>
+    </style>
+
+    <!-- Let the name, status and optional update take the space they need first. -->
+    <style name="PcTileScreen">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_marginStart">20dp</item>
+        <item name="android:layout_marginEnd">20dp</item>
+    </style>
+    <style name="PcTileCover">
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+</resources>

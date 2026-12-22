@@ -7,7 +7,7 @@
     (its own `nanors` submodule `a9b1636f9c98dbfdd0daeaf6982ccd24d1c30f29`)
   - `third-party/nanors` `19f07b513e924e471cadd141943c1ec4adc8d0e0`
 
-Not imported: the Android app (`client/app`), `client/{fastlane,docs,site}`, the SDL
+Not imported: the Android app (`client/app`, except the files the Rust crates and tests read), `client/{fastlane,docs,site}`, the SDL
 submodule under `client/protocol/vendor/sdl3-src`, `.github` and `.signpath` (upstream's CI,
 release and issue automation), and `.mcp.json`. Upstream's README is `docs/upstream-README.md`.
 

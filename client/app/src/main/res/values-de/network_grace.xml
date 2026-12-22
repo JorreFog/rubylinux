@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_network_grace">Zeitlimit bei Netzausfall</string>
+    <string name="summary_network_grace">Wartezeit bei einem Netzausfall, bevor der Stream beendet wird. Erhöhen, wenn kurze Aussetzer trennen; das PC-Zeitlimit muss übereinstimmen.</string>
+    <string name="network_grace_off">Aus (10 Sekunden)</string>
+    <string name="network_grace_15">15 Sekunden</string>
+    <string name="network_grace_20">20 Sekunden</string>
+    <string name="network_grace_30">30 Sekunden</string>
+    <string name="network_grace_60">60 Sekunden</string>
+    <string name="network_grace_gave_up">Über die Verbindung kam länger als die erlaubten %1$d Sekunden nichts an, oder der PC hat die Sitzung beendet. Hat der PC zuerst aufgegeben, erhöhe auch dort das Client-Zeitlimit.</string>
+</resources>

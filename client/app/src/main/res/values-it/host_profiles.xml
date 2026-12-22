@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_profile_status_global">Ogni valore segue le impostazioni per tutti i PC.</string>
+    <string name="host_profile_status_custom">Riporta ogni valore alle impostazioni per tutti i PC.</string>
+    <string name="host_profile_width">Larghezza</string>
+    <string name="host_profile_height">Altezza</string>
+    <string name="host_profile_native">Dimensioni schermo (segue questo schermo)</string>
+    <string name="host_profile_refresh">Frame rate (FPS)</string>
+    <string name="host_profile_bitrate">Bitrate (Mbps)</string>
+    <string name="host_profile_scale">Risoluzione di rendering del PC (%)</string>
+    <string name="host_profile_hdr">HDR</string>
+    <string name="host_profile_save">Salva</string>
+    <string name="host_profile_saved">Impostazioni di streaming del PC salvate</string>
+    <string name="host_profile_reset_done">Questo PC ora usa le impostazioni per tutti i PC</string>
+    <string name="host_profile_invalid_number">Inserisci un numero intero da %1$d a %2$d</string>
+    <string name="host_profile_invalid_refresh">Inserisci 1–1000 FPS con al massimo due decimali</string>
+    <string name="host_profile_invalid_bitrate">Inserisci 0,5–2000 Mbps</string>
+    <string-array name="host_profile_codecs">
+        <item>Automatico</item>
+        <item>@string/videoformat_av1always</item>
+        <item>@string/videoformat_hevcalways</item>
+        <item>@string/videoformat_h264always</item>
+        <item>@string/videoformat_pyrowave</item>
+    </string-array>
+    <string name="host_profile_on">Attivo</string>
+    <string name="host_profile_off">Disattivato</string>
+</resources>

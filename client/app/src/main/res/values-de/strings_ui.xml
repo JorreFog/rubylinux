@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_computers">PCs</string>
+    <string name="pc_offline">Offline</string>
+    <string name="pc_another_answers">An der Adresse dieses PCs antwortet ein anderer PC oder ein anderes Programm. Wurde dieser PC neu eingerichtet, entferne ihn und füge ihn erneut hinzu.</string>
+    <string name="pc_checking">Wird geprüft…</string>
+    <string name="app_running">Läuft</string>
+    <string name="app_hidden">Ausgeblendet</string>
+    <string name="app_running_hidden">Läuft · Ausgeblendet</string>
+    <string name="library_item_description">%1$s, %2$s</string>
+    <string name="add_pc_hint">Gib eine IP-Adresse oder einen PC-Namen ein, bei Bedarf mit Port.</string>
+</resources>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_view">Chế độ xem</string>
+    <string name="home_view_layout">Bố cục</string>
+    <string name="home_view_layout_grid">Lưới</string>
+    <string name="home_view_layout_rows">Hàng</string>
+    <string name="home_view_layout_list">Danh sách</string>
+    <string name="home_view_group">Nhóm theo</string>
+    <string name="home_view_group_store">Cửa hàng</string>
+    <string name="home_view_group_type">Loại</string>
+    <string name="home_view_group_none">Không</string>
+    <string name="console_row_games">Trò chơi</string>
+    <string name="home_view_size">Cỡ thẻ</string>
+    <string name="home_view_size_small">Nhỏ</string>
+    <string name="home_view_size_medium">Vừa</string>
+    <string name="home_view_size_large">Lớn</string>
+    <string name="console_list_not_played">Chưa chơi</string>
+    <string name="console_list_played_today">Đã chơi hôm nay</string>
+    <string name="console_list_played_yesterday">Đã chơi hôm qua</string>
+    <plurals name="console_list_played_days">
+        <item quantity="other">Đã chơi %d ngày trước</item>
+    </plurals>
+    <string name="home_view_group_collection">Bộ sưu tập</string>
+    <string name="console_row_no_collection">Không có bộ sưu tập</string>
+    <string name="console_filter_hidden">Đã ẩn</string>
+    <string name="home_view_group_installation">Trạng thái cài đặt</string>
+    <string name="home_view_sort">Sắp xếp theo</string>
+    <string name="home_view_sort_title">Tên</string>
+    <string name="home_view_sort_last_played">Chơi lần cuối</string>
+    <string name="home_view_sort_playtime">Thời gian chơi</string>
+    <string name="home_view_order_ascending">Tăng dần</string>
+    <string name="home_view_order_descending">Giảm dần</string>
+    <string name="home_view_sort_host_order">Thứ tự máy chủ</string>
+    <string name="home_games">Trò chơi</string>
+    <string name="home_work">Làm việc</string>
+    <string name="home_workspaces">Không gian làm việc</string>
+</resources>

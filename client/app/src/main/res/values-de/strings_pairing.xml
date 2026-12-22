@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pair_otp_title">Mit Einmal-PIN koppeln</string>
+    <string name="pair_otp_help">Gib PIN und Passphrase vom PC ein.\nDie PIN gilt drei Minuten.</string>
+    <string name="pair_otp_pin">Einmal-PIN</string>
+    <string name="pair_otp_passphrase">Passphrase</string>
+    <string name="pair_otp_invalid_pin">Gib die vierstellige PIN vom PC ein.</string>
+    <string name="pair_otp_invalid_passphrase">Gib die Passphrase des PCs ein (mindestens vier Zeichen).</string>
+    <string name="guide_title">Mit deinem PC verbinden</string>
+    <string name="guide_text">Starte die Streaming-App auf dem PC. Wähle den PC in Nightjar aus und gib die PIN in der PC-App ein.</string>
+    <string name="guide_done">Verstanden</string>
+    <string name="guide_troubleshooting">Hilfe</string>
+    <string name="pair_guide_devices">Öffne am PC die Konsole der Streaming-App und wähle „Devices“.</string>
+    <string name="pair_guide_generic">Öffne am PC die Streaming-App und suche nach der Kopplungsanfrage.</string>
+    <string name="pair_guide_enter">Wähle dieses Gerät und gib die PIN von oben ein.</string>
+    <string name="pair_success_named">Mit %1$s gekoppelt</string>
+    <string name="discovery_start">Starte die Streaming-App auf dem PC und verbinde beide Geräte mit demselben Netzwerk.</string>
+    <string name="pair_guide_enter_named">Wähle %1$s und gib die PIN von oben ein.</string>
+</resources>

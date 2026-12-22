@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_network_grace">Limit czasu przerwy w sieci</string>
+    <string name="summary_network_grace">Czas oczekiwania podczas przerwy w sieci przed zakończeniem strumienia. Zwiększ, jeśli krótkie zaniki rozłączają sesję; limit na komputerze musi być taki sam.</string>
+    <string name="network_grace_off">Wyłączone (10 sekund)</string>
+    <string name="network_grace_15">15 sekund</string>
+    <string name="network_grace_20">20 sekund</string>
+    <string name="network_grace_30">30 sekund</string>
+    <string name="network_grace_60">60 sekund</string>
+    <string name="network_grace_gave_up">Połączenie milczało dłużej niż tolerancja %1$d s albo komputer zakończył sesję. Jeśli komputer poddał się pierwszy, zwiększ też jego limit czasu klienta.</string>
+</resources>

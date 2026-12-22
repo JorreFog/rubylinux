@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_profile_status_global">Mọi giá trị đều theo cài đặt cho tất cả PC.</string>
+    <string name="host_profile_status_custom">Đưa mọi giá trị về cài đặt cho tất cả PC.</string>
+    <string name="host_profile_width">Chiều rộng</string>
+    <string name="host_profile_height">Chiều cao</string>
+    <string name="host_profile_native">Kích thước màn hình (theo màn hình này)</string>
+    <string name="host_profile_refresh">Tốc độ khung hình (FPS)</string>
+    <string name="host_profile_bitrate">Tốc độ bit (Mbps)</string>
+    <string name="host_profile_scale">Độ phân giải kết xuất trên PC (%)</string>
+    <string name="host_profile_hdr">HDR</string>
+    <string name="host_profile_save">Lưu</string>
+    <string name="host_profile_saved">Đã lưu cài đặt stream của PC</string>
+    <string name="host_profile_reset_done">PC này hiện dùng cài đặt cho tất cả PC</string>
+    <string name="host_profile_invalid_number">Nhập số nguyên từ %1$d đến %2$d</string>
+    <string name="host_profile_invalid_refresh">Nhập 1–1000 FPS với tối đa hai chữ số thập phân</string>
+    <string name="host_profile_invalid_bitrate">Nhập 0,5–2000 Mbps</string>
+    <string-array name="host_profile_codecs">
+        <item>Tự động</item>
+        <item>@string/videoformat_av1always</item>
+        <item>@string/videoformat_hevcalways</item>
+        <item>@string/videoformat_h264always</item>
+        <item>@string/videoformat_pyrowave</item>
+    </string-array>
+    <string name="host_profile_on">Bật</string>
+    <string name="host_profile_off">Tắt</string>
+</resources>
