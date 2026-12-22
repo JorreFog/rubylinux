@@ -56,6 +56,9 @@ pub mod net_adapter;
 pub mod nucleus;
 #[cfg(windows)]
 pub(crate) mod os_helpers;
+/// The `std::os` extensions the host uses; the Linux crate gives them their Linux meaning.
+#[cfg(windows)]
+pub use std::os::windows as os;
 #[cfg(windows)]
 pub mod pairing_popup;
 #[cfg(windows)]

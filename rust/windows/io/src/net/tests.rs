@@ -10,7 +10,8 @@ use super::datagram::{
 use super::*;
 use anyhow::Result;
 use butterpollo_media_policy::network_pacing::FrameRetryBudget;
-use std::{net::UdpSocket, os::windows::io::AsRawSocket};
+use crate::os::io::AsRawSocket;
+use std::net::UdpSocket;
 use windows::Win32::Networking::WinSock::*;
 
 #[test]
