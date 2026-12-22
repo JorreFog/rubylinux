@@ -3417,12 +3417,14 @@ version = "8.0.1"
 dependencies = [
  "anyhow",
  "libc",
+ "serde_json",
  "tracing",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]
