@@ -13,10 +13,36 @@
 #include <drm/drm_damage_helper.h>
 #include <drm/drm_fourcc.h>
 #include <drm/drm_gem_framebuffer_helper.h>
+#include <drm/drm_gem_shmem_helper.h>
 #include <drm/drm_print.h>
 #include <drm/drm_prime.h>
 
 #include "rvd_drv.h"
+
+/* AMD GPUs import linear buffers only with rows of a multiple of 256 bytes. */
+#define DUMB_PITCH_ALIGN	256
+
+int rvd_dumb_create(struct drm_file *file, struct drm_device *dev,
+		    struct drm_mode_create_dumb *args)
+{
+	struct drm_gem_shmem_object *shmem;
+	u64 pitch, size;
+	int ret;
+
+	pitch = ALIGN(DIV_ROUND_UP_ULL((u64)args->width * args->bpp, 8), DUMB_PITCH_ALIGN);
+	size = PAGE_ALIGN(pitch * args->height);
+	if (!pitch || pitch > U32_MAX || !size || size > U32_MAX)
+		return -EINVAL;
+	shmem = drm_gem_shmem_create(dev, size);
+	if (IS_ERR(shmem))
+		return PTR_ERR(shmem);
+	ret = drm_gem_handle_create(file, &shmem->base, &args->handle);
+	/* The handle keeps it. */
+	drm_gem_object_put(&shmem->base);
+	args->pitch = pitch;
+	args->size = size;
+	return ret;
+}
 
 struct rvd_import {
 	struct drm_gem_object base;
