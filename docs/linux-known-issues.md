@@ -29,6 +29,10 @@ host uses KWin's own virtual display instead. There is no virtual display with H
 
 The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but no stream got that far, and until 04:30Z on 22 December the script waited for the wrong log file and would never have opened `wev`.
 
+**Sound had at least one short gap in a 30-minute stream (seen).** On a PC full of other work; no packet was lost. Short streams on a quiet
+one were whole. To reproduce: `bench.py --seconds 1830`, `tone_continuous` in its answer; `BUTTERPOLLO_TEST_AUDIO_RAW` keeps the sound to find
+the gaps in.
+
 ## 4. KDE and GNOME capture has 8 bits and no HDR (expected)
 
 Both desktops' screen casts give 8 bits per colour. An HDR stream from them carries SDR pictures. KWin's virtual display has no HDR at all. HDR pictures can come only from the driver's display on a wlroots desktop, and that has not been tried.

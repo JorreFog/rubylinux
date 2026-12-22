@@ -63,6 +63,19 @@ in the host. Seen once; not reproduced on purpose.
 | `webrtc.cjs`: Chromium signs in, picks H.264 at 720p, starts the desktop | passed: moving picture and sound, no packet lost. 40 fps with the PC full of other builds; rate to be repeated |
 | Browser keyboard and mouse reaching a window | not run |
 
+## A 30-minute stream
+
+04:48:03 to 05:18:33 UTC, `bench.py --seconds 1830`, 1280x720 at 60 fps, H.264 in software, 10 Mbps, 240 Hz headless sway, over loopback, while
+the machine also ran virtual machines and builds (load 4 to 15).
+
+| | |
+| --- | --- |
+| Pictures | 110,169 decoded, none failed; 59.98 new ones a second; 37 of the source's pictures left out |
+| Picture age | median 13.2 ms, 99 % 27.7, worst 121; first third 13.5, last third 12.8: no drift |
+| Time between pictures | 99 % 21.5 ms, longest 69; two over 50 ms |
+| Host memory | 171 MB after the first minute, 171 MB at the end; 54 threads and 61 descriptors throughout |
+| **Sound** | **failed**: all 365,911 packets came (30.5 minutes of sound), but the tone was not whole: at least one block was almost silent. The client reports only the worst block, so neither the number of gaps nor who caused them (host, test tone or load) is known |
+
 ## The CachyOS package
 
 `packaging/arch/PKGBUILD` built by an ordinary user in an Arch root with CachyOS's packages (FFmpeg 9.1, kernel headers not needed), from
