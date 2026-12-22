@@ -463,6 +463,13 @@ static int video_frame(PDECODE_UNIT unit){
             // latency sample. Both processes use the same Windows QPC clock.
             if(age_ms<0||age_ms>3000){picture_sequence=0;age_ms=-1;}
             }
+#else
+            // tests/linux/motion.c stamps CLOCK_MONOTONIC nanoseconds, the clock of clock_ms().
+            const char *host=getenv("BUTTERPOLLO_TEST_HOST");
+            if(!host||strncmp(host,"127.",4)==0||strcmp(host,"::1")==0){
+            age_ms=clock_ms()-(double)picture_ticks/1000000.0;
+            if(age_ms<0||age_ms>3000){picture_sequence=0;age_ms=-1;}
+            }
 #endif
         }
 #ifdef _WIN32
