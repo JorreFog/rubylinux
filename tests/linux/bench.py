@@ -36,6 +36,9 @@ class Host:
     def start(self):
         begun = time.monotonic()
         self.process = subprocess.Popen(self.arguments(), stdout=self.log.open('w'), stderr=subprocess.STDOUT, cwd=self.dir, start_new_session=True)
+        # The scheduler shares the CPU out between sessions; every host gets this script's share.
+        try: pathlib.Path(f'/proc/{self.process.pid}/autogroup').write_text(re.search(r'nice (-?\d+)', pathlib.Path('/proc/self/autogroup').read_text())[1])
+        except (OSError, TypeError): pass
         plain = requests.Session(); plain.trust_env = False
         while True:
             if self.process.poll() is not None: raise RuntimeError(f'{self.name} exited {self.process.returncode}\n{tail(self.log)}')

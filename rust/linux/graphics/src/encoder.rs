@@ -95,6 +95,11 @@ fn open(
         // keeps eight rows of blocks, so that prediction across their edges is hardly missed.
         slices = slices.max(threads.min(stream.height.div_ceil(128)).min(8));
     }
+    // libx264's own names, for a PC whose CPU has more or less to spare than usual.
+    let chosen = |key: &str| {
+        let value = tuning.get(key, "").trim();
+        (in_software && stream.codec == 0 && !value.is_empty()).then(|| value.to_owned())
+    };
     let settings = native::Settings {
         backend: match backend {
             "software" => native::Backend::Software,
@@ -124,8 +129,8 @@ fn open(
         whole_frames: slice_blocks == 0,
         colour: colour(stream),
         hdr: (stream.hdr && !stream.hlg()).then(|| static_metadata(device.hdr_metadata())),
-        preset: None,
-        options: None,
+        preset: chosen("sw_preset"),
+        options: chosen("sw_options"),
     };
     let started = Instant::now();
     let encoder = native::Encoder::open(&settings).map_err(|error| {
