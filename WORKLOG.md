@@ -34,3 +34,16 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
 - Decision (Agent A): `rust/windows/*` crates re-export `rust/linux/*` on Linux, so host crates keep one path.
 - Decision: `encoder = auto` never falls back to software, as upstream; `software` is an explicit value.
 - Decision: refresh rates up to 1000 Hz, as upstream's `vrr` value needs. Higher rates save under 0.5 ms.
+- 01:05-01:20 Benchmark set up: Sunshine 2026.1214.917-1 from the CachyOS repository runs in an Arch root and
+  streams to the same client from the same desktop. Method and numbers in `BENCHMARKS.md`.
+- User additions: benchmark against every other host that can run, and improve until none is better; use the best
+  tools available when looking for bugs.
+- 01:20 Read-only review of the first module source: five findings sent to Agent B (work outliving the module,
+  a flip's buffer after a timeout, a speculative index, period rounding, a missing hotplug), and of the I/O crate:
+  three to Agent A (a scheduling class that could not be restored, a real-time limit that killed the process,
+  a group check that missed primary members). The first two of A's were reproduced in C.
+- 01:20-01:32 `rust/linux/convert` and `rust/linux/wlcapture` written by the integrator and tested.
+- Decision: the integrator also writes `rust/linux/encode`. libx264 is called directly for slices as they finish,
+  live bitrate and invalidated references; the rest goes through libavcodec. AV1 on the CPU uses libaom:
+  libavcodec returns SVT-AV1's output only when the next picture comes, one picture of delay.
+- 01:41 Checkpoint: `encode` tested; both agents' branches about to be merged.

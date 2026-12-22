@@ -3249,6 +3249,15 @@ name = "rubylight-linux-convert"
 version = "8.0.1"
 
 [[package]]
+name = "rubylight-linux-encode"
+version = "8.0.1"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "rubylight-linux-vdisplay"
 version = "8.0.1"
 dependencies = [

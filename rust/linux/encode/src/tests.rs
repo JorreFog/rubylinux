@@ -1,0 +1,345 @@
+//! Encodes a moving picture with the encoders on the CPU and decodes it with the `ffmpeg`
+//! program, which reports what a client would see.
+use super::*;
+use std::{io::Write, process::Command, time::Instant};
+
+fn settings(codec: Codec, width: u32, height: u32) -> Settings {
+    Settings {
+        backend: Backend::Software,
+        codec,
+        device: None,
+        width,
+        height,
+        fps: (60, 1),
+        bitrate_kbps: 10_000,
+        vbv_kbits: 10_000 / 60 * 3 / 2,
+        slices: 4,
+        threads: 4,
+        references: 5,
+        ten_bit: false,
+        yuv444: false,
+        whole_frames: false,
+        colour: Colour::BT709,
+        hdr: None,
+        preset: None,
+        options: None,
+    }
+}
+fn draw(encoder: &mut Encoder, s: &Settings, frame: usize) {
+    let shift = if s.ten_bit { 2 } else { 0 };
+    for (p, plane) in encoder.planes().unwrap().into_iter().enumerate() {
+        for (y, row) in plane.data.chunks_mut(plane.stride).enumerate() {
+            let value = |x: usize| match p {
+                0 => 40 + ((x + frame * 8) / 16 * 23 + y / 16 * 37) % 160,
+                _ => 100 + (x / 2 / 32 + y / 32 + p) % 40,
+            };
+            if s.ten_bit {
+                for (x, sample) in row.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    sample.copy_from_slice(&((value(x) << shift) as u16).to_ne_bytes());
+                }
+            } else {
+                for (x, sample) in row.iter_mut().enumerate() {
+                    *sample = value(x) as u8;
+                }
+            }
+        }
+    }
+}
+/// Every picture's packets, `(bytes, last, keyframe)`.
+fn encode(encoder: &mut Encoder, number: usize, key: bool) -> Vec<(Vec<u8>, bool, bool)> {
+    let mut packets = Vec::new();
+    let keyframe = encoder
+        .encode(number as i64, key, &mut |p| {
+            packets.push((p.data.to_vec(), p.last, p.keyframe));
+        })
+        .unwrap();
+    assert!(packets.iter().all(|p| p.2 == keyframe), "{number}");
+    let last = packets.iter().position(|p| p.1);
+    assert_eq!(last, Some(packets.len() - 1), "{number}");
+    packets
+}
+/// The decoder's errors and how many pictures it saw.
+fn decode(codec: Codec, stream: &[u8], name: &str) -> (String, usize, String) {
+    let extension = ["h264", "hevc", "obu"][codec as usize];
+    let path = std::env::temp_dir().join(format!("rl-{}-{name}.{extension}", std::process::id()));
+    std::fs::File::create(&path)
+        .unwrap()
+        .write_all(stream)
+        .unwrap();
+    let run = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-err_detect", "explode", "-i"])
+        .arg(&path)
+        .args(["-f", "framemd5", "-"])
+        .output()
+        .expect("these tests need the ffmpeg program");
+    let probe = Command::new("ffprobe")
+        .args([
+            "-v",
+            "error",
+            "-show_streams",
+            "-show_frames",
+            "-read_intervals",
+            "%+#1",
+        ])
+        .arg(&path)
+        .output()
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let pictures = String::from_utf8_lossy(&run.stdout)
+        .lines()
+        .filter(|l| !l.starts_with('#'))
+        .count();
+    (
+        String::from_utf8_lossy(&run.stderr).into_owned(),
+        pictures,
+        String::from_utf8_lossy(&probe.stdout).into_owned(),
+    )
+}
+fn stream(s: &Settings, frames: usize, name: &str) -> String {
+    let mut encoder = Encoder::open(s).unwrap();
+    let mut bytes = Vec::new();
+    for i in 0..frames {
+        draw(&mut encoder, s, i);
+        let packets = encode(&mut encoder, i, i == frames / 2);
+        assert_eq!(packets[0].2, i == 0 || i == frames / 2, "{name} {i}");
+        bytes.extend(packets.into_iter().flat_map(|p| p.0));
+    }
+    let (errors, pictures, info) = decode(s.codec, &bytes, name);
+    assert_eq!((errors.as_str(), pictures), ("", frames), "{name}");
+    assert!(info.contains("has_b_frames=0"), "{name}: {info}");
+    info
+}
+
+#[test]
+fn h264_comes_in_slices_and_decodes() {
+    let s = settings(Codec::H264, 640, 360);
+    let mut encoder = Encoder::open(&s).unwrap();
+    draw(&mut encoder, &s, 0);
+    let packets = encode(&mut encoder, 0, false);
+    assert_eq!(packets.len(), 4);
+    // The parameter sets lead the first slice.
+    assert_eq!(packets[0].0[4] & 31, 7);
+    drop(encoder);
+    stream(&s, 30, "h264");
+    let whole = Settings {
+        whole_frames: true,
+        ..s.clone()
+    };
+    let mut encoder = Encoder::open(&whole).unwrap();
+    draw(&mut encoder, &whole, 0);
+    assert_eq!(encode(&mut encoder, 0, false).len(), 1);
+    drop(encoder);
+    stream(&whole, 10, "h264-whole");
+}
+#[test]
+fn h264_in_10_bits_and_444() {
+    for (ten_bit, yuv444, format) in [
+        (true, false, "pix_fmt=yuv420p10le"),
+        (false, true, "pix_fmt=yuv444p\n"),
+    ] {
+        let s = Settings {
+            ten_bit,
+            yuv444,
+            ..settings(Codec::H264, 640, 360)
+        };
+        let info = stream(&s, 10, format.trim());
+        assert!(info.contains(format), "{info}");
+    }
+}
+#[test]
+fn hevc_and_av1_decode_with_colour_and_hdr() {
+    let hdr = Hdr {
+        primaries: [[34000, 16000], [13250, 34500], [7500, 3000]],
+        white_point: [15635, 16450],
+        max_luminance: 10_000_000,
+        min_luminance: 50,
+        max_cll: 1000,
+        max_fall: 400,
+    };
+    for codec in [Codec::Hevc, Codec::Av1] {
+        let info = stream(&settings(codec, 640, 360), 20, "sdr");
+        assert!(info.contains("color_space=bt709"), "{info}");
+        let s = Settings {
+            ten_bit: true,
+            colour: Colour::BT2020_PQ,
+            hdr: Some(hdr),
+            ..settings(codec, 640, 360)
+        };
+        let info = stream(&s, 20, "hdr");
+        for part in [
+            "color_transfer=smpte2084",
+            "color_primaries=bt2020",
+            "color_space=bt2020nc",
+            "max_luminance=10000000/10000",
+            "max_content=1000",
+        ] {
+            // FFmpeg 6.1 passes no metadata on to libaom.
+            if codec == Codec::Hevc || !part.starts_with("max_") {
+                assert!(info.contains(part), "{codec:?} lacks {part}: {info}");
+            }
+        }
+    }
+}
+#[test]
+fn a_lost_picture_is_left_out_without_a_keyframe() {
+    let s = settings(Codec::H264, 640, 360);
+    let mut encoder = Encoder::open(&s).unwrap();
+    let mut received = Vec::new();
+    for i in 0..20 {
+        draw(&mut encoder, &s, i);
+        // Pictures 9 to 11 never arrive; the client says so before picture 12.
+        if i == 12 {
+            assert!(encoder.invalidate(9));
+        }
+        let packets = encode(&mut encoder, i, false);
+        assert_eq!(packets[0].2, i == 0, "{i}");
+        if !(9..12).contains(&i) {
+            received.extend(packets.into_iter().flat_map(|p| p.0));
+        }
+    }
+    let path = std::env::temp_dir().join(format!("rl-{}-lost.h264", std::process::id()));
+    std::fs::write(&path, &received).unwrap();
+    // Without error detection: the gap in frame numbers is expected, broken pictures are not.
+    let run = Command::new("ffmpeg")
+        .args(["-nostdin", "-v", "error", "-i"])
+        .arg(&path)
+        .args(["-f", "null", "-"])
+        .output()
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let errors = String::from_utf8_lossy(&run.stderr);
+    assert!(!errors.contains("Missing reference"), "{errors}");
+    // With every kept picture gone, only a keyframe helps, and x264 makes one by itself.
+    draw(&mut encoder, &s, 20);
+    encoder.invalidate(0);
+    assert!(encode(&mut encoder, 20, false)[0].2);
+}
+#[test]
+fn the_bitrate_changes_while_encoding() {
+    for codec in [Codec::H264, Codec::Hevc] {
+        let s = settings(codec, 1280, 720);
+        let mut encoder = Encoder::open(&s).unwrap();
+        let mut noise = 1_u32;
+        let mut sizes = [0; 2];
+        for i in 0..120 {
+            for plane in encoder.planes().unwrap() {
+                for sample in plane.data.iter_mut().step_by(3) {
+                    noise = noise.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    *sample = (noise >> 24) as u8;
+                }
+            }
+            if i == 60 {
+                encoder.set_bitrate(2_000, 50).unwrap();
+            }
+            let size: usize = encode(&mut encoder, i, false)
+                .iter()
+                .map(|p| p.0.len())
+                .sum();
+            // Leave out the keyframes and the rate control's way to the new rate.
+            if i % 60 >= 20 {
+                sizes[i / 60] += size;
+            }
+        }
+        assert!(sizes[1] * 2 < sizes[0], "{codec:?} {sizes:?}");
+    }
+}
+#[test]
+fn refused_settings_say_why() {
+    let error = |s: &Settings| match Encoder::open(s) {
+        Ok(mut e) => e.planes().err().expect("accepted").0,
+        Err(e) => e.0,
+    };
+    let s = settings(Codec::H264, 640, 360);
+    assert!(
+        error(&Settings {
+            width: 641,
+            ..s.clone()
+        })
+        .contains("641x360")
+    );
+    assert!(
+        error(&Settings {
+            bitrate_kbps: 0,
+            ..s.clone()
+        })
+        .contains("bitrate")
+    );
+    let preset = Some("nonsense".into());
+    assert!(
+        error(&Settings {
+            preset,
+            ..s.clone()
+        })
+        .contains("nonsense")
+    );
+    let options = Some("nonsense=1".into());
+    assert!(
+        error(&Settings {
+            options,
+            ..s.clone()
+        })
+        .contains("nonsense")
+    );
+    let gpu = Settings {
+        backend: Backend::Vaapi,
+        device: Some("/nonexistent".into()),
+        ..s
+    };
+    assert!(error(&gpu).contains("not available"), "{}", error(&gpu));
+}
+#[test]
+fn a_panic_in_the_callback_reaches_the_caller() {
+    let s = settings(Codec::H264, 640, 360);
+    let mut encoder = Encoder::open(&s).unwrap();
+    draw(&mut encoder, &s, 0);
+    let run = std::panic::AssertUnwindSafe(|| encoder.encode(0, false, &mut |_| panic!("full")));
+    assert!(std::panic::catch_unwind(run).is_err());
+    assert!(encode(&mut encoder, 1, false)[0].2);
+}
+
+/// `cargo test --release -p rubylight-linux-encode -- --ignored --nocapture`
+#[test]
+#[ignore = "a measurement"]
+fn speed() {
+    for (codec, preset, width, height) in [
+        (Codec::H264, "ultrafast", 1920, 1080),
+        (Codec::H264, "superfast", 1920, 1080),
+        (Codec::H264, "veryfast", 1920, 1080),
+        (Codec::Hevc, "ultrafast", 1920, 1080),
+        (Codec::Av1, "9", 1920, 1080),
+        (Codec::Av1, "10", 1920, 1080),
+    ] {
+        let s = Settings {
+            preset: Some(preset.into()),
+            bitrate_kbps: 20_000,
+            vbv_kbits: 500,
+            ..settings(codec, width, height)
+        };
+        if std::env::var("RL_CODEC").is_ok_and(|only| only != format!("{codec:?}")) {
+            continue;
+        }
+        let mut encoder = Encoder::open(&s).unwrap();
+        let (mut first, mut whole) = (Vec::new(), Vec::new());
+        for i in 0..100 {
+            draw(&mut encoder, &s, i);
+            let start = Instant::now();
+            let mut at = None;
+            encoder
+                .encode(i as i64, false, &mut |_| {
+                    at.get_or_insert_with(|| start.elapsed());
+                })
+                .unwrap();
+            if i > 0 {
+                first.push(at.unwrap().as_secs_f64() * 1e3);
+                whole.push(start.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        for v in [&mut first, &mut whole] {
+            v.sort_by(f64::total_cmp);
+        }
+        println!(
+            "{codec:?} {preset} {width}x{height}: first slice {:.2} ms, picture {:.2}, p99 {:.2}",
+            first[50], whole[50], whole[97]
+        );
+    }
+}
