@@ -1,5 +1,5 @@
 fn main() {
-    println!("cargo:rerun-if-changed=csrc/cast.c");
+    println!("cargo:rerun-if-changed=csrc");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("linux") {
         return;
     }
@@ -11,6 +11,7 @@ fn main() {
             .expect("libpipewire-0.3 development files are needed for screen sharing");
         cc::Build::new()
             .file("csrc/cast.c")
+            .file("csrc/early.c")
             .includes(&pipewire.include_paths)
             .flag("-std=gnu11")
             .warnings(true)

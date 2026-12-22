@@ -4,6 +4,8 @@
 //! PipeWire, in the compositor's GPU buffers or in shared memory.
 #![cfg(target_os = "linux")]
 
+#[cfg(test)]
+mod early_tests;
 mod kwin;
 mod layouts;
 mod mutter;

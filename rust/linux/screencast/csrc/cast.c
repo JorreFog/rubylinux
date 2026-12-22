@@ -1,6 +1,7 @@
 // Receives a compositor's screen cast from PipeWire: always the newest picture, in the buffer
 // the compositor filled. A picture stays valid while it is held, also when the stream drops its
 // buffers meanwhile.
+#include "early.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <stdatomic.h>
@@ -52,7 +53,10 @@ struct rl_cast {
 	bool skip_unchanged, complete;
 	uint64_t ids;
 	struct pw_buffer *newest;
-	struct spa_source *patience;
+	// A picture that waits for the next one, which replaces it.
+	struct pw_buffer *held;
+	struct early early;
+	struct spa_source *patience, *release;
 	bool ran;
 	int event, error;
 	char message[256];
@@ -128,6 +132,7 @@ static void param_changed(void *data, uint32_t id, const struct spa_pod *param)
 	if (spa_format_parse(param, &type, &subtype) < 0 || type != SPA_MEDIA_TYPE_video || subtype != SPA_MEDIA_SUBTYPE_raw) return;
 	if (spa_format_video_raw_parse(param, &c->format) < 0) return fail(c, -EINVAL, "the desktop offers an unknown picture format");
 	c->complete = false;
+	c->early = (struct early){ 0 };
 	c->dmabuf = spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL;
 	uint8_t room[1024];
 	struct spa_pod_builder b = SPA_POD_BUILDER_INIT(room, sizeof(room));
@@ -171,6 +176,7 @@ static void remove_buffer(void *data, struct pw_buffer *buffer)
 {
 	struct rl_cast *c = data;
 	if (c->newest == buffer) c->newest = NULL;
+	if (c->held == buffer) c->held = NULL;
 	disown(buffer->user_data);
 	buffer->user_data = NULL;
 }
@@ -190,6 +196,37 @@ static bool unchanged(struct pw_buffer *buffer)
 	struct spa_meta_region *damage = spa_buffer_find_meta_data(buffer->buffer, SPA_META_VideoDamage, sizeof(*damage));
 	return damage && !spa_meta_region_is_valid(damage);
 }
+static uint64_t drawn_at(struct pw_buffer *buffer)
+{
+	struct spa_meta_header *header = spa_buffer_find_meta_data(buffer->buffer, SPA_META_Header, sizeof(*header));
+	return header && header->pts > 0 ? (uint64_t)header->pts : 0;
+}
+// All of it was drawn, as a game does. A pointer or a window that moves is never held.
+static bool all_drawn(struct rl_cast *c, struct pw_buffer *buffer)
+{
+	struct spa_meta_region *damage = spa_buffer_find_meta_data(buffer->buffer, SPA_META_VideoDamage, sizeof(*damage));
+	return damage && damage->region.size.width >= c->format.size.width && damage->region.size.height >= c->format.size.height;
+}
+static void hold_until(struct rl_cast *c, uint64_t ns)
+{
+	struct timespec at = { (time_t)(ns / SPA_NSEC_PER_SEC), (long)(ns % SPA_NSEC_PER_SEC) };
+	pw_loop_update_timer(pw_thread_loop_get_loop(c->loop), c->release, &at, NULL, true);
+}
+static void show(struct rl_cast *c, struct pw_buffer *buffer)
+{
+	if (c->newest) pw_stream_queue_buffer(c->stream, c->newest);
+	c->newest = buffer;
+}
+static void nothing_followed(void *data, uint64_t expirations)
+{
+	(void)expirations;
+	struct rl_cast *c = data;
+	if (!c->held) return;
+	rl_early_shown(&c->early, drawn_at(c->held));
+	show(c, c->held);
+	c->held = NULL;
+	ring(c);
+}
 static void process(void *data)
 {
 	struct rl_cast *c = data;
@@ -201,8 +238,15 @@ static void process(void *data)
 			continue;
 		}
 		c->complete = true;
-		if (c->newest) pw_stream_queue_buffer(c->stream, c->newest);
-		c->newest = buffer;
+		if (c->held) pw_stream_queue_buffer(c->stream, c->held);
+		c->held = NULL;
+		uint64_t at = drawn_at(buffer), until;
+		if (c->skip_unchanged && at && all_drawn(c, buffer) && rl_early(&c->early, at, &until)) {
+			c->held = buffer;
+			hold_until(c, until);
+			continue;
+		}
+		show(c, buffer);
 		got = true;
 	}
 	if (got) ring(c);
@@ -250,6 +294,7 @@ void rl_cast_close(struct rl_cast *c)
 	if (!c) return;
 	if (c->loop) pw_thread_loop_stop(c->loop);
 	if (c->stream) pw_stream_destroy(c->stream);
+	if (c->release) pw_loop_destroy_source(pw_thread_loop_get_loop(c->loop), c->release);
 	if (c->patience) pw_loop_destroy_source(pw_thread_loop_get_loop(c->loop), c->patience);
 	if (c->core) pw_core_disconnect(c->core);
 	if (c->context) pw_context_destroy(c->context);
@@ -287,7 +332,8 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, uint32
 	}
 	if (!c->core) goto locked;
 	c->patience = pw_loop_add_timer(pw_thread_loop_get_loop(c->loop), paused_for_good, c);
-	if (!c->patience) goto locked;
+	c->release = pw_loop_add_timer(pw_thread_loop_get_loop(c->loop), nothing_followed, c);
+	if (!c->patience || !c->release) goto locked;
 	pw_core_add_listener(c->core, &c->core_listener, &CORE, c);
 	c->stream = pw_stream_new(c->core, "Rubylight", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
 		PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", PW_KEY_NODE_RATE, "1/1000",
