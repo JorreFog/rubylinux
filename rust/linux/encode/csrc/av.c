@@ -3,8 +3,8 @@
  * SVT-AV1 on the CPU.
  *
  * Pictures come from memory, or as DMA-BUFs that the GPU converts without a copy through the
- * CPU: DRM frame -> mapped into VA-API or Vulkan -> scaled and converted -> encoder. For NVENC
- * the converted Vulkan picture is copied to CUDA on the GPU.
+ * CPU: DRM frame -> mapped into VA-API or Vulkan -> scaled and converted -> encoder. NVENC reads
+ * what the conversion wrote through CUDA, without a copy.
  */
 #include <errno.h>
 #include <limits.h>
@@ -21,12 +21,14 @@
 #include <libavfilter/buffersrc.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_drm.h>
+#include <libavutil/hwcontext_vulkan.h>
 #include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include "encode.h"
 #include "convert.h"
+#include "cuda.h"
 #include "import.h"
 
 enum kind { SOFTWARE, VAAPI, NVENC, VULKAN, QSV };
@@ -48,6 +50,7 @@ struct rl_av {
 	AVFilterContext *source, *sink;    /* VA-API and QSV */
 	AVBufferRef *vulkan, *vulkan_frames;
 	struct rl_convert *convert;        /* NVENC and Vulkan */
+	struct rl_cuda *cuda;              /* NVENC: what the conversion writes */
 	struct rl_import *import;          /* these two on NVIDIA */
 	uint32_t in_width, in_height, in_fourcc;
 	int by_dmabuf;
@@ -312,7 +315,7 @@ void rl_av_close(struct rl_av *e)
 {
 	avcodec_free_context(&e->ctx);
 	avfilter_graph_free(&e->graph);
-	rl_convert_close(e->convert);
+	if (rl_convert_close(e->convert)) rl_cuda_close(e->cuda);
 	rl_import_close(e->import);
 	av_buffer_unref(&e->vulkan_frames);
 	av_buffer_unref(&e->vulkan);
@@ -436,7 +439,10 @@ static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *er
 	if (ret >= 0) e->import = rl_import_open(e->vulkan_frames, &ret);
 	if (ret < 0) return fail(error, room, "GPU buffers in Vulkan", ret);
 	/* It keeps no size of the source: only the target's, which stays. */
-	if (!e->convert && !(e->convert = rl_convert_open(e->vulkan, &e->s, gpu_format(&e->s), e->kind == VULKAN, error, room)))
+	if (!e->convert && !(e->convert = rl_convert_open(e->vulkan, &e->s, gpu_format(&e->s), e->kind == VULKAN ? RL_ONE_IMAGE : RL_BUFFER,
+						      error, room)))
+		return AVERROR_EXTERNAL;
+	if (e->kind == NVENC && !e->cuda && !(e->cuda = rl_cuda_open(e->vulkan, &e->s, gpu_format(&e->s), error, room)))
 		return AVERROR_EXTERNAL;
 	e->in_width = image->width;
 	e->in_height = image->height;
@@ -454,8 +460,16 @@ static int through_vulkan(struct rl_av *e, AVFrame *source, AVFrame *converted, 
 		ret = e->import && ((const AVDRMFrameDescriptor *)source->data[0])->nb_objects == 1 ?
 			rl_import_run(e->import, source, mapped) : av_hwframe_map(mapped, source, AV_HWFRAME_MAP_READ);
 	}
-	ret = ret < 0 ? fail(error, room, "reading the GPU buffer", ret) :
-			rl_convert_run(e->convert, mapped, converted, error, room);
+	if (ret < 0) {
+		fail(error, room, "reading the GPU buffer", ret);
+	} else if (e->kind == NVENC) {
+		struct rl_linear to;
+		rl_cuda_next(e->cuda, &to);
+		ret = rl_convert_to_buffer(e->convert, mapped, &to, error, room);
+		if (ret >= 0) ret = rl_cuda_frame(e->cuda, converted, error, room);
+	} else {
+		ret = rl_convert_run(e->convert, mapped, converted, error, room);
+	}
 	av_frame_free(&mapped);
 	return ret;
 }
@@ -573,43 +587,6 @@ static int from_dmabuf(struct rl_av *e, const struct rl_dmabuf *image, AVFrame *
 	return ret < 0 ? fail(error, room, "converting on the GPU", ret) : 0;
 }
 
-/* NVENC takes CUDA pictures: copy the converted Vulkan one on the GPU. */
-static int to_cuda(struct rl_av *e, AVFrame *frame, char *error, size_t room)
-{
-	AVFrame *cuda;
-	int ret;
-
-	if (!e->upload) {
-		AVHWFramesContext *from = (AVHWFramesContext *)frame->hw_frames_ctx->data, *to;
-		AVBufferRef *device = NULL;
-		ret = av_hwdevice_ctx_create_derived(&device, AV_HWDEVICE_TYPE_CUDA, from->device_ref, 0);
-		if (ret < 0) return fail(error, room, "sharing pictures with CUDA", ret);
-		e->upload = av_hwframe_ctx_alloc(device);
-		av_buffer_unref(&device);
-		if (!e->upload) return fail(error, room, "no memory", AVERROR(ENOMEM));
-		to = (AVHWFramesContext *)e->upload->data;
-		to->format = AV_PIX_FMT_CUDA;
-		to->sw_format = from->sw_format;
-		to->width = from->width;
-		to->height = from->height;
-		ret = av_hwframe_ctx_init(e->upload);
-		if (ret < 0) {
-			av_buffer_unref(&e->upload);
-			return fail(error, room, "CUDA pictures", ret);
-		}
-	}
-	cuda = av_frame_alloc();
-	if (!cuda) return fail(error, room, "no memory for a picture", AVERROR(ENOMEM));
-	ret = av_hwframe_get_buffer(e->upload, cuda, 0);
-	if (ret >= 0) ret = av_hwframe_transfer_data(cuda, frame, 0);
-	if (ret >= 0) {
-		av_frame_unref(frame);
-		av_frame_move_ref(frame, cuda);
-	}
-	av_frame_free(&cuda);
-	return ret < 0 ? fail(error, room, "copying to CUDA", ret) : 0;
-}
-
 static int add_hdr(const struct rl_settings *s, AVFrame *frame)
 {
 	AVMasteringDisplayMetadata *m;
@@ -647,7 +624,6 @@ int rl_av_encode(struct rl_av *e, const struct rl_dmabuf *image, int64_t number,
 		}
 		e->by_dmabuf = 1;
 		ret = from_dmabuf(e, image, frame, error, room);
-		if (ret >= 0 && e->kind == NVENC) ret = to_cuda(e, frame, error, room);
 		if (ret < 0) {
 			ret = RL_REFUSED;
 			goto done;
@@ -733,8 +709,60 @@ int rl_av_bitrate(struct rl_av *e, int32_t kbps, int32_t vbv_kbits, char *error,
 	return ret < 0 ? ret : 1;
 }
 
+/* Converts into memory that the CPU can read, as rl_convert_once does. */
+static int convert_to_host(struct rl_convert *convert, AVBufferRef *device, const struct rl_settings *s, AVFrame *rgb,
+			   uint8_t *out, size_t length, int times, char *error, size_t room)
+{
+	AVVulkanDeviceContext *vk = ((AVHWDeviceContext *)device->data)->hwctx;
+	PFN_vkGetDeviceProcAddr get = (PFN_vkGetDeviceProcAddr)vk->get_proc_addr(vk->inst, "vkGetDeviceProcAddr");
+#define VK(name) ((PFN_vk##name)get(vk->act_dev, "vk" #name))
+	const int bytes = s->ten_bit ? 2 : 1, wide = s->width * bytes;
+	struct rl_linear to = { .pitch = ((uint32_t)wide + 255) & ~255u, .host = 1 };
+	const int rows = s->yuv444 ? s->height * 3 : s->height + (s->height + 1) / 2;
+	const VkSemaphoreTypeCreateInfo timeline = {
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
+	VkMemoryRequirements needs;
+	VkDeviceMemory memory = VK_NULL_HANDLE;
+	uint32_t kind = 0;
+	void *mapped;
+	int ret = AVERROR_EXTERNAL;
+
+	if (VK(CreateSemaphore)(vk->act_dev, &(VkSemaphoreCreateInfo){
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, .pNext = &timeline }, NULL, &to.done) != VK_SUCCESS ||
+	    VK(CreateBuffer)(vk->act_dev, &(VkBufferCreateInfo){
+		.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)to.pitch * rows,
+		.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT }, NULL, &to.buffer) != VK_SUCCESS) goto done;
+	VK(GetBufferMemoryRequirements)(vk->act_dev, to.buffer, &needs);
+	while (!(needs.memoryTypeBits >> kind & 1)) kind++;
+	/* The first kind that can be mapped */
+	while (kind < 32 && (!(needs.memoryTypeBits >> kind & 1) || VK(AllocateMemory)(vk->act_dev, &(VkMemoryAllocateInfo){
+		.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = needs.size, .memoryTypeIndex = kind },
+		NULL, &memory) != VK_SUCCESS || VK(MapMemory)(vk->act_dev, memory, 0, VK_WHOLE_SIZE, 0, &mapped) != VK_SUCCESS)) {
+		VK(FreeMemory)(vk->act_dev, memory, NULL);
+		memory = VK_NULL_HANDLE;
+		kind++;
+	}
+	if (!memory || VK(BindBufferMemory)(vk->act_dev, to.buffer, memory, 0) != VK_SUCCESS) goto done;
+	for (int i = 0; i < times; i++) {
+		to.value++;
+		if ((ret = rl_convert_to_buffer(convert, rgb, &to, error, room)) < 0) goto done;
+	}
+	ret = VK(WaitSemaphores)(vk->act_dev, &(VkSemaphoreWaitInfo){
+		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO, .semaphoreCount = 1, .pSemaphores = &to.done, .pValues = &to.value },
+		10000000000ull) == VK_SUCCESS && (size_t)rows * wide <= length ? 0 : AVERROR_EXTERNAL;
+	for (int y = 0; y < rows && ret >= 0; y++) memcpy(out + (size_t)y * wide, (uint8_t *)mapped + (size_t)y * to.pitch, wide);
+done:
+	/* A picture may still be on its way after an error. */
+	VK(DeviceWaitIdle)(vk->act_dev);
+	if (to.buffer) VK(DestroyBuffer)(vk->act_dev, to.buffer, NULL);
+	if (memory) VK(FreeMemory)(vk->act_dev, memory, NULL);
+	if (to.done) VK(DestroySemaphore)(vk->act_dev, to.done, NULL);
+#undef VK
+	return ret;
+}
+
 /* For tests: converts one BGR0 picture on the first Vulkan device, which may run on the CPU.
- * `slices`: all planes in one image. `out` gets the planes one after the other without gaps. */
+ * `slices`: 1 for all planes in one image, 2 for a buffer. `out` gets the planes one after the other without gaps. */
 int rl_convert_once(const struct rl_settings *s, const uint8_t *bgr0, int width, int height, uint8_t *out, size_t length,
 		    int times, char *error, size_t room)
 {
@@ -748,7 +776,8 @@ int rl_convert_once(const struct rl_settings *s, const uint8_t *bgr0, int width,
 	log_line[0] = 0;
 	ret = av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_VULKAN, NULL, NULL, 0);
 	if (ret < 0) { ret = 1; goto done; }
-	convert = rl_convert_open(device, s, gpu_format(s), s->slices, error, room);
+	convert = rl_convert_open(device, s, gpu_format(s), s->slices == 2 ? RL_BUFFER : s->slices ? RL_ONE_IMAGE : RL_IMAGES,
+				  error, room);
 	if (!convert) { ret = AVERROR_EXTERNAL; goto done; }
 	frames = av_hwframe_ctx_alloc(device);
 	f = (AVHWFramesContext *)frames->data;
@@ -763,6 +792,10 @@ int rl_convert_once(const struct rl_settings *s, const uint8_t *bgr0, int width,
 	memory->data[0] = (uint8_t *)bgr0;
 	memory->linesize[0] = width * 4;
 	if ((ret = av_hwframe_get_buffer(frames, rgb, 0)) < 0 || (ret = av_hwframe_transfer_data(rgb, memory, 0)) < 0) goto failed;
+	if (s->slices == 2) {
+		ret = convert_to_host(convert, device, s, rgb, out, length, times, error, room);
+		goto done;
+	}
 	for (int i = 0; i < times; i++) {
 		av_frame_unref(planes);
 		if ((ret = rl_convert_run(convert, rgb, planes, error, room)) < 0) goto done;

@@ -1,6 +1,7 @@
 #define VK_NO_PROTOTYPES
 #include "convert.h"
 #include "convert.spv.h"
+#include "convert_buffer.spv.h"
 #include <libavutil/error.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_vulkan.h>
@@ -27,7 +28,7 @@
 	X(GetDeviceQueue) QUEUE2(X) X(QueueSubmit)
 #define SLOTS 4
 
-struct parameters { float rows[3][4], texel[2], code; };
+struct parameters { float rows[3][4], texel[2], code; uint32_t pitch, height; };
 
 /* What one submission uses until its fence says that it is done */
 struct slot {
@@ -55,6 +56,7 @@ struct rl_convert {
 	struct slot slots[SLOTS];
 	unsigned next;
 	int planes, full_chroma, width, height;
+	enum rl_target target;
 	struct parameters parameters;
 #define X(name) PFN_vk##name name;
 	DEVICE_FUNCTIONS(X)
@@ -116,16 +118,19 @@ static void set_parameters(struct rl_convert *c, const struct rl_settings *s)
 
 static int make_pipeline(struct rl_convert *c, char *error, size_t room)
 {
-	const VkBool32 full_chroma = c->full_chroma;
-	const VkSpecializationMapEntry entry = { 0, 0, sizeof(full_chroma) };
-	const VkSpecializationInfo constants = { 1, &entry, sizeof(full_chroma), &full_chroma };
+	const int buffer = c->target == RL_BUFFER;
+	const VkBool32 choices[2] = { c->full_chroma, c->parameters.code != 1.f / 255 };
+	const VkSpecializationMapEntry entries[2] = { { 0, 0, sizeof(VkBool32) }, { 1, sizeof(VkBool32), sizeof(VkBool32) } };
+	/* Only the shader that writes a buffer has the second. */
+	const VkSpecializationInfo constants = { buffer ? 2 : 1, entries, sizeof(choices), choices };
+	const VkDescriptorType written = buffer ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 	const VkDescriptorSetLayoutBinding bindings[] = {
 		{ 0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
-		{ 1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
+		{ 1, written, buffer ? 1 : 3, VK_SHADER_STAGE_COMPUTE_BIT, NULL },
 	};
 	const VkPushConstantRange range = { VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(struct parameters) };
 	const VkDescriptorPoolSize sizes[] = {
-		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SLOTS }, { VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 3 * SLOTS },
+		{ VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, SLOTS }, { written, 3 * SLOTS },
 	};
 	VkDescriptorSetLayout layouts[SLOTS];
 	VkDescriptorSet sets[SLOTS];
@@ -147,8 +152,8 @@ static int make_pipeline(struct rl_convert *c, char *error, size_t room)
 		.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &c->set_layout,
 		.pushConstantRangeCount = 1, .pPushConstantRanges = &range }, c->alloc, &c->layout));
 	TRY(CreateShaderModule(c->vk, &(VkShaderModuleCreateInfo){
-		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = sizeof(rl_convert_code),
-		.pCode = rl_convert_code }, c->alloc, &module));
+		.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = buffer ? sizeof(rl_convert_buffer_code) : sizeof(rl_convert_code),
+		.pCode = buffer ? rl_convert_buffer_code : rl_convert_code }, c->alloc, &module));
 	TRY(CreateComputePipelines(c->vk, VK_NULL_HANDLE, 1, &(VkComputePipelineCreateInfo){
 		.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = c->layout, .stage = {
 			.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
@@ -179,7 +184,7 @@ static int make_pipeline(struct rl_convert *c, char *error, size_t room)
 }
 
 struct rl_convert *rl_convert_open(AVBufferRef *device, const struct rl_settings *s, enum AVPixelFormat to,
-				   int one_image, char *error, size_t room)
+				   enum rl_target target, char *error, size_t room)
 {
 	struct rl_convert *c = av_mallocz(sizeof(*c));
 	AVVulkanDeviceContext *vk;
@@ -201,6 +206,7 @@ struct rl_convert *rl_convert_open(AVBufferRef *device, const struct rl_settings
 	c->height = s->height;
 	c->full_chroma = s->yuv444;
 	c->planes = s->yuv444 ? 3 : 2;
+	c->target = target;
 	if (c->family < 0 || !vk->device_features.features.shaderStorageImageWriteWithoutFormat) {
 		snprintf(error, room, "this GPU's Vulkan driver cannot convert pictures");
 		goto fail;
@@ -222,6 +228,7 @@ struct rl_convert *rl_convert_open(AVBufferRef *device, const struct rl_settings
 	}
 	set_parameters(c, s);
 	if (make_pipeline(c, error, room) < 0) goto fail;
+	if (target == RL_BUFFER) return c;
 
 	c->frames = av_hwframe_ctx_alloc(device);
 	if (!c->frames) {
@@ -233,7 +240,7 @@ struct rl_convert *rl_convert_open(AVBufferRef *device, const struct rl_settings
 	frames->sw_format = to;
 	frames->width = s->width;
 	frames->height = s->height;
-	if (!one_image) ((AVVulkanFramesContext *)frames->hwctx)->flags = AV_VK_FRAME_FLAG_DISABLE_MULTIPLANE;
+	if (target == RL_IMAGES) ((AVVulkanFramesContext *)frames->hwctx)->flags = AV_VK_FRAME_FLAG_DISABLE_MULTIPLANE;
 	ret = av_hwframe_ctx_init(c->frames);
 	if (ret >= 0 && ((AVVulkanFramesContext *)frames->hwctx)->usage & VK_IMAGE_USAGE_STORAGE_BIT) return c;
 	if (ret >= 0) ret = AVERROR(ENOSYS);
@@ -261,12 +268,12 @@ static VkResult retire(struct rl_convert *c, struct slot *slot)
 	return r;
 }
 
-void rl_convert_close(struct rl_convert *c)
+int rl_convert_close(struct rl_convert *c)
 {
-	if (!c) return;
+	if (!c) return 1;
 	for (int i = 0; i < SLOTS; i++) {
 		/* A GPU that hangs keeps its objects: freeing them would be worse than the leak. */
-		if (c->slots[i].fence && retire(c, &c->slots[i]) == VK_TIMEOUT) return;
+		if (c->slots[i].fence && retire(c, &c->slots[i]) == VK_TIMEOUT) return 0;
 		if (c->slots[i].fence) c->DestroyFence(c->vk, c->slots[i].fence, c->alloc);
 	}
 	if (c->pool) c->DestroyCommandPool(c->vk, c->pool, c->alloc);
@@ -278,6 +285,7 @@ void rl_convert_close(struct rl_convert *c)
 	av_buffer_unref(&c->frames);
 	av_buffer_unref(&c->device_ref);
 	av_free(c);
+	return 1;
 }
 
 static int images_of(const AVVkFrame *f)
@@ -333,35 +341,96 @@ static void leave(struct rl_convert *c, AVVkFrame *f, int n, VkImageLayout layou
 	}
 }
 
+/* A slot that nothing uses any more, with a view of the source in it */
+static struct slot *begin(struct rl_convert *c, const AVFrame *from, VkDescriptorImageInfo *source, char *error, size_t room)
+{
+	struct slot *slot = &c->slots[c->next++ % SLOTS];
+	const AVHWFramesContext *frames = (const AVHWFramesContext *)from->hw_frames_ctx->data;
+	const AVVulkanFramesContext *vk = frames->hwctx;
+	/* FFmpeg 9 keeps blue-first pictures, imported ones too, in images of a red-first format. */
+	const int swap = (frames->sw_format == AV_PIX_FMT_BGR0 || frames->sw_format == AV_PIX_FMT_BGRA) &&
+			 vk->format[0] == VK_FORMAT_R8G8B8A8_UNORM;
+	VkResult r;
+
+	if ((r = retire(c, slot)) != VK_SUCCESS) {
+		fail(error, room, "the GPU does not answer", r);
+		return NULL;
+	}
+	slot->from = av_frame_clone(from);
+	if (!slot->from) {
+		snprintf(error, room, "no memory for a picture");
+		return NULL;
+	}
+	r = view(c, ((AVVkFrame *)from->data[0])->img[0], vk->format[0], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, swap,
+		 &slot->views[3]);
+	if (r != VK_SUCCESS) {
+		fail(error, room, "a view of a picture", r);
+		return NULL;
+	}
+	*source = (VkDescriptorImageInfo){ c->sampler, slot->views[3], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+	return slot;
+}
+
+/* Each invocation of the shader does `across` x `down` pixels. */
+static void dispatch(struct rl_convert *c, const struct slot *slot, int across, int down)
+{
+	/* A group is 8x8 of them. */
+	across *= 8;
+	down *= 8;
+	c->CmdBindPipeline(slot->commands, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipeline);
+	c->CmdBindDescriptorSets(slot->commands, VK_PIPELINE_BIND_POINT_COMPUTE, c->layout, 0, 1, &slot->set, 0, NULL);
+	c->CmdPushConstants(slot->commands, c->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(c->parameters), &c->parameters);
+	c->CmdDispatch(slot->commands, (c->width + across - 1) / across, (c->height + down - 1) / down, 1);
+}
+
+/* `sems` first has the `waits` ones to wait for; all are signalled. */
+static VkResult submit(struct rl_convert *c, struct slot *slot, const VkSemaphore *sems, const uint64_t *wait_values, uint32_t waits,
+		       const uint64_t *signal_values, uint32_t signals)
+{
+	VkPipelineStageFlags stages[2 * AV_NUM_DATA_POINTERS];
+	const VkTimelineSemaphoreSubmitInfo values = {
+		.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = waits,
+		.pWaitSemaphoreValues = wait_values, .signalSemaphoreValueCount = signals, .pSignalSemaphoreValues = signal_values };
+	VkResult r;
+
+	for (uint32_t i = 0; i < waits; i++) stages[i] = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
+	lock_queue(c, 1);
+	r = c->QueueSubmit(c->queue, 1, &(VkSubmitInfo){
+		.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &values, .waitSemaphoreCount = waits, .pWaitSemaphores = sems,
+		.pWaitDstStageMask = stages, .commandBufferCount = 1, .pCommandBuffers = &slot->commands,
+		.signalSemaphoreCount = signals, .pSignalSemaphores = sems }, slot->fence);
+	lock_queue(c, 0);
+	if (r == VK_SUCCESS) slot->busy = 1;
+	return r;
+}
+
+static const VkCommandBufferBeginInfo once = {
+	.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT };
+
 int rl_convert_run(struct rl_convert *c, AVFrame *from, AVFrame *to, char *error, size_t room)
 {
 	static const VkFormat singles[2] = { VK_FORMAT_R8_UNORM, VK_FORMAT_R16_UNORM };
 	static const VkFormat pairs[2] = { VK_FORMAT_R8G8_UNORM, VK_FORMAT_R16G16_UNORM };
 	const int wide = c->parameters.code != 1.f / 255;
-	struct slot *slot = &c->slots[c->next++ % SLOTS];
 	AVHWFramesContext *in_frames = (AVHWFramesContext *)from->hw_frames_ctx->data, *out_frames;
 	AVVulkanFramesContext *in_vk = in_frames->hwctx, *out_vk;
-	/* FFmpeg 9 keeps blue-first pictures, imported ones too, in images of a red-first format. */
-	const int swap = (in_frames->sw_format == AV_PIX_FMT_BGR0 || in_frames->sw_format == AV_PIX_FMT_BGRA) &&
-			 in_vk->format[0] == VK_FORMAT_R8G8B8A8_UNORM;
 	AVVkFrame *in = (AVVkFrame *)from->data[0], *out;
 	VkSemaphore sems[2 * AV_NUM_DATA_POINTERS];
 	uint64_t waits[2 * AV_NUM_DATA_POINTERS], signals[2 * AV_NUM_DATA_POINTERS];
-	VkPipelineStageFlags stages[2 * AV_NUM_DATA_POINTERS];
 	VkDescriptorImageInfo source, target[3];
+	struct slot *slot = begin(c, from, &source, error, room);
 	uint32_t count = 0;
 	int ret, images;
-	VkResult r;
+	VkResult r = VK_SUCCESS;
 
-	if ((r = retire(c, slot)) != VK_SUCCESS) return fail(error, room, "the GPU does not answer", r);
+	if (!slot) return AVERROR_EXTERNAL;
 	ret = av_hwframe_get_buffer(c->frames, to, 0);
 	if (ret < 0) {
 		snprintf(error, room, "no GPU picture for the encoder: %s", av_err2str(ret));
 		return ret;
 	}
-	slot->from = av_frame_clone(from);
 	slot->to = av_frame_clone(to);
-	if (!slot->from || !slot->to) {
+	if (!slot->to) {
 		snprintf(error, room, "no memory for a picture");
 		return AVERROR(ENOMEM);
 	}
@@ -370,9 +439,6 @@ int rl_convert_run(struct rl_convert *c, AVFrame *from, AVFrame *to, char *error
 	out_vk = out_frames->hwctx;
 	images = images_of(out);
 
-	r = view(c, in->img[0], in_vk->format[0], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_USAGE_SAMPLED_BIT, swap,
-		 &slot->views[3]);
-	source = (VkDescriptorImageInfo){ c->sampler, slot->views[3], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 	for (int i = 0; i < c->planes && r == VK_SUCCESS; i++) {
 		/* One image for each plane, or one with all */
 		r = view(c, out->img[images > 1 ? i : 0], i && !c->full_chroma ? pairs[wide] : singles[wide],
@@ -390,37 +456,64 @@ int rl_convert_run(struct rl_convert *c, AVFrame *from, AVFrame *to, char *error
 
 	in_vk->lock_frame(in_frames, in);
 	out_vk->lock_frame(out_frames, out);
-	r = c->BeginCommandBuffer(slot->commands, &(VkCommandBufferBeginInfo){
-		.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT });
+	r = c->BeginCommandBuffer(slot->commands, &once);
 	if (r == VK_SUCCESS) {
-		const int step = c->full_chroma ? 8 : 16;
 		take(c, slot->commands, in, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, sems, waits, signals,
 		     &count);
 		take(c, slot->commands, out, images, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_WRITE_BIT, sems, waits, signals, &count);
-		c->CmdBindPipeline(slot->commands, VK_PIPELINE_BIND_POINT_COMPUTE, c->pipeline);
-		c->CmdBindDescriptorSets(slot->commands, VK_PIPELINE_BIND_POINT_COMPUTE, c->layout, 0, 1, &slot->set, 0, NULL);
-		c->CmdPushConstants(slot->commands, c->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(c->parameters), &c->parameters);
-		c->CmdDispatch(slot->commands, (c->width + step - 1) / step, (c->height + step - 1) / step, 1);
+		dispatch(c, slot, c->full_chroma ? 1 : 2, c->full_chroma ? 1 : 2);
 		r = c->EndCommandBuffer(slot->commands);
 	}
+	if (r == VK_SUCCESS) r = submit(c, slot, sems, waits, count, signals, count);
 	if (r == VK_SUCCESS) {
-		const VkTimelineSemaphoreSubmitInfo values = {
-			.sType = VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO, .waitSemaphoreValueCount = count,
-			.pWaitSemaphoreValues = waits, .signalSemaphoreValueCount = count, .pSignalSemaphoreValues = signals };
-		for (uint32_t i = 0; i < count; i++) stages[i] = VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT;
-		lock_queue(c, 1);
-		r = c->QueueSubmit(c->queue, 1, &(VkSubmitInfo){
-			.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &values, .waitSemaphoreCount = count, .pWaitSemaphores = sems,
-			.pWaitDstStageMask = stages, .commandBufferCount = 1, .pCommandBuffers = &slot->commands,
-			.signalSemaphoreCount = count, .pSignalSemaphores = sems }, slot->fence);
-		lock_queue(c, 0);
-	}
-	if (r == VK_SUCCESS) {
-		slot->busy = 1;
 		leave(c, in, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT);
 		leave(c, out, images, VK_IMAGE_LAYOUT_GENERAL, VK_ACCESS_SHADER_WRITE_BIT);
 	}
 	out_vk->unlock_frame(out_frames, out);
 	in_vk->unlock_frame(in_frames, in);
+	return r == VK_SUCCESS ? 0 : fail(error, room, "starting the conversion", r);
+}
+
+int rl_convert_to_buffer(struct rl_convert *c, AVFrame *from, const struct rl_linear *to, char *error, size_t room)
+{
+	AVHWFramesContext *frames = (AVHWFramesContext *)from->hw_frames_ctx->data;
+	AVVulkanFramesContext *vk = frames->hwctx;
+	AVVkFrame *in = (AVVkFrame *)from->data[0];
+	VkSemaphore sems[2] = { VK_NULL_HANDLE, to->done };
+	uint64_t waits[1], signals[2] = { 0, to->value };
+	uint32_t count = 0;
+	VkDescriptorImageInfo source;
+	struct slot *slot = begin(c, from, &source, error, room);
+	VkResult r;
+
+	if (!slot) return AVERROR_EXTERNAL;
+	c->parameters.pitch = to->pitch / 4;
+	c->parameters.height = (uint32_t)c->height;
+	c->UpdateDescriptorSets(c->vk, 2, (VkWriteDescriptorSet[]){
+		{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->set, .dstBinding = 0, .descriptorCount = 1,
+		  .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &source },
+		{ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->set, .dstBinding = 1, .descriptorCount = 1,
+		  .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+		  .pBufferInfo = &(VkDescriptorBufferInfo){ to->buffer, 0, VK_WHOLE_SIZE } } }, 0, NULL);
+
+	vk->lock_frame(frames, in);
+	r = c->BeginCommandBuffer(slot->commands, &once);
+	if (r == VK_SUCCESS) {
+		take(c, slot->commands, in, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT, sems, waits, signals,
+		     &count);
+		dispatch(c, slot, 4, 2);
+		/* To whoever reads it outside of this device */
+		c->CmdPipelineBarrier(slot->commands, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
+				      NULL, 1, &(VkBufferMemoryBarrier){
+			.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT,
+			.dstAccessMask = to->host ? VK_ACCESS_MEMORY_READ_BIT : 0,
+			.srcQueueFamilyIndex = to->host ? VK_QUEUE_FAMILY_IGNORED : (uint32_t)c->family,
+			.dstQueueFamilyIndex = to->host ? VK_QUEUE_FAMILY_IGNORED : VK_QUEUE_FAMILY_EXTERNAL,
+			.buffer = to->buffer, .size = VK_WHOLE_SIZE }, 0, NULL);
+		r = c->EndCommandBuffer(slot->commands);
+	}
+	if (r == VK_SUCCESS) r = submit(c, slot, sems, waits, count, signals, count + 1);
+	if (r == VK_SUCCESS) leave(c, in, 1, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_SHADER_READ_BIT);
+	vk->unlock_frame(frames, in);
 	return r == VK_SUCCESS ? 0 : fail(error, room, "starting the conversion", r);
 }
