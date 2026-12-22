@@ -13,6 +13,7 @@ struct rl_settings {
 	int32_t bitrate_kbps, vbv_kbits;
 	int32_t slices, threads, references;
 	int32_t ten_bit, yuv444, whole_frames;
+	int32_t multipass, split; /* NVENC: its own numbers */
 	/* ITU-T H.273 numbers */
 	int32_t primaries, transfer, matrix, full_range;
 	int32_t hdr;            /* the fields below are set */

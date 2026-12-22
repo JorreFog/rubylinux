@@ -69,6 +69,23 @@ pub struct Hdr {
     pub max_cll: u16,
     pub max_fall: u16,
 }
+/// NVENC's choices between time and quality, as the numbers of its interface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Nvenc {
+    /// 0: one pass, 1: a first one at a quarter of the size, 2: at the full size. Not for AV1.
+    pub multipass: u32,
+    /// 0: the driver decides, 1: split over the GPU's encoders, 2 to 4: into so many strips,
+    /// 15: never.
+    pub split: u32,
+}
+impl Default for Nvenc {
+    fn default() -> Self {
+        Self {
+            multipass: 1,
+            split: 0,
+        }
+    }
+}
 #[derive(Clone, Debug)]
 pub struct Settings {
     pub backend: Backend,
@@ -95,6 +112,7 @@ pub struct Settings {
     pub colour: Colour,
     pub hdr: Option<Hdr>,
     pub preset: Option<String>,
+    pub nvenc: Nvenc,
     /// `key=value:key=value`, set last.
     pub options: Option<String>,
 }
@@ -281,6 +299,8 @@ impl Encoder {
             ten_bit: s.ten_bit.into(),
             yuv444: s.yuv444.into(),
             whole_frames: s.whole_frames.into(),
+            multipass: int(s.nvenc.multipass),
+            split: int(s.nvenc.split),
             primaries: s.colour.primaries.into(),
             transfer: s.colour.transfer.into(),
             matrix: s.colour.matrix.into(),

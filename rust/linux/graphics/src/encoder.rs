@@ -23,7 +23,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use butterpollo_config::config::Config;
 use butterpollo_media_policy::{
-    WarningSink, encoder_focus, encoder_policy, hdr, recorded_warnings, rtsp::Negotiated,
+    WarningSink, encoder_focus, encoder_policy, hdr, nvenc, recorded_warnings, rtsp::Negotiated,
 };
 use rubylight_linux_encode as native;
 use std::{sync::Arc, time::Instant};
@@ -138,6 +138,7 @@ pub(crate) fn imports(image: &GpuImage) -> Result<()> {
         colour: native::Colour::BT709,
         hdr: None,
         preset: None,
+        nvenc: native::Nvenc::default(),
         options: None,
     };
     let mut bytes = 0;
@@ -196,6 +197,7 @@ fn open(
         let value = tuning.get(key, "").trim();
         (in_software && stream.codec == 0 && !value.is_empty()).then(|| value.to_owned())
     };
+    let (nvenc_preset, nvenc) = nvenc_choices(backend, tuning, stream)?;
     let settings = native::Settings {
         backend: match backend {
             "software" => native::Backend::Software,
@@ -225,7 +227,8 @@ fn open(
         whole_frames: slice_blocks == 0,
         colour: colour(stream),
         hdr: (stream.hdr && !stream.hlg()).then(|| static_metadata(device.hdr_metadata())),
-        preset: chosen("sw_preset"),
+        preset: nvenc_preset.or_else(|| chosen("sw_preset")),
+        nvenc,
         options: chosen("sw_options"),
     };
     let started = Instant::now();
@@ -255,6 +258,9 @@ fn open(
         height = settings.height,
         slices = settings.slices,
         threads = if in_software { settings.threads } else { 0 },
+        preset = settings.preset.as_deref().unwrap_or("default"),
+        multipass = settings.nvenc.multipass,
+        split = settings.nvenc.split,
         gpu_buffers = on_gpu,
         open_ms = started.elapsed().as_secs_f64() * 1000.,
         "video encoder opened"
@@ -277,6 +283,25 @@ fn open(
         metadata: device.hdr_metadata(),
         worker: Worker::start(encoder, settings, stream.clone(), on_gpu)?,
     })
+}
+/// The preset, passes and split-frame encoding that the settings, or the stream preset, name for
+/// NVENC, read as on Windows.
+fn nvenc_choices(
+    backend: &str,
+    tuning: &Config,
+    stream: &Negotiated,
+) -> Result<(Option<String>, native::Nvenc)> {
+    if backend != "nvenc" {
+        return Ok((None, native::Nvenc::default()));
+    }
+    let tuning = nvenc::Tuning::new(tuning, stream)?;
+    Ok((
+        Some(format!("p{}", tuning.preset)),
+        native::Nvenc {
+            multipass: tuning.multipass,
+            split: tuning.split,
+        },
+    ))
 }
 const SOFTWARE_VBV_INCREASE: u32 = 50;
 /// The bits one picture may take beyond the steady rate: its own share, and what the setting

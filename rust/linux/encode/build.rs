@@ -10,9 +10,12 @@ fn main() {
             "csrc/x264.c",
             "csrc/av.c",
             "csrc/convert.c",
+            "csrc/cuda.c",
             "csrc/import.c",
             "csrc/audio.c",
         ])
+        // CUDA's types, the only part of it that is needed to build
+        .include("../../windows/abi/include")
         .flag("-std=gnu11")
         .warnings(true)
         .extra_warnings(true)

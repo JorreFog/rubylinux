@@ -22,6 +22,7 @@ fn settings(codec: Codec, width: u32, height: u32) -> Settings {
         colour: Colour::BT709,
         hdr: None,
         preset: None,
+        nvenc: Nvenc::default(),
         options: None,
     }
 }
@@ -485,9 +486,15 @@ fn every_codec_keeps_up_with_motion() {
     }
 }
 
-/// The shader that converts for NVENC, on whatever Vulkan device there is, also one on the CPU.
+/// The shaders that convert for NVENC (into a buffer) and for Vulkan's encoder (into images), on
+/// whatever Vulkan device there is, also one on the CPU.
 #[test]
 fn the_gpu_conversion_gives_the_exact_codes() {
+    for buffer in [false, true] {
+        exact_codes(buffer);
+    }
+}
+fn exact_codes(buffer: bool) {
     const WIDTH: usize = 128;
     const HEIGHT: usize = 64;
     let convert =
@@ -500,6 +507,7 @@ fn the_gpu_conversion_gives_the_exact_codes() {
                 full_range: full_range.into(),
                 ten_bit: ten_bit.into(),
                 yuv444: yuv444.into(),
+                slices: if buffer { 2 } else { 0 },
                 ..unsafe { std::mem::zeroed() }
             };
             let picture: Vec<u8> = (0..WIDTH * HEIGHT)
@@ -535,7 +543,9 @@ fn the_gpu_conversion_gives_the_exact_codes() {
             })
         };
     let size = WIDTH * HEIGHT;
-    for (matrix, red, blue) in [(1, 0.2126, 0.0722), (6, 0.299, 0.114), (9, 0.2627, 0.0593)] {
+    // Each takes a new device; the matrices are the same for both.
+    let matrices = [(1, 0.2126, 0.0722), (6, 0.299, 0.114), (9, 0.2627, 0.0593)];
+    for &(matrix, red, blue) in &matrices[..if buffer { 1 } else { 3 }] {
         for (full, ten, yuv444) in [
             (false, false, false),
             (true, false, false),
@@ -573,7 +583,7 @@ fn the_gpu_conversion_gives_the_exact_codes() {
                     let got = f64::from(code(place));
                     assert!(
                         (got - wanted.clamp(0., most)).abs() <= 0.6,
-                        "matrix {matrix} full {full} ten {ten} 444 {yuv444} {rgb:?}: {got} for {wanted}"
+                        "buffer {buffer} matrix {matrix} full {full} ten {ten} 444 {yuv444} {rgb:?}: {got} for {wanted}"
                     );
                 }
             }

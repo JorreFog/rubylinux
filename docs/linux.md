@@ -109,6 +109,9 @@ The number of the step, what you saw, and this file. Look through it first: it c
   refresh before it can be captured. At 60 fps this saved 9 ms here.
 - Limit the game to the stream's rate, or let the card have some room: an overloaded card delays capture and encoding.
 - Rate changes under a tenth are ignored with GPU encoders, because their FFmpeg interface answers each with a keyframe.
+- With NVENC the stream preset **Lowest latency** encodes in one pass and splits HEVC and AV1 over the card's encoders: 0.8 ms
+  instead of 1.5 for HEVC at 1080p on an RTX 4080 SUPER, but pictures come out up to a third larger than their share of the
+  bitrate. Split encoding alone costs quality at low bitrates.
 
 
 ### Frame limit

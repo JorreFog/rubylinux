@@ -22,6 +22,8 @@ pub struct Settings {
     pub ten_bit: i32,
     pub yuv444: i32,
     pub whole_frames: i32,
+    pub multipass: i32,
+    pub split: i32,
     pub primaries: i32,
     pub transfer: i32,
     pub matrix: i32,
