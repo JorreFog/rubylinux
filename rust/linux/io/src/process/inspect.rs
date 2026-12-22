@@ -301,6 +301,26 @@ pub fn processes() -> Result<Vec<butterpollo_session::steam::Process>> {
         .collect())
 }
 
+/// `pid` and every process under it. A Proton game's programs are under its launcher's.
+pub(crate) fn family(pid: u32) -> std::collections::BTreeSet<u32> {
+    let mut children = BTreeMap::<u32, Vec<u32>>::new();
+    for other in pids().unwrap_or_default() {
+        if let Some(stat) = stat(other) {
+            children.entry(stat.parent).or_default().push(other);
+        }
+    }
+    let mut family = std::collections::BTreeSet::from([pid]);
+    let mut next = vec![pid];
+    while let Some(parent) = next.pop() {
+        for child in children.get(&parent).into_iter().flatten() {
+            if family.insert(*child) {
+                next.push(*child);
+            }
+        }
+    }
+    family
+}
+
 /// One variable of `pid`'s initial environment.
 pub fn environment_of(pid: u32, name: &str) -> Option<String> {
     let raw = std::fs::read(format!("/proc/{pid}/environ")).ok()?;
