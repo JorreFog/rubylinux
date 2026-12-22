@@ -164,13 +164,18 @@ pub fn shell_command(command: &str) -> String {
         return format!("gio launch {link}{rest}");
     }
     if target.starts_with("steam:") {
+        let silent = if crate::steam::starts_for_a_game(target) {
+            "-silent "
+        } else {
+            ""
+        };
         if let Some(steam) = find_program("steam") {
             let steam = quoted(&steam.to_string_lossy());
-            return super::spawn::not_owned(&format!("{steam} {link}{rest}"));
+            return super::spawn::not_owned(&format!("{steam} {silent}{link}{rest}"));
         }
         if crate::steam::flatpak_installed() {
             return super::spawn::not_owned(&format!(
-                "flatpak run com.valvesoftware.Steam {link}{rest}"
+                "flatpak run com.valvesoftware.Steam {silent}{link}{rest}"
             ));
         }
     }

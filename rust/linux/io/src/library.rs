@@ -788,7 +788,12 @@ pub fn launch(
                 .with_context(|| {
                     format!("The {scheme} launcher is unavailable. Install or repair the launcher.")
                 })?;
-            (program, vec![uri.clone()])
+            let silent = crate::steam::starts_for_a_game(uri) && program.ends_with("steam");
+            let mut arguments = vec![uri.clone()];
+            if silent {
+                arguments.insert(0, "-silent".to_owned());
+            }
+            (program, arguments)
         }
         Launch::Program { program, arguments } => {
             (PathBuf::from(program), crate::process::words(arguments))
