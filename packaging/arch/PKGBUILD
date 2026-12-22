@@ -7,7 +7,7 @@ pkgdesc='Game streaming host for Nightjar, Moonlight and browsers (Linux port)'
 arch=(x86_64)
 url='https://github.com/JorreFog/rubylinux'
 license=(GPL-3.0-only)
-depends=(gcc-libs glibc ffmpeg libcap libdrm libevdev libpipewire libpulse libva libxkbcommon mesa opus systemd-libs wayland)
+depends=(gcc-libs glibc ffmpeg libcap libdrm libevdev libpipewire libpulse libva libxkbcommon mesa opus systemd-libs wayland x264)
 makedepends=(cargo clang cmake nasm nodejs npm pkgconf wayland-protocols)
 optdepends=(
   'rubylight-vdisplay-dkms: virtual displays per device'
