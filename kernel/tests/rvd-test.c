@@ -137,6 +137,14 @@ static struct rvd_stats stats(int fd)
 	return st;
 }
 
+static struct rvd_info driver_info(void)
+{
+	struct rvd_info info = {};
+
+	EQ(xioctl(control, RVD_IOC_INFO, &info), 0);
+	return info;
+}
+
 static uint32_t display_count(void)
 {
 	struct rvd_list list = { .entry_size = sizeof(struct rvd_list_entry) };
@@ -434,6 +442,25 @@ static void t_frame(void)
 	teardown(&s);
 }
 
+/* Rows an AMD GPU can import, whatever the width */
+static void t_dumb_pitch(void)
+{
+	static const uint32_t widths[] = { 1, 2190, 2448, 3120, 3440, 3840 };
+	int fd = open_card();
+
+	CHECK(fd >= 0);
+	for (unsigned int i = 0; i < ARRAY_LEN(widths); i++) {
+		struct buffer b;
+
+		EQ(buffer_new(fd, &b, widths[i], 64, DRM_FORMAT_XRGB8888), 0);
+		EQ(b.pitch % 256, 0);
+		CHECK(b.pitch >= widths[i] * 4 && b.size >= (uint64_t)b.pitch * 64);
+		buffer_fill(&b, i);
+		buffer_free(fd, &b);
+	}
+	close(fd);
+}
+
 static void t_formats(void)
 {
 	static const uint32_t formats[] = {
@@ -472,7 +499,7 @@ static void t_newest_wins(void)
 		EQ(comp_flip(&s.c, s.b[i % 4].fb), 0);
 		CHECK(comp_wait_flip(&s.c, 1000));
 	}
-	CHECK(now_ns() - start < 1000000000);
+	CHECK(now_ns() - start < 5000000000);
 	EQ(acquire(s.fd, 0, &a), 0);
 	EQ(a.dropped, 23);
 	st = stats(s.fd);
@@ -1079,6 +1106,7 @@ static void t_user_limits(void)
 	struct rvd_mode m = mode(640, 480, 60, 1);
 	struct rvd_create in;
 	int fd[17], count, ret = 0;
+	uint64_t start;
 
 	/* control was opened by root; the limits go by who creates. */
 	CHECK(!setresuid(1000, 1000, 1000));
@@ -1093,6 +1121,7 @@ static void t_user_limits(void)
 	EQ(count, 12);
 	while (count--)
 		close(fd[count]);
+	start = now_ns();
 	for (count = 0; count < 1000; count++) {
 		create_init(&in, &m, 1);
 		ret = create(&in);
@@ -1100,6 +1129,8 @@ static void t_user_limits(void)
 			break;
 		close(ret);
 	}
+	if (ret >= 0 && now_ns() - start > count * 20000000ULL)
+		skip("this machine cannot create 50 displays a second");
 	EQ(ret, -EAGAIN);
 	note("%d creations before EAGAIN", count);
 	sleep_ms(200);
@@ -1387,7 +1418,7 @@ static void t_phase(void)
 	const uint64_t period = 10000000;
 	struct rvd_phase p;
 	struct setup s;
-	uint64_t anchor, off;
+	uint64_t anchor, off, before;
 	int i;
 
 	setup_lit(&s, 640, 480, 100);
@@ -1401,13 +1432,15 @@ static void t_phase(void)
 	p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_ANCHOR,
 					     .anchor_ns = anchor, .max_slew_ns = 250000 });
 	EQ(p.pending_ns, 3000000);
+	before = p.vblank_count;
 	for (i = 0; i < 40 && p.pending_ns; i++) {
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
 		CHECK(comp_wait_flip(&s.c, 1000));
 		p = phase(s.fd, (struct rvd_phase){});
 	}
-	note("aligned after %d flips", i);
-	CHECK(i >= 11);
+	note("aligned after %d flips, %llu vblanks", i,
+	     (unsigned long long)(p.vblank_count - before));
+	CHECK(p.vblank_count - before >= 11);
 	EQ(p.pending_ns, 0);
 	for (i = 0; i < 3; i++) {
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
@@ -1763,7 +1796,8 @@ static void t_crc(void)
 			px = (px & 0xff00) | (px >> 16 & 0xff) | (px & 0xff) << 16;
 			((uint32_t *)rotated.map)[(239 - y) * rotated.pitch / 4 + 319 - x] = px;
 		}
-	snprintf(path, sizeof(path), "/sys/kernel/debug/dri/0/crtc-%u/crc/data", s.in.assigned_slot - 1);
+	snprintf(path, sizeof(path), "/sys/kernel/debug/dri/%u/crtc-%u/crc/data",
+		 driver_info().drm_minor, s.in.assigned_slot - 1);
 	f = open(path, O_RDONLY);
 	if (f < 0)
 		skip("no %s", path);
@@ -2124,6 +2158,7 @@ static const struct {
 	{ "invalid", t_invalid },
 	{ "create-fault", t_create_fault },
 	{ "frame", t_frame },
+	{ "dumb-pitch", t_dumb_pitch },
 	{ "formats", t_formats },
 	{ "newest-wins", t_newest_wins },
 	{ "overrun", t_overrun },

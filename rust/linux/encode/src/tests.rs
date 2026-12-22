@@ -343,3 +343,58 @@ fn speed() {
         );
     }
 }
+
+/// Compares libx264 settings on a picture like tests/linux/motion.c's: `RL_TRY="preset,threads,slices,options;..."`.
+#[test]
+#[ignore = "a measurement"]
+fn x264_choices() {
+    let Ok(choices) = std::env::var("RL_TRY") else { return };
+    let height = std::env::var("RL_HEIGHT").map_or(720, |h| h.parse().unwrap());
+    let width = height * 16 / 9;
+    let kbps = height * height / 70;
+    let pause = std::env::var("RL_PAUSE").map_or(3, |ms| ms.parse().unwrap());
+    let pause = std::time::Duration::from_millis(pause);
+    for choice in choices.split(';') {
+        let part: Vec<&str> = choice.splitn(4, ',').collect();
+        let s = Settings {
+            preset: Some(part[0].into()),
+            threads: part[1].parse().unwrap(),
+            slices: part[2].parse().unwrap(),
+            options: Some(part[3].into()),
+            bitrate_kbps: kbps,
+            vbv_kbits: kbps / 60,
+            ..settings(Codec::H264, width, height)
+        };
+        let mut encoder = Encoder::open(&s).unwrap();
+        let (mut whole, mut bytes, mut seed) = (Vec::new(), 0, 1u32);
+        for i in 0..120u32 {
+            let plane = encoder.planes().unwrap().remove(0);
+            for (y, row) in plane.data.chunks_mut(plane.stride).enumerate() {
+                let y = y as u32;
+                for (x, out) in row.iter_mut().enumerate() {
+                    let x = (x as u32 + i * 8) % width;
+                    *out = if y < height * 17 / 20 {
+                        let grain = (x.wrapping_mul(2654435761) ^ y.wrapping_mul(40503)) >> 28;
+                        (40 + (x * 75 + y * 75) / width + (((x / 48) ^ (y / 48)) & 1) * 40 + grain) as u8
+                    } else {
+                        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                        (seed >> 24) as u8
+                    };
+                }
+            }
+            // New random colours in the same rows, as the noise of motion.c has.
+            let plane = encoder.planes().unwrap().remove(1);
+            let rows = plane.data.len() / plane.stride;
+            for byte in &mut plane.data[rows * 17 / 20 * plane.stride..] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *byte = (seed >> 24) as u8;
+            }
+            let start = Instant::now();
+            encoder.encode(i as i64, false, &mut |part| bytes += part.data.len()).unwrap();
+            if i > 20 { whole.push(start.elapsed().as_secs_f64() * 1e3) }
+            std::thread::sleep(pause);
+        }
+        whole.sort_by(f64::total_cmp);
+        println!("{choice}: {:.2} ms, p95 {:.2}, {:.1} Mbps", whole[49], whole[94], bytes as f64 * 8. * 60. / 120e6);
+    }
+}

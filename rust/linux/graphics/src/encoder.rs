@@ -79,7 +79,12 @@ fn open(
         stream.chroma_packing == 0,
         "4:4:4 packed into 4:2:0 needs PyroWave or a Windows host; turn it off on the device"
     );
-    let vbv_increase = tuning.integer("nvenc_vbv_increase", 0).clamp(0, 400) as u32;
+    let vbv_increase = match tuning.integer("nvenc_vbv_increase", 0).clamp(0, 400) as u32 {
+        // Held to exactly one picture's share, x264 codes rows again and again to fit it, which
+        // takes three times as long as the picture itself. Half a share more ends that.
+        increase if in_software && stream.codec == 0 => increase.max(SOFTWARE_VBV_INCREASE),
+        increase => increase,
+    };
     let rate = stream.fps_millihz().max(1000);
     let slice_blocks = if in_software && stream.codec == 0 {
         encoder_policy::slice_delivery(stream)
@@ -87,14 +92,20 @@ fn open(
         0
     };
     let threads = std::thread::available_parallelism().map_or(1, usize::from) as u32;
-    // One core stays free for the capture and the sender.
-    let threads = threads.saturating_sub(1).max(1);
+    // One thread per physical core, taking two logical ones each: x264 gains nothing from the
+    // second, which the game and the compositor can use.
+    let threads = (threads / 2).clamp(1, 8);
     let mut slices = stream.slices.max(u32::from(slice_blocks)).max(1);
     if in_software {
         // Slices are what the threads share, and a picture on one core takes too long. Each
         // keeps eight rows of blocks, so that prediction across their edges is hardly missed.
-        slices = slices.max(threads.min(stream.height.div_ceil(128)).min(8));
+        slices = slices.max(threads.min(stream.height.div_ceil(128)));
     }
+    // libx264's own names, for a PC whose CPU has more or less to spare than usual.
+    let chosen = |key: &str| {
+        let value = tuning.get(key, "").trim();
+        (in_software && stream.codec == 0 && !value.is_empty()).then(|| value.to_owned())
+    };
     let settings = native::Settings {
         backend: match backend {
             "software" => native::Backend::Software,
@@ -124,8 +135,8 @@ fn open(
         whole_frames: slice_blocks == 0,
         colour: colour(stream),
         hdr: (stream.hdr && !stream.hlg()).then(|| static_metadata(device.hdr_metadata())),
-        preset: None,
-        options: None,
+        preset: chosen("sw_preset"),
+        options: chosen("sw_options"),
     };
     let started = Instant::now();
     let encoder = native::Encoder::open(&settings).map_err(|error| {
@@ -171,6 +182,7 @@ fn open(
         worker: Worker::start(encoder, settings, stream.clone(), on_gpu)?,
     })
 }
+const SOFTWARE_VBV_INCREASE: u32 = 50;
 /// The bits one picture may take beyond the steady rate: its own share, and what the setting
 /// adds.
 fn vbv(kbps: u32, rate_millihz: u32, increase: u32) -> u32 {
@@ -215,9 +227,16 @@ impl Encoder {
     fn adjusts(&self) -> bool {
         self.backend == "nvenc" || (self.backend == "software" && self.codec == 0)
     }
+    /// Whether the host holds pictures below their share of the rate, as on a link that lost some.
+    fn capped(&self) -> bool {
+        let share = u64::from(vbv(self.bitrate_kbps, self.rate_millihz, 0)) * 1000 / 8;
+        self.cap.is_some_and(|cap| cap < share * 95 / 100)
+    }
     fn vbv_kbits(&self) -> u32 {
         let ceiling = vbv(self.bitrate_kbps, self.rate_millihz, self.vbv_increase);
         match self.cap {
+            // The host's cap is one picture's share where nothing went wrong.
+            Some(_) if self.backend == "software" && self.codec == 0 && !self.capped() => ceiling,
             Some(cap) => ceiling.min((cap * 8 / 1000).clamp(1, u64::from(u32::MAX)) as u32),
             None => ceiling,
         }

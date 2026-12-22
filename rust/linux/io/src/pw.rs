@@ -385,7 +385,13 @@ impl Connection {
             samples: sink,
             failed: Mutex::new(None),
         });
+        thread_local! {
+            // A cycle this thread misses is sound the stream misses. Not every PipeWire version
+            // raises a client's data thread itself.
+            static RAISED: crate::sched::Raised = crate::sched::Raised::realtime(20);
+        }
         unsafe extern "C" fn data(user: *mut c_void, samples: *mut f32, frames: u32, channels: u32) {
+            RAISED.with(|_| ());
             // SAFETY: the user data outlives the stream; the buffer holds that many samples.
             unsafe {
                 let samples =

@@ -188,14 +188,16 @@ struct rvd_crc_job {
 	struct rvd_frame *frame;
 	struct rvd_image *image;	/* NULL: no cursor */
 	s32 cursor_x, cursor_y;
-	u64 cursor_serial;
-	u32 count;			/* vblank */
+	struct drm_property_blob *degamma, *ctm, *gamma;	/* NULL: none */
+	u32 first, count;		/* shown from this vblank to that one */
+	bool gap;			/* another picture before it was never computed */
 };
 
 struct rvd_crc {
 	struct work_struct work;
 	bool enabled;
 	bool queued;
+	bool lost;			/* a picture came while pending was taken */
 	struct rvd_crc_job pending;
 	/* the work's */
 	struct rvd_crc_job last;
@@ -394,6 +396,8 @@ bool rvd_get_vblank_timestamp(struct drm_crtc *crtc, int *max_error,
 /* rvd_gem.c */
 struct drm_gem_object *rvd_gem_prime_import(struct drm_device *dev,
 					    struct dma_buf *dma_buf);
+int rvd_dumb_create(struct drm_file *file, struct drm_device *dev,
+		    struct drm_mode_create_dumb *args);
 struct drm_framebuffer *rvd_fb_create(struct drm_device *dev, struct drm_file *file,
 				      const struct drm_format_info *info,
 				      const struct drm_mode_fb_cmd2 *cmd);

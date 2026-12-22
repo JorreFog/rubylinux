@@ -37,7 +37,7 @@ build() {
   cd "rubylight-$pkgver"
   export CARGO_TARGET_DIR=target
   cargo build --release --frozen -p butterpollo
-  cd rust/web && npm run build
+  cd rust/web && RUBYLIGHT_TARGET=linux npm run build
 }
 
 check() {

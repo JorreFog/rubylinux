@@ -62,7 +62,12 @@ class Client:
         if root.attrib.get('status_code') != '200': raise RuntimeError(f'{path}: {r.text}')
         return root
 
-    def apps(self): return {a.findtext('AppTitle'): a.findtext('ID') for a in self._get('/applist').findall('App')}
+    def apps(self):
+        # Sunshine sometimes closes the first connection after pairing.
+        try: return self._apps()
+        except requests.ConnectionError: return self._apps()
+
+    def _apps(self): return {a.findtext('AppTitle'): a.findtext('ID') for a in self._get('/applist').findall('App')}
     def info(self): return self._get('/serverinfo')
 
     def launch(self, app, width, height, fps):

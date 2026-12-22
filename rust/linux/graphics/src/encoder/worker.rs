@@ -11,7 +11,7 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread::JoinHandle,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 pub(super) struct Job {
@@ -86,10 +86,12 @@ impl Worker {
                     writer: Writer::new(&settings, &stream),
                     encoder,
                     on_gpu,
+                    spent: Spent::default(),
                 };
                 while let Some((job, lost)) = state.next() {
                     let mut finished = false;
                     let result = encoding.run(job, lost, &state, &mut finished);
+                    let failed = result.is_err();
                     if let Err(error) = result {
                         let mut output = lock(&state.output);
                         if output.error.is_none() {
@@ -100,7 +102,10 @@ impl Worker {
                     if !finished {
                         state.backlog.fetch_sub(1, Ordering::AcqRel);
                     }
-                    let _ = state.signal.set();
+                    // Output already gave its signal, and may be taken by now.
+                    if failed || !finished {
+                        let _ = state.signal.set();
+                    }
                 }
             })?;
         Ok(Self {
@@ -199,8 +204,15 @@ impl Shared {
                 .unwrap_or_else(PoisonError::into_inner);
         }
     }
-    fn deliver(&self, piece: Encoded) {
-        lock(&self.output).ready.push(piece);
+    /// Hands over a piece. With a picture's last one the encoder counts as free in the same
+    /// moment: whoever takes it, or waits for the encoder to finish, sees both or neither.
+    fn deliver(&self, piece: Encoded, ends: bool) {
+        let mut output = lock(&self.output);
+        output.ready.push(piece);
+        if ends {
+            self.backlog.fetch_sub(1, Ordering::AcqRel);
+        }
+        drop(output);
         let _ = self.signal.set();
     }
 }
@@ -211,6 +223,27 @@ struct Encoding {
     on_gpu: bool,
     kbps: u32,
     vbv_kbits: u32,
+    spent: Spent,
+}
+/// Where the encoder thread's time went, for the log when a stream ends.
+#[derive(Default)]
+struct Spent {
+    pictures: u32,
+    waited: Duration,
+    converted: Duration,
+    encoded: Duration,
+}
+impl Drop for Spent {
+    fn drop(&mut self) {
+        let mean = |total: Duration| total.as_secs_f64() * 1e3 / f64::from(self.pictures.max(1));
+        tracing::info!(
+            pictures = self.pictures,
+            wait_mean_ms = mean(self.waited),
+            convert_mean_ms = mean(self.converted),
+            encode_mean_ms = mean(self.encoded),
+            "video encoder closed"
+        );
+    }
 }
 impl Encoding {
     fn run(
@@ -250,10 +283,7 @@ impl Encoding {
             presentation: Some(job.image.captured),
         };
         let mut emit = |packet: native::Packet<'_>| {
-            if packet.last && !std::mem::replace(finished, true) {
-                // Before the output, whose taker then knows the encoder is free.
-                shared.backlog.fetch_sub(1, Ordering::AcqRel);
-            }
+            let ends = packet.last && !std::mem::replace(finished, true);
             let copy = |mut bytes: Vec<u8>| {
                 bytes.extend_from_slice(packet.data);
                 bytes
@@ -264,7 +294,7 @@ impl Encoding {
                     .unwrap_or_else(|| frame_pool::take(packet.data.len()));
                 let bytes = copy(bytes);
                 if packet.last {
-                    shared.deliver(piece(bytes, Unit::Whole, packet.keyframe));
+                    shared.deliver(piece(bytes, Unit::Whole, packet.keyframe), ends);
                 } else {
                     whole = Some(bytes);
                 }
@@ -277,7 +307,7 @@ impl Encoding {
                 Unit::Slice { index }
             };
             index += 1;
-            shared.deliver(piece(bytes, unit, false));
+            shared.deliver(piece(bytes, unit, false), ends);
         };
         let number = job.number as i64;
         if self.on_gpu {
@@ -289,8 +319,14 @@ impl Encoding {
             self.writer.check_gpu(&job);
             self.encoder.encode_dmabuf(&image, number, idr, &mut emit)?;
         } else {
+            let start = Instant::now();
+            self.spent.waited += start - job.submitted;
             self.writer.write(&job, &mut self.encoder)?;
+            let converted = Instant::now();
             self.encoder.encode(number, idr, &mut emit)?;
+            self.spent.pictures += 1;
+            self.spent.converted += converted - start;
+            self.spent.encoded += converted.elapsed();
         }
         Ok(())
     }
