@@ -1,5 +1,5 @@
 //! Captured pictures: in the memory of the display driver or the compositor, or in ours.
-use super::Device;
+use super::{Device, route::Maker};
 use crate::cursor::Cursor;
 use anyhow::{Context, Result, ensure};
 use rubylight_linux_convert as convert;
@@ -56,7 +56,8 @@ impl Picture {
     }
     pub(super) fn driver(frame: vdisplay::Frame) -> Self {
         let info = frame.info();
-        let [x, y, width, height] = info.source;
+        // Whole pixels of 16.16 numbers.
+        let [x, y, width, height] = info.source.map(|side| side >> 16);
         let inside = width > 0
             && height > 0
             && x.checked_add(width).is_some_and(|end| end <= info.width)
@@ -109,6 +110,31 @@ impl Picture {
             Memory::Own { bytes, stride, .. } => Some(read(bytes, *stride)),
         })
     }
+    /// Whose buffer it is, to tell whether a GPU imports such ones. `None`: memory.
+    pub(crate) fn maker(&self) -> Option<Maker> {
+        self.on_gpu().then_some(match self.memory {
+            Memory::Driver { .. } => Maker::Display,
+            _ => Maker::Capture,
+        })
+    }
+    /// Whether an encoder on the GPU can take the picture's buffer: not when only a part of it
+    /// is shown, since encoders read buffers from their first pixel.
+    pub(crate) fn on_gpu(&self) -> bool {
+        match &self.memory {
+            Memory::Compositor(frame) => frame.dmabuf().is_some(),
+            Memory::Driver { offset, .. } => *offset == (0, 0),
+            Memory::Own { .. } => false,
+        }
+    }
+    /// Whether the CPU can read the picture.
+    pub(crate) fn readable(&self) -> bool {
+        match &self.memory {
+            Memory::Compositor(frame) => frame.bytes().is_some(),
+            // Linear, or a driver that does not say.
+            Memory::Driver { frame, .. } => frame.info().modifier.is_none_or(|kind| kind == 0),
+            Memory::Own { .. } => true,
+        }
+    }
     /// The picture as a GPU buffer. The descriptors live as long as it does.
     pub(crate) fn dmabuf(&self) -> Result<Option<encode::DmaBuf>> {
         let plane = |fd: i32, offset: u32, stride: u32| encode::DmaBufPlane { fd, offset, stride };
@@ -122,12 +148,11 @@ impl Picture {
                 height: frame.height(),
                 modifier: frame.modifier(),
             }),
-            Memory::Driver { frame, offset } => {
-                let info = frame.info();
-                // Encoders read buffers from their first pixel.
-                if *offset != (0, 0) {
+            Memory::Driver { frame, .. } => {
+                if !self.on_gpu() {
                     return Ok(None);
                 }
+                let info = frame.info();
                 frame.wait_rendered(Some(std::time::Duration::from_millis(100)))?;
                 let fds = frame.dmabuf()?;
                 Some(encode::DmaBuf {

@@ -1,5 +1,6 @@
 //! The encoder's thread and its queues.
 use super::{Encoded, Unit, picture::Writer};
+use crate::capture::route::{self, Import};
 use crate::{capture::GpuImage, frame_pool, overlay::Overlay, timing::Signal};
 use anyhow::{Error, Result, anyhow};
 use butterpollo_media_policy::rtsp::Negotiated;
@@ -81,6 +82,7 @@ impl Worker {
                 let _priority = (settings.backend != native::Backend::Software)
                     .then(crate::capture::Priority::new);
                 let mut encoding = Encoding {
+                    imported: false,
                     kbps: settings.bitrate_kbps,
                     vbv_kbits: settings.vbv_kbits,
                     writer: Writer::new(&settings, &stream),
@@ -93,7 +95,11 @@ impl Worker {
                     let result = encoding.run(job, lost, &state, &mut finished);
                     let failed = result.is_err();
                     if let Err(error) = result {
-                        lock(&state.output).error.get_or_insert(error);
+                        let mut output = lock(&state.output);
+                        if output.error.is_none() {
+                            tracing::warn!(error = %format!("{error:#}"), "a picture could not be encoded");
+                            output.error = Some(error);
+                        }
                     }
                     if !finished {
                         state.backlog.fetch_sub(1, Ordering::AcqRel);
@@ -217,6 +223,8 @@ struct Encoding {
     encoder: native::Encoder,
     writer: Writer,
     on_gpu: bool,
+    /// The encoder read a GPU buffer before.
+    imported: bool,
     kbps: u32,
     vbv_kbits: u32,
     spent: Spent,
@@ -313,7 +321,18 @@ impl Encoding {
                 .dmabuf()?
                 .ok_or_else(|| anyhow!("the capture gave up its GPU buffers"))?;
             self.writer.check_gpu(&job);
-            self.encoder.encode_dmabuf(&image, number, idr, &mut emit)?;
+            let result = self.encoder.encode_dmabuf(&image, number, idr, &mut emit);
+            if !self.imported
+                && let Some(maker) = job.image.texture.maker()
+            {
+                // The first picture tells whether this GPU can read such buffers at all.
+                self.imported = result.is_ok();
+                let gpu = job.image.gpu.key();
+                if result.is_err() || route::import(gpu, maker) == Import::Untried {
+                    route::learn(gpu, maker, result.is_ok());
+                }
+            }
+            result?;
         } else {
             let start = Instant::now();
             self.spent.waited += start - job.submitted;

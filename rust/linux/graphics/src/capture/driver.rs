@@ -1,11 +1,12 @@
 //! Takes the frames of a Rubylight virtual display straight from its kernel driver: the buffer
 //! the compositor or a full-screen game drew, without a copy and without the compositor's help.
 use super::{
-    ClaimGrid, Device, GpuImage, Picture, Pixel, instant,
+    ClaimGrid, Device, GpuImage, Picture, Pixel, for_cpu, instant,
+    route::{self, Import, Maker},
     slot::{Runner, Slot},
 };
 use crate::{cursor::Cursor, timing::Signal};
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result, anyhow, ensure};
 use butterpollo_config::config::Config;
 use butterpollo_media_policy::hdr::Metadata;
 use rubylight_linux_vdisplay::{self as vdisplay, Properties, Reconfigure};
@@ -44,12 +45,14 @@ impl Session {
             config.get("adapter_name", ""),
             config.get("adapter_pnp_id", ""),
         )?;
+        let software = for_cpu(config);
         let wanted = Arc::new(Wanted::default());
         let (source, shared) = (display.clone(), wanted.clone());
         let (runner, ()) = Runner::start("display-capture", move |slot, ready| {
             let mut state = State {
                 display: source,
                 device,
+                software,
                 wanted: shared,
                 hardware_cursor: false,
                 cursor: None,
@@ -132,6 +135,7 @@ impl Drop for Session {
 struct State {
     display: vdisplay::Display,
     device: Device,
+    software: bool,
     wanted: Arc<Wanted>,
     hardware_cursor: bool,
     cursor: Option<Cursor>,
@@ -145,7 +149,7 @@ impl State {
         self.follow_state()?;
         // What is on the display now, so that a still desktop shows at once.
         if let Some(frame) = self.display.acquire_latest()? {
-            self.publish(frame, slot);
+            self.publish(frame, slot)?;
         }
         Ok(())
     }
@@ -164,13 +168,13 @@ impl State {
             if ready.frame
                 && let Some(frame) = self.display.acquire()?
             {
-                self.publish(frame, slot);
+                self.publish(frame, slot)?;
             } else if moved
                 && self.hardware_cursor
                 && let Some(frame) = self.display.acquire_latest()?
             {
                 // The same frame again under the moved pointer.
-                self.publish(frame, slot);
+                self.publish(frame, slot)?;
             }
         }
         Ok(())
@@ -248,7 +252,7 @@ impl State {
             .unwrap_or_else(PoisonError::into_inner) = shown;
         Ok(true)
     }
-    fn publish(&mut self, frame: vdisplay::Frame, slot: &Slot) {
+    fn publish(&mut self, frame: vdisplay::Frame, slot: &Slot) -> Result<()> {
         let detected = Instant::now();
         let info = frame.info();
         let repeated = info.repeated;
@@ -257,7 +261,15 @@ impl State {
             Some(hdr) if hdr.eotf == PQ => Pixel::Rgba10Pq,
             _ => Pixel::Bgra8,
         };
-        let mut image = GpuImage::new(self.device.clone(), Picture::driver(frame), pixel);
+        let picture = Picture::driver(frame);
+        // The compositor can still copy such a picture for the encoder: this capture ends, and
+        // the one that replaces it goes through the compositor.
+        let refused = route::import(self.device.key(), Maker::Display) == Import::Refused;
+        ensure!(
+            picture.readable() || !(self.software || refused),
+            "the desktop draws the display in a layout the encoder cannot read"
+        );
+        let mut image = GpuImage::new(self.device.clone(), picture, pixel);
         image.detected = detected;
         image.captured = stamp.unwrap_or(detected);
         image.wgc_stamp = stamp;
@@ -272,5 +284,6 @@ impl State {
                 .clone();
         }
         slot.put(image);
+        Ok(())
     }
 }

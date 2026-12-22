@@ -2,6 +2,7 @@
 //! time, so a picture is on its way the moment the compositor shows it.
 use super::{
     Device, GpuImage, Picture, Pixel, for_cpu, instant,
+    route::{self, Import, Maker, Route},
     slot::{Runner, Slot},
 };
 use crate::timing::Signal;
@@ -18,10 +19,16 @@ use std::{
 
 /// How long an output that changes its mode may refuse to be captured.
 const SETTLE: Duration = Duration::from_secs(3);
+/// How long the first picture may take; without one the route is tested by the stream itself.
+const FIRST_PICTURE: Duration = Duration::from_secs(1);
 
 pub(super) struct Session {
     runner: Runner,
     cursor: Arc<AtomicBool>,
+    /// The encoder's GPU.
+    encoder: usize,
+    /// Whether the thread was last known to use GPU buffers.
+    on_gpu: AtomicBool,
 }
 impl Session {
     pub fn open(name: &str, config: &Config) -> Result<Self> {
@@ -31,9 +38,11 @@ impl Session {
             config.get("adapter_pnp_id", ""),
         )?;
         let output = device.display.display_name.clone();
+        let encoder = device.key();
         let cursor = Arc::new(AtomicBool::new(config.boolean("wgc_cursor_capture", true)));
         let wanted = cursor.clone();
-        let gpu = !for_cpu(config);
+        let software = for_cpu(config);
+        let gpu = !software && route::import(device.key(), Maker::Capture) != Import::Refused;
         let options = Options {
             output: (!output.is_empty()).then_some(output),
             cursor: cursor.load(Ordering::Relaxed),
@@ -45,9 +54,11 @@ impl Session {
         };
         let (runner, ()) = Runner::start("wayland-capture", move |slot, ready| {
             let mut options = options;
-            let mut capture = match open(&mut options) {
-                Ok(capture) => {
-                    tracing::info!(protocol = capture.protocol(), output = ?options.output, gpu_buffers = options.dmabuf.is_some(), "capturing through the compositor");
+            let opened = open(&mut options)
+                .and_then(|capture| settle(capture, &mut options, &device, software, slot));
+            let mut capture = match opened {
+                Ok((capture, route)) => {
+                    tracing::info!(protocol = capture.protocol(), output = ?options.output, encoder = %device.display.adapter, route = route.name(), "capturing through the compositor");
                     let _ = ready.send(Ok(()));
                     capture
                 }
@@ -58,11 +69,20 @@ impl Session {
             };
             while !slot.stopped() {
                 let cursor = wanted.load(Ordering::Acquire);
-                let step = if cursor == options.cursor {
-                    step(&mut capture, &device, slot)
-                } else {
+                let refused = options.dmabuf.is_some()
+                    && route::import(device.key(), Maker::Capture) == Import::Refused;
+                let step = if refused {
+                    tracing::warn!(
+                        route = Route::Memory.name(),
+                        "the encoder's GPU cannot read the desktop's GPU buffers; the capture changes its route"
+                    );
+                    options.dmabuf = None;
+                    Err(Error::Changed)
+                } else if cursor != options.cursor {
                     options.cursor = cursor;
                     Err(Error::Changed)
+                } else {
+                    step(&mut capture, &device, slot)
                 };
                 let reopened = match step {
                     Ok(()) => continue,
@@ -79,7 +99,12 @@ impl Session {
                 }
             }
         })?;
-        Ok(Self { runner, cursor })
+        Ok(Self {
+            runner,
+            cursor,
+            encoder,
+            on_gpu: gpu.into(),
+        })
     }
     pub fn set_cursor(&self, enabled: bool) {
         if self.cursor.swap(enabled, Ordering::AcqRel) != enabled {
@@ -87,6 +112,13 @@ impl Session {
         }
     }
     pub fn take(&self, origin: u64) -> Result<Option<GpuImage>> {
+        if self.on_gpu.load(Ordering::Relaxed)
+            && route::import(self.encoder, Maker::Capture) == Import::Refused
+        {
+            // The desktop may stand still; the thread must not wait for its next picture.
+            self.on_gpu.store(false, Ordering::Relaxed);
+            self.runner.wake();
+        }
         let mut image = self.runner.take()?;
         if let Some(image) = &mut image {
             image.origin = origin;
@@ -115,6 +147,42 @@ fn open(options: &mut Options) -> Result<wl::Capture> {
         ),
         error => anyhow!(error),
     })
+}
+/// Decides the route. Pictures that go from one GPU to another are tested with the first one, so
+/// that the stream starts on a route that works.
+fn settle(
+    mut capture: wl::Capture,
+    options: &mut Options,
+    device: &Device,
+    software: bool,
+    slot: &Slot,
+) -> Result<(wl::Capture, Route)> {
+    let gpu = device.key();
+    let (mut route, test) = route::route(
+        software,
+        capture.share(),
+        route::import(gpu, Maker::Capture),
+    );
+    if test && let Some(frame) = capture.next(Some(Instant::now() + FIRST_PICTURE))? {
+        let image = picture(frame, device);
+        let started = Instant::now();
+        let result = crate::encoder::imports(&image);
+        tracing::info!(
+            took_ms = started.elapsed().as_secs_f64() * 1000.,
+            result = %result.as_ref().map_or_else(|error| format!("{error:#}"), |()| "works".into()),
+            "tested whether the encoder's GPU reads the desktop's pictures"
+        );
+        route::learn(gpu, Maker::Capture, result.is_ok());
+        if result.is_ok() {
+            slot.put(image);
+        } else {
+            route = Route::Memory;
+            options.dmabuf = None;
+            drop((image, capture));
+            capture = open(options)?;
+        }
+    }
+    Ok((capture, route))
 }
 /// The capture after a mode change: the output may be off for a moment. `None` when stopped.
 fn reopen(options: &mut Options, slot: &Slot) -> Result<Option<wl::Capture>> {
@@ -147,12 +215,15 @@ fn step(capture: &mut wl::Capture, device: &Device, slot: &Slot) -> Result<(), E
         slot.wait(capture.poll_fd());
         return Ok(());
     };
+    slot.put(picture(frame, device));
+    Ok(())
+}
+fn picture(frame: wl::Frame, device: &Device) -> GpuImage {
     let detected = Instant::now();
     let stamp = instant(frame.presented_ns, detected);
     let mut image = GpuImage::new(device.clone(), Picture::compositor(frame), Pixel::Bgra8);
     image.detected = detected;
     image.captured = stamp.unwrap_or(detected);
     image.wgc_stamp = stamp;
-    slot.put(image);
-    Ok(())
+    image
 }

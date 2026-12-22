@@ -11,6 +11,7 @@ mod device;
 mod driver;
 mod picture;
 mod priority;
+pub(crate) mod route;
 mod slot;
 mod window;
 
@@ -193,8 +194,14 @@ impl Capture {
             warnings.clear(code);
         }
         window::refuse(name)?;
-        // A display of the driver is only taken elsewhere when the setting says so.
-        if !matches!(kind, "wgc" | "ddx" | "dxgi" | "dda" | "amd") {
+        // The host names an automatic capture "wgc" by the time it opens one, so the setting
+        // tells whether the driver's own frames are wanted.
+        if kind == "idd-push"
+            || (kind == "wgc"
+                && butterpollo_media_policy::capture_policy::automatic_capture(
+                    config.get("capture", ""),
+                ))
+        {
             match driver::Session::open(name, hdr, config) {
                 Ok(Some(session)) => {
                     warnings.clear("capture_backend");

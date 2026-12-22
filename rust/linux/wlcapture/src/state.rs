@@ -3,9 +3,11 @@ use crate::{
     BUFFERS, Error, Frame, Options, Output, Rect,
     buffer::{Buffer, Gbm, Returns, memory_file},
     monotonic_ns,
+    share::{Share, layouts, place_buffers},
 };
 use std::{
     os::fd::AsFd,
+    path::PathBuf,
     sync::{Arc, atomic::Ordering},
 };
 use wayland_client::{
@@ -103,6 +105,7 @@ pub(crate) struct State {
     chosen: Option<(u32, WlOutput)>,
     cursor: bool,
     pub session: Session,
+    pub share: Option<Share>,
     /// Being described, until the compositor said it is complete
     draft: Shape,
     shape: Option<Shape>,
@@ -133,6 +136,7 @@ impl State {
             chosen: None,
             cursor,
             session: Session::None,
+            share: None,
             draft: Shape::default(),
             shape: None,
             slots: Vec::new(),
@@ -202,9 +206,16 @@ impl State {
                 "the output's size is {width}x{height}"
             )));
         }
+        let place = match &options.dmabuf {
+            Some(wanted) => Some(place_buffers(shape.device, wanted.node.as_deref())?),
+            None => None,
+        };
+        self.share = place.as_ref().map(|(_, share)| *share);
         for _ in 0..BUFFERS {
-            let buffer = match &options.dmabuf {
-                Some(wanted) => self.gpu_buffer(handle, &shape, wanted, options.ten_bit)?,
+            let buffer = match options.dmabuf.as_ref().zip(place.as_ref()) {
+                Some((wanted, place)) => {
+                    self.gpu_buffer(handle, &shape, wanted, place, options.ten_bit)?
+                }
                 None => self.shared_buffer(handle, &shape, options.ten_bit)?,
             };
             self.slots.push(Slot {
@@ -260,6 +271,7 @@ impl State {
         handle: &QueueHandle<Self>,
         shape: &Shape,
         wanted: &crate::DmaBuf,
+        (node, share): &(PathBuf, Share),
         ten_bit: bool,
     ) -> Result<Buffer, Error> {
         let factory = self
@@ -271,6 +283,7 @@ impl State {
             .iter()
             .filter(|(fourcc, _)| rank(*fourcc, ten_bit).is_some())
             .filter_map(|(fourcc, modifiers)| {
+                let modifiers = &layouts(*share, modifiers)?;
                 if wanted.accepted.is_empty() {
                     return Some((*fourcc, modifiers.clone()));
                 }
@@ -301,7 +314,7 @@ impl State {
             })
             .collect();
         choices.sort_by_key(|(fourcc, _)| rank(*fourcc, ten_bit));
-        let gbm = Gbm::open(wanted.node.as_deref(), shape.device)?;
+        let gbm = Gbm::open(Some(node))?;
         let mut why = Error::Buffer("the compositor and the encoder share no GPU format".into());
         for (fourcc, modifiers) in choices {
             match gbm.allocate(shape.size.0, shape.size.1, fourcc, &modifiers) {

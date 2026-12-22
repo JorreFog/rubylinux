@@ -39,6 +39,27 @@ CachyOS hardware.** Kernel tests run linux-cachyos in QEMU with software CPU emu
 | `cargo test -p rubylight-linux-desktop --lib` | passed: 3 (recorded sway and Hyprland answers; the KWin script has not run in KWin yet) |
 | capture into GPU buffers; VA-API, NVENC, Vulkan and Quick Sync encoding | not run: no GPU |
 
+## Two GPUs: the game on one, the encoder on the other
+
+The decisions are pure functions and tested: `rubylight-linux-wlcapture` `share::tests`,
+`rubylight-linux-graphics` `capture::route::tests` (passed). On hardware: **not run**, no GPU here.
+Steps, on a PC with a discrete GPU (compositor and game) and an integrated one:
+
+1. In the console choose the integrated GPU as **Graphics card**, `encoder = auto`, and stream a
+   physical display. The log must show `tested whether the encoder's GPU reads the desktop's
+   pictures` with `result="works"`, then `capturing through the compositor` with
+   `route="linear GPU buffers, drawn on one GPU and encoded on another"`.
+2. Compare the picture with the desktop: colours, no shifted rows (a wrong stride), no tiles.
+3. `intel_gpu_top`, `amdgpu_top` or `nvidia-smi dmon`: the video engine of the chosen GPU works,
+   the other one's does not.
+4. Choose the discrete GPU again: `route="GPU buffers, drawn and encoded on one GPU"`, no test line.
+5. Take the import away (`LIBVA_DRIVER_NAME=none` is too much; use a compositor without linear
+   buffers, or an NVENC driver without DMA-BUF import): the stream must still start, with
+   `route="shared memory, uploaded by the encoder"`.
+6. The same with a Rubylight virtual display. Its frames come from the driver; when the encoder
+   refuses them the capture must move to the compositor's without ending the stream.
+7. Compare the age of pictures (`tests/linux/bench.py`) and the game's frame rate between 1 and 4.
+
 ## Clients used for host tests
 
 | Client | State |

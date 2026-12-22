@@ -7,7 +7,7 @@ use std::{
         fd::{AsRawFd, FromRawFd, OwnedFd},
         unix::fs::{FileTypeExt, MetadataExt},
     },
-    path::{Path, PathBuf},
+    path::Path,
     ptr::NonNull,
     sync::{
         Arc, LazyLock,
@@ -281,12 +281,15 @@ pub(crate) const MODIFIER_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
 
 pub(crate) struct Gbm(Arc<Device>);
 impl Gbm {
-    /// On `node`, else on the GPU with the device number `device`, else on the first one.
-    pub fn open(node: Option<&Path>, device: Option<u64>) -> Result<Self, Error> {
+    /// On `node`, else on the first GPU.
+    pub fn open(node: Option<&Path>) -> Result<Self, Error> {
         let library = LIBRARY.as_ref().map_err(|why| Error::Buffer(why.clone()))?;
         let node = match node {
             Some(node) => node.to_owned(),
-            None => render_node(device).ok_or_else(|| Error::Buffer("no GPU".into()))?,
+            None => crate::share::render_nodes()
+                .into_iter()
+                .next()
+                .ok_or_else(|| Error::Buffer("no GPU".into()))?,
         };
         let fail = |why: String| Error::Buffer(format!("{}: {why}", node.display()));
         let file = File::options()
@@ -404,31 +407,6 @@ impl Gbm {
     }
 }
 
-/// The render node of the GPU that has the device number `wanted`, or of the first one.
-fn render_node(wanted: Option<u64>) -> Option<PathBuf> {
-    let mut nodes: Vec<PathBuf> = std::fs::read_dir("/dev/dri")
-        .ok()?
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("renderD"))
-        .map(|entry| entry.path())
-        .filter(|path| std::fs::metadata(path).is_ok_and(|m| m.file_type().is_char_device()))
-        .collect();
-    nodes.sort();
-    let Some(wanted) = wanted else {
-        return nodes.into_iter().next();
-    };
-    // The number may be the card's: both nodes hang off the same device.
-    let device = |number: u64| {
-        let (major, minor) = (libc::major(number), libc::minor(number));
-        std::fs::canonicalize(format!("/sys/dev/char/{major}:{minor}/device")).ok()
-    };
-    let gpu = device(wanted);
-    nodes.into_iter().find(|node| {
-        std::fs::metadata(node)
-            .is_ok_and(|m| m.rdev() == wanted || (gpu.is_some() && device(m.rdev()) == gpu))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,8 +419,8 @@ mod tests {
     }
     #[test]
     fn an_unknown_gpu_is_an_error() {
-        assert!(Gbm::open(Some(Path::new("/dev/null")), None).is_err());
-        assert!(render_node(Some(u64::MAX)).is_none());
+        assert!(Gbm::open(Some(Path::new("/dev/null"))).is_err());
+        assert!(crate::share::render_node(u64::MAX).is_none());
     }
 
     fn told(returns: &Returns) -> bool {
