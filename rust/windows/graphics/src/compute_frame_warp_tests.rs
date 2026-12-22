@@ -166,7 +166,10 @@ struct Rig {
 impl Rig {
     fn new() -> Result<Self> {
         let _com = ComGuard::new()?;
+        #[cfg(windows)]
         let gpu = Device::new("")?;
+        #[cfg(not(windows))]
+        let gpu = Device::none();
         #[cfg(windows)]
         let passes = FrameWarpGpu::new(Compute::for_device(&gpu.device)?)?;
         #[cfg(not(windows))]

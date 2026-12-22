@@ -20,7 +20,7 @@ use std::{
 #[allow(dead_code, reason = "some parts are for the Direct3D pass")]
 mod spec;
 #[cfg(test)]
-use spec::{CONSTANTS, Layout, SCORE, constants, layout};
+use spec::{CLEAR, Layout, SCORE, constants, layout};
 pub use spec::{
     HUD_SCORE, Hud, MAX_GRID_EDGE, MaskReadout, Pass, THUMBNAIL_EDGE, ThumbnailReadout, hud_grid,
 };
