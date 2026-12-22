@@ -293,7 +293,6 @@ pub(super) fn heads() -> Result<Vec<Head>> {
         .iter()
         .filter(|(_, one)| one.head.enabled && !one.gone)
         .map(|(_, one)| one.priority)
-        .filter(|priority| *priority > 0)
         .min();
     Ok(listed
         .into_iter()

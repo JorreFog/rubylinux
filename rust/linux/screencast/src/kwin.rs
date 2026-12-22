@@ -4,7 +4,7 @@
 use crate::{Cast, Error, Options, stream::wait};
 use std::{time::{Duration, Instant}};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{
         wl_output::{self, WlOutput},
         wl_registry::{self, WlRegistry},
@@ -18,18 +18,31 @@ use wayland_protocols_plasma::screencast::v1::client::{
 #[derive(Default)]
 struct State {
     manager: Option<ZkdeScreencastUnstableV1>,
-    outputs: Vec<(WlOutput, String)>,
+    outputs: Vec<Output>,
     node: Option<Result<u32, String>>,
+}
+struct Output {
+    proxy: WlOutput,
+    name: String,
+    mode: (u32, u32),
+    turned: bool,
 }
 struct Session {
     stream: ZkdeScreencastStreamUnstableV1,
     connection: Connection,
     _events: EventQueue<State>,
 }
+impl Session {
+    fn close(&self) {
+        if self.stream.is_alive() {
+            self.stream.close();
+        }
+        let _ = self.connection.flush();
+    }
+}
 impl Drop for Session {
     fn drop(&mut self) {
-        self.stream.close();
-        let _ = self.connection.flush();
+        self.close();
     }
 }
 impl Dispatch<WlRegistry, ()> for State {
@@ -52,8 +65,12 @@ impl Dispatch<WlRegistry, ()> for State {
         if interface == ZkdeScreencastUnstableV1::interface().name {
             state.manager = Some(registry.bind(name, version.min(4), queue, ()));
         } else if interface == WlOutput::interface().name {
-            let output = registry.bind(name, version.min(4), queue, state.outputs.len());
-            state.outputs.push((output, String::new()));
+            state.outputs.push(Output {
+                proxy: registry.bind(name, version.min(4), queue, state.outputs.len()),
+                name: String::new(),
+                mode: (0, 0),
+                turned: false,
+            });
         }
     }
 }
@@ -66,8 +83,22 @@ impl Dispatch<WlOutput, usize> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if let wl_output::Event::Name { name } = event {
-            state.outputs[*index].1 = name;
+        let output = &mut state.outputs[*index];
+        match event {
+            wl_output::Event::Name { name } => output.name = name,
+            wl_output::Event::Mode {
+                flags: WEnum::Value(flags),
+                width,
+                height,
+                ..
+            } if flags.contains(wl_output::Mode::Current) => {
+                output.mode = (width.max(0) as u32, height.max(0) as u32);
+            }
+            wl_output::Event::Geometry {
+                transform: WEnum::Value(turn),
+                ..
+            } => output.turned = turn as u32 & 1 == 1,
+            _ => {}
         }
     }
 }
@@ -93,7 +124,9 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 delegate_noop!(State: ignore ZkdeScreencastUnstableV1);
 
 /// How long KWin may take to start a stream.
-const PATIENCE: Duration = Duration::from_secs(5);
+const PATIENCE: Duration = Duration::from_secs(10);
+/// What KWin puts before the names of virtual displays.
+const VIRTUAL: &str = "Virtual-";
 
 struct Client {
     connection: Connection,
@@ -159,9 +192,16 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
         .state
         .outputs
         .iter()
-        .find(|(_, name)| wanted.is_none_or(|wanted| wanted == name))
-        .map(|(output, _)| output.clone())
+        .find(|output| wanted.is_none_or(|wanted| wanted == output.name))
         .ok_or_else(|| Error::Refused("KWin does not show that display".into()))?;
+    let (width, height) = output.mode;
+    let size = if output.turned {
+        (height, width)
+    } else {
+        (width, height)
+    };
+    let size = (output.name.starts_with(VIRTUAL) && width > 0).then_some(size);
+    let output = output.proxy.clone();
     let pointer = if options.cursor {
         Pointer::Embedded
     } else {
@@ -175,6 +215,7 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
     Ok(Cast {
         remote: None,
         node,
+        size,
         _session: Box::new(session),
     })
 }
@@ -185,7 +226,7 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
 /// 60 Hz the display starts with. A capture opens another by the display's name.
 pub struct VirtualOutput {
     name: String,
-    _session: Session,
+    session: Session,
 }
 impl VirtualOutput {
     /// Whether KWin lets this program have one.
@@ -227,9 +268,13 @@ impl VirtualOutput {
         };
         let (_, session) = client.start(stream)?;
         Ok(Self {
-            name: format!("Virtual-{name}"),
-            _session: session,
+            name: format!("{VIRTUAL}{name}"),
+            session,
         })
+    }
+    /// Takes the display away now.
+    pub fn close(&self) {
+        self.session.close();
     }
     /// The connector's name.
     pub fn name(&self) -> &str {

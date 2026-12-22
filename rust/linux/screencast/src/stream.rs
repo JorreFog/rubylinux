@@ -57,6 +57,8 @@ unsafe extern "C" {
         remote: c_int,
         node: u32,
         refresh: u32,
+        width: u32,
+        height: u32,
         modifiers: *const u64,
         count: u32,
         patience_ms: u32,
@@ -98,13 +100,15 @@ fn text(message: &[u8]) -> String {
     String::from_utf8_lossy(&message[..end]).into_owned()
 }
 impl Stream {
-    /// `unpaced`: the desktop takes 0 for "as they are drawn".
+    /// `unpaced`: the desktop takes 0 for "as they are drawn". `size`: no other than this.
     pub fn open(
         remote: Option<OwnedFd>,
         node: u32,
         options: &Options,
         unpaced: bool,
+        size: Option<(u32, u32)>,
     ) -> Result<Self, Error> {
+        let (width, height) = size.unwrap_or_default();
         let mut message = [0u8; ROOM];
         // SAFETY: the list and the buffer are live and passed with their sizes; the descriptor
         // is given away.
@@ -117,6 +121,8 @@ impl Stream {
                 } else {
                     options.refresh_mhz.div_ceil(1000).max(1)
                 },
+                width,
+                height,
                 options.modifiers.as_ptr(),
                 options.modifiers.len() as u32,
                 PATIENCE_MS,

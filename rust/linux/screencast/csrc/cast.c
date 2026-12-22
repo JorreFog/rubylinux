@@ -46,7 +46,7 @@ struct rl_cast {
 	struct spa_hook listener, core_listener;
 	struct spa_video_info_raw format;
 	uint64_t modifiers[MODIFIERS];
-	uint32_t modifier_count, refresh;
+	uint32_t modifier_count, refresh, width, height;
 	bool dmabuf, wants_dmabuf, negotiated;
 	uint64_t ids;
 	struct pw_buffer *newest;
@@ -102,8 +102,11 @@ static const struct spa_pod *format(struct rl_cast *c, struct spa_pod_builder *b
 		for (uint32_t i = 0; i < c->modifier_count; i++) spa_pod_builder_long(b, (int64_t)c->modifiers[i]);
 		spa_pod_builder_pop(b, &choice);
 	}
+	// KWin gives a virtual display the size that is asked for here, and 60 Hz with it, unless it
+	// has that size already.
+	if (c->width) spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&SPA_RECTANGLE(c->width, c->height)), 0);
+	else spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)), 0);
 	spa_pod_builder_add(b,
-		SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)),
 		// 0/1: a picture when something changed, not at a fixed rate.
 		SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1), &SPA_FRACTION(1000, 1)), 0);
 	// KWin sends pictures on a clock of this rate, which is not the display's: at the display's
@@ -220,7 +223,8 @@ void rl_cast_close(struct rl_cast *c)
 	free(c);
 }
 // `remote`: PipeWire's socket from the portal, which this takes; -1 for the user's own PipeWire.
-struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const uint64_t *modifiers,
+struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, uint32_t width,
+			     uint32_t height, const uint64_t *modifiers,
 			     uint32_t modifier_count, uint32_t patience_ms, char *message, size_t room)
 {
 	pw_init(NULL, NULL);
@@ -229,6 +233,8 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const 
 	if (!c) goto out;
 	c->event = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	c->refresh = SPA_MIN(refresh, 1000u);
+	c->width = width;
+	c->height = height;
 	c->modifier_count = SPA_MIN(modifier_count, (uint32_t)MODIFIERS);
 	if (c->modifier_count) memcpy(c->modifiers, modifiers, c->modifier_count * sizeof(*modifiers));
 	c->loop = pw_thread_loop_new("screen-cast", NULL);

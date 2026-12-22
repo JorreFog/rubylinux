@@ -389,10 +389,17 @@ impl VirtualDisplay {
 impl Drop for VirtualDisplay {
     fn drop(&mut self) {
         lock_unpoisoned(&LIVE).remove(&self.name);
-        if let Source::Driver(display) = &self.source {
-            // Capture may hold its handle a moment longer; the monitor goes now.
-            let started = Instant::now();
-            let result = display.clone().remove();
+        let started = Instant::now();
+        // Capture may hold its handle a moment longer; the monitor goes now.
+        let result = match &self.source {
+            Source::Driver(display) => display.clone().remove(),
+            Source::Kwin(output) => {
+                output.close();
+                Ok(())
+            }
+            Source::Compositor(_) => Ok(()),
+        };
+        if !matches!(self.source, Source::Compositor(_)) {
             desktop::retire(&self.name);
             tracing::info!(output = %self.name, took_ms = started.elapsed().as_secs_f64() * 1000., ?result, "virtual display is off");
         } else {
