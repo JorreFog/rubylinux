@@ -811,7 +811,7 @@ mod tests {
             panic!("no program");
         };
         assert!(program.ends_with("/sh"), "{program}");
-        assert_eq!(arguments, "-c \"echo a b\"");
+        assert_eq!(arguments, "'-c' 'echo a b'");
         assert!(entry("sh", "Utility;").is_none());
         assert!(entry("sh steam://rungameid/5", "Game;").is_none());
     }

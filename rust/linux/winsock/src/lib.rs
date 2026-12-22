@@ -33,6 +33,9 @@ pub mod core {
         pub fn from_thread() -> Self {
             std::io::Error::last_os_error().into()
         }
+        pub fn from_hresult(code: HRESULT) -> Self {
+            code.into()
+        }
         pub fn code(&self) -> HRESULT {
             self.1
         }
@@ -81,8 +84,18 @@ pub mod Win32 {
                 crate::core::HRESULT((self.0 & 0xffff | 0x8007_0000) as i32)
             }
         }
+        impl From<WIN32_ERROR> for crate::core::Error {
+            fn from(code: WIN32_ERROR) -> Self {
+                code.to_hresult().into()
+            }
+        }
         pub const E_HANDLE: crate::core::HRESULT = WIN32_ERROR(6).to_hresult();
         pub const ERROR_INVALID_FUNCTION: WIN32_ERROR = WIN32_ERROR(1);
+        pub const ERROR_ACCESS_DENIED: WIN32_ERROR = WIN32_ERROR(5);
+        pub const ERROR_NOT_READY: WIN32_ERROR = WIN32_ERROR(21);
+        pub const ERROR_INVALID_PARAMETER: WIN32_ERROR = WIN32_ERROR(87);
+        pub const ERROR_INSUFFICIENT_BUFFER: WIN32_ERROR = WIN32_ERROR(122);
+        pub const ERROR_DEVICE_NOT_CONNECTED: WIN32_ERROR = WIN32_ERROR(1167);
         pub const ERROR_NOT_SUPPORTED: WIN32_ERROR = WIN32_ERROR(50);
         pub const ERROR_NO_MORE_ITEMS: WIN32_ERROR = WIN32_ERROR(259);
         pub const ERROR_NOT_FOUND: WIN32_ERROR = WIN32_ERROR(1168);
@@ -101,22 +114,26 @@ pub mod Win32 {
                 core::{Error, Result},
             };
             pub const INFINITE: u32 = u32::MAX;
-            /// An auto-reset event, as an `eventfd`.
+            /// An event, as an `eventfd`. Every wait resets it: a manual one's owner resets it
+            /// again, which does nothing.
             ///
             /// # Safety
             /// The caller owns the descriptor returned.
             pub unsafe fn CreateEventW(
                 _security: Option<()>,
-                manual: bool,
+                _manual: bool,
                 set: bool,
                 _name: Option<()>,
             ) -> Result<HANDLE> {
-                debug_assert!(!manual);
                 // SAFETY: eventfd takes no pointers.
                 let fd = unsafe {
                     libc::eventfd(u32::from(set), libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)
                 };
-                if fd < 0 { Err(Error::from_thread()) } else { Ok(HANDLE(fd)) }
+                if fd < 0 {
+                    Err(Error::from_thread())
+                } else {
+                    Ok(HANDLE(fd))
+                }
             }
             /// # Safety
             /// `event` is a live event.
@@ -132,6 +149,14 @@ pub mod Win32 {
                 } else {
                     Err(Error::from_thread())
                 }
+            }
+            /// # Safety
+            /// `event` is a live event.
+            pub unsafe fn ResetEvent(event: HANDLE) -> Result<()> {
+                let mut count = 0u64;
+                // SAFETY: eight live bytes are read into; an unset event has none to read.
+                unsafe { libc::read(event.0, (&raw mut count).cast(), 8) };
+                Ok(())
             }
             /// Waits for one of `handles` and resets it if it is an event.
             ///

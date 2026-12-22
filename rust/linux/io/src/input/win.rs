@@ -1,7 +1,7 @@
 //! The input records and constants the shared event code builds, with their Windows names.
 #![allow(non_camel_case_types, non_snake_case, clippy::upper_case_acronyms)]
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct VIRTUAL_KEY(pub(super) u16);
 
 macro_rules! flags {
@@ -26,6 +26,12 @@ macro_rules! flags {
             }
         }
     };
+}
+#[cfg(test)]
+impl KEYBD_EVENT_FLAGS {
+    pub(super) fn contains(self, other: Self) -> bool {
+        self & other == other
+    }
 }
 flags!(KEYBD_EVENT_FLAGS);
 flags!(MOUSE_EVENT_FLAGS);
