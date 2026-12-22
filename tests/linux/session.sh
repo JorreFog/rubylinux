@@ -39,6 +39,15 @@ context.objects = [
       audio.position = [ FL FR ]
       monitor.channel-volumes = true
     } }
+  # A client under test plays here, so the host does not capture its own stream again.
+  { factory = adapter
+    args = {
+      factory.name = support.null-audio-sink
+      node.name = rl_client_sink
+      node.description = "Rubylight test client"
+      media.class = Audio/Sink
+      audio.position = [ FL FR ]
+    } }
 ]
 CONF
 start pipewire pipewire
