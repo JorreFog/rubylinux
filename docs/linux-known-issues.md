@@ -21,11 +21,19 @@ The rate there, 3.5 pictures a second, is that of an emulated processor and says
 
 To reproduce: `tests/linux/guest/pack.sh` as its header says, then `RVD_CPU=Nehalem kernel/ci/run-guest.sh -t 900 -m 2560 -s OUT -o RESULTS -- env DESK=sway MODE=640x360x15 PICTURE=8 SECONDS_=45 bash /mnt/share/stream.sh`. It needs an otherwise idle machine and takes about four minutes.
 
+**The virtual display driver's own issues** are in [its test ledger](linux-vdisplay-testing.md#known-issues). The one that matters
+most on KDE: KWin copies every picture for our driver's displays through the CPU, in 8 bits and without HDR (read in its source), so on KDE the
+host uses KWin's own virtual display instead. There is no virtual display with HDR and without copies on an unmodified KWin.
+
 ## 3. No whole stream of KWin's own virtual display has passed (seen)
 
 KWin 6.8.4 makes the display, takes a custom mode and delivers pictures in the guest (`cast.sh`). The one whole stream tried there failed: KWin needed more than 10 s for the display, the host turned to the driver, and `/launch` took over 120 s. The host now waits 20 s, and the run was not repeated.
 
 To reproduce: as above with `DESK=kwin`.
+
+**Sound had at least one short gap in a 30-minute stream (seen).** On a PC full of other work; no packet was lost. Short streams on a quiet
+one were whole. To reproduce: `bench.py --seconds 1830`, `tone_continuous` in its answer; `BUTTERPOLLO_TEST_AUDIO_RAW` keeps the sound to find
+the gaps in.
 
 ## 4. KDE and GNOME capture has 8 bits and no HDR (expected)
 
@@ -68,10 +76,26 @@ The host takes KWin's pictures as they are drawn, up to 1000 a second, so that n
 
 To reproduce: run the test program of `rubylight-linux-io` in the guest with the filter `input::`.
 
-## 11. The host's own tests have not run on Linux (unknown)
+## 11. 63 of the host's own 1,641 tests failed on Linux (seen)
 
-The tests of `rust/host` (`butterpollo-stream`, `butterpollo`) and `tests/host` were not run, and the Windows build was not checked after the port changed shared files (`rust/host/stream/src/stream/capture_worker/stall.rs`, `rust/tests/moonlight_client.c` and the input tests).
+They ran for the first time in the last half hour. [TESTING.md](../TESTING.md#the-hosts-own-tests-on-linux) has the list. Two real faults behind
+18 of them are fixed; about ten are the tests' own Windows paths; the rest wait to be read, first `session_control::tests::teardown_and_journal`,
+`process::tests` and the three that never end. The tests of the `butterpollo` program and `tests/host` were not tried.
 
-## 12. Some words are still about Windows
+To reproduce: `cargo test --release -p butterpollo-stream --lib`.
+
+The Windows build was not checked after the port changed shared files, and neither was `python3 tools/dev.py check
+--local` as a whole; of its parts `arch_check.py`, `i18n.py check` and the console's node tests pass. `code_map.py check` names 13 files that
+[were left out of the import](../UPSTREAM.md) on purpose.
+
+To reproduce: `cargo test --release -p butterpollo-stream --lib`.
+
+## 12. Nightjar crashed once at its start (seen)
+
+On 22 December at 04:41, before pairing: SDL 3's PipeWire output, which Nightjar bundles, used a buffer that was not there
+(`PIPEWIRE_PlayDevice`, `SDL_pipewire.c:964`). It is not the host's code. If it comes back, start Nightjar with
+`SDL_AUDIODRIVER=pulseaudio`; that has not been tried.
+
+## 13. Some words are still about Windows
 
 Log lines and a few warnings name Windows or WASAPI, for example `Windows dropped 0.5-1 s of captured sound` and `WASAPI audio capture started`.

@@ -43,6 +43,18 @@ Again at 04:16 on the merged branch: `rubylight-linux-encode` passed 10, 2 ignor
 shader for NVENC and Vulkan gives the exact codes on FFmpeg 6.1 and 9.1 with a software Vulkan driver (lavapipe), without a
 message from Khronos' validation layer. **Not run:** NVENC, CUDA, and importing a real GPU's buffer.
 
+Valgrind over the encode crate's test program (04:54 to 04:59; sound, lost picture, panic, slices, refused settings, bitrate
+change; stopped before the last test had ended, so no leak summary for it): no invalid access and no uninitialised value from our code. x265
+itself reads 8 bytes past its own buffers in its vector code, and x264 reports values that this one test leaves unwritten on
+purpose (it draws every third sample).
+
+## Hosts compared, and Nightjar
+
+[BENCHMARKS.md](BENCHMARKS.md) has the numbers. Nightjar 8.0.1 (unmodified, software decoder) showed 59.9 to 60.1 new pictures
+a second in the last six complete streams with vsync off. **One further start of Nightjar crashed** (04:41): its bundled SDL 3 used a missing
+PipeWire buffer in `PIPEWIRE_PlayDevice` (`SDL_pipewire.c:964`) before it had paired. The fault is in the client's library, not
+in the host. Seen once; not reproduced on purpose.
+
 ## Console and browser streaming
 
 | Command | Outcome |
@@ -50,6 +62,114 @@ message from Khronos' validation layer. **Not run:** NVENC, CUDA, and importing 
 | `console.cjs`: every console page in Chromium, desktop and phone size, with the Linux wording | passed: 28 of 28 pages |
 | `webrtc.cjs`: Chromium signs in, picks H.264 at 720p, starts the desktop | passed: moving picture and sound, no packet lost. 40 fps with the PC full of other builds; rate to be repeated |
 | Browser keyboard and mouse reaching a window | not run |
+
+## A 30-minute stream
+
+04:48:03 to 05:18:33 UTC, `bench.py --seconds 1830`, 1280x720 at 60 fps, H.264 in software, 10 Mbps, 240 Hz headless sway, over loopback, while
+the machine also ran virtual machines and builds (load 4 to 15).
+
+| | |
+| --- | --- |
+| Pictures | 110,169 decoded, none failed; 59.98 new ones a second; 37 of the source's pictures left out |
+| Picture age | median 13.2 ms, 99 % 27.7, worst 121; first third 13.5, last third 12.8: no drift |
+| Time between pictures | 99 % 21.5 ms, longest 69; two over 50 ms |
+| Host memory | 171 MB after the first minute, 171 MB at the end; 54 threads and 61 descriptors throughout |
+| **Sound** | **failed**: all 365,911 packets came (30.5 minutes of sound), but the tone was not whole: at least one block was almost silent. The client reports only the worst block, so neither the number of gaps nor who caused them (host, test tone or load) is known |
+
+## The host's own tests on Linux
+
+`cargo test --release -p butterpollo-stream --lib` (1,641 tests), 05:21 to 05:25 UTC, for the first time on Linux: **1,561 passed, 63 failed,
+14 ignored by upstream, 3 had not ended after four minutes** (`dsu::tests::oversized_datagram_is_classified_as_datagram_lost_and_keeps_serving` and two of
+`lossless::tests`). Five tests that run PowerShell are for Windows only.
+
+- 17 failures were **one real fault**: a game's own settings files were refused, as every path had to start with a drive letter.
+  Fixed afterwards, with a test (`butterpollo-session`: 1,483 passed, 1 ignored). The redirection of a program's output to nowhere created a file `NUL`; fixed as well.
+- Read and understood as the tests' own Windows paths, commands or devices: about ten (a `C:\ProgramData` folder, `cmd` syntax, a captured
+  window). **The others were not looked into.**
+
+<details><summary>The 63</summary>
+
+- `display_session::tests::scale_turn::a_closed_configured_window_refuses_the_stream_with_the_reason`
+- `dvr_store::tests::the_folder_and_quota_come_from_the_settings`
+- `game_files::tests::a_managed_file_that_is_also_a_swapped_settings_file_fails_the_launch_unwritten`
+- `game_files::tests::same_file_rejects_unc_paths_without_network_resolution`
+- `game_files::tests::saving_refuses_a_managed_file_that_is_also_a_swapped_settings_file`
+- `game_settings::tests::a_cancelled_launch_saves_no_copy_for_the_device`
+- `game_settings::tests::a_console_put_back_waits_for_an_adoption_in_flight`
+- `game_settings::tests::a_game_moved_to_another_device_saves_its_settings_for_the_device_now_playing`
+- `game_settings::tests::a_game_settings_swap_is_not_adopted_for_a_reused_process_id`
+- `game_settings::tests::a_game_settings_orphan_can_be_put_back_from_the_console_while_it_runs`
+- `game_settings::tests::a_game_settings_swap_left_by_a_crash_is_adopted_while_its_game_runs`
+- `game_settings::tests::a_game_that_outlives_its_app_keeps_the_files_until_it_closes`
+- `game_settings::tests::a_game_settings_swap_whose_game_died_is_put_back_not_adopted`
+- `game_settings::tests::a_launch_swaps_the_devices_copy_in_and_the_app_stopping_puts_the_pcs_back`
+- `game_settings::tests::a_launch_without_a_device_or_files_swaps_nothing_and_a_missing_file_fails_it`
+- `game_settings::tests::a_swap_stuck_on_a_process_is_put_back_from_the_console`
+- `game_settings::tests::a_swap_that_never_saw_its_game_warns_in_the_console`
+- `game_settings::tests::adopt_filters_out_dead_and_reused_pids_from_adopted_app`
+- `game_settings::tests::an_adoption_is_published_whole_so_a_stop_cannot_half_record_it`
+- `game_settings::tests::console_release_after_stop_took_adopted_app_does_not_warn_on_swap_drop`
+- `game_settings::tests::launching_treats_adopted_swaps_as_active`
+- `game_settings::tests::what_a_crash_left_is_put_back_by_the_retry`
+- `mic::tests::a_host_that_cannot_find_its_executable_fails_loudly`
+- `mic::tests::oversized_datagram_is_classified_as_datagram_lost_in_microphone_loop`
+- `network::ipv6::tests::ipv6_soap_round_trip_renews_and_deletes_only_returned_ids`
+- `network::pcp_pinholes::tests::ipv6_firewall_tracks_guest_mappings_clears_on_total_failure_and_stale_local`
+- `nucleus::registry::tests::game_folder_probes_always_run_under_user_impersonation_and_refuse_when_unavailable`
+- `nucleus::registry::tests::hsc22_tests::own_status_cache_hit_within_ttl_skips_user_impersonation_probes`
+- `nvhttp::launch_steps::launch_mode_rate_tests::sdl_gamepad_launch_uses_host_decision_even_if_the_client_requests_the_opposite`
+- `nvidia_component::tests::a_checked_component_holds_its_folders_in_place`
+- `nvidia_component::tests::a_component_behind_a_link_is_refused`
+- `nvidia_component::tests::a_component_folder_that_is_a_link_is_never_cleared`
+- `nvidia_component::tests::a_folder_still_in_use_is_passed_over`
+- `nvidia_component::tests::a_held_folder_cannot_be_renamed_away`
+- `nvidia_component::tests::a_link_above_the_data_root_is_refused`
+- `playnite::tests::artwork_conversion_waits_when_the_pass_budget_is_spent`
+- `playnite::tests::artwork_tests::playnite_png_rejects_reparse_junction_and_oversized_files_and_caches_valid_cover`
+- `process::parity_tests::application_executable_paths_preserve_shell_environment_expansion`
+- `process::parity_tests::natural_exit_leaves_foreign_game_running_while_explicit_stop_closes_it`
+- `process::parity_tests::preparation_undo_and_failed_preparation_keep_global_order_and_rollback`
+- `process::parity_tests::sdl_gamepad_hint_reaches_the_game_and_its_child_but_not_hooks`
+- `process::parity_tests::stopping_an_app_ends_its_state_commands_and_runs_undo`
+- `process::tests::a_playnite_games_processes_are_recorded_for_its_settings_files`
+- `process::tests::a_process_of_the_apps_own_job_is_the_game_and_an_unrelated_one_is_not`
+- `process::tests::output_redirection_preserves_shell_opening_for_uris_and_shortcuts`
+- `process::tests::the_process_stopped_notice_arrives_before_undo_commands`
+- `pyrowave_send::transport::tests::concurrent_send_buffer_fits_never_shrink_the_shared_socket`
+- `pyrowave_send::transport::tests::the_send_buffer_follows_the_pace_and_is_set_only_on_a_change`
+- `runtime::tests::prechecked_adopted_throttles_to_one_hz_and_exited_prechecked_skips_syscalls_under_lock`
+- `session_control::tests::teardown_and_journal::a_journal_recovery_could_not_delete_is_deleted_by_the_writer_later`
+- `session_control::tests::teardown_and_journal::a_journal_that_could_not_be_deleted_is_deleted_by_a_later_try`
+- `session_control::tests::teardown_and_journal::shutdown_releases_the_audio_route_before_the_games_undo_commands`
+- `session_end::tests::only_a_supervised_host_ended_with_its_session_leaves_as_windows_ends_it`
+- `state::tests::persistence_and_retry::nvidia_settings_a_2_6_host_left_pending_are_reported_at_start`
+- `stream::audio_encoder::tests::opus_and_pcm_need_no_ffmpeg_and_dolby_without_it_is_refused_by_name`
+- `stream::keyboard_layout::tests::each_layout_is_read_once_and_a_failure_warns`
+- `stream::tests::capture_and_hdr::a_game_windows_capture_is_tried_again_only_within_the_streams_wait`
+- `stream::tests::input_queue::a_program_another_program_started_is_checked_off_the_stream_thread`
+- `updater::tests::downloads::a_download_a_setup_still_runs_from_is_left_for_later`
+- `updater::tests::downloads::a_link_at_or_in_the_staging_folder_is_refused_not_followed`
+- `updater::tests::downloads::an_update_the_host_started_but_setup_never_took_over_ends_as_failed`
+- `workstation::services::files::tests::directory_pages_recheck_host_grants_and_stop_on_revocation`
+- `workstation::services::files::tests::list_directory_stat_and_prepare_upload_succeed_on_real_share_directory`
+
+</details>
+
+## The CachyOS package
+
+`packaging/arch/PKGBUILD` built by an ordinary user in an Arch root with CachyOS's packages (FFmpeg 9.1, kernel headers not needed), from
+the committed source; 05:09 to 05:12 UTC.
+
+| Step | Outcome |
+| --- | --- |
+| `makepkg` | passed (`--nodeps`: the dependencies were installed already, pacman's own check of them was skipped): 19 MB, `check()` included |
+| `pacman -U` | passed. Its hooks could not reload udev or load modules, as nothing is booted in that root |
+| Stream from the installed host: H.264, 1280x720x30, sound, 10 s | passed, host ends with 0 |
+| Every console page, served from the package's own files | passed: 28 of 28 (a first run without `/sys` failed 3: no network card was visible) |
+| `pacman -R` | passed: no program, console or unit left |
+| The systemd user unit, udev rules and module loading on a booted CachyOS desktop | not run |
+
+The driver's package was tested in a booted guest: [its ledger](docs/linux-vdisplay-testing.md).
 
 ## Two GPUs: the game on one, the encoder on the other
 

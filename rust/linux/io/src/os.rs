@@ -6,6 +6,13 @@
 //! except where they carry meaning here.
 
 pub mod fs {
+    /// One kind of link serves files and folders here.
+    pub fn symlink_dir(
+        original: impl AsRef<std::path::Path>,
+        link: impl AsRef<std::path::Path>,
+    ) -> std::io::Result<()> {
+        std::os::unix::fs::symlink(original, link)
+    }
     use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 
     pub const FILE_ATTRIBUTE_READONLY: u32 = 0x1;

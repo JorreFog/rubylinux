@@ -12,7 +12,9 @@ CachyOS PC or a real GPU yet.
 | [UPSTREAM.md](UPSTREAM.md) | The pinned upstream commit and what was imported |
 | [PARITY.md](PARITY.md) | Feature-by-feature status with evidence |
 | [TESTING.md](TESTING.md) | Test ledger: passed, failed, not run |
+| [BENCHMARKS.md](BENCHMARKS.md) | Measured against Sunshine, VNC and GNOME's remote desktop, and what could not be measured |
+| [docs/linux-known-issues.md](docs/linux-known-issues.md) | What is wrong or unknown, most important first, with steps to reproduce |
 | [WORKLOG.md](WORKLOG.md) | Elapsed time, decisions, checkpoints |
-| [docs/linux.md](docs/linux.md) | Build, install, run, remove, recover |
+| [docs/linux.md](docs/linux.md) | Build, install, run, first test on a real PC, remove, recover |
 | [docs/linux-vdisplay.md](docs/linux-vdisplay.md) | The kernel module: design, control interface, recovery |
 | [docs/upstream-README.md](docs/upstream-README.md) | Upstream's README, for features and screenshots |

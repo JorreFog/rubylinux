@@ -102,3 +102,18 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
 - Browser streaming works for the first time here, with moving picture and sound.
 - The sound "loss" at 1080p60 was the test's own tone generator, starved in both hosts; it has a buffer now.
 - Building the CachyOS package with makepkg in the Arch root: running.
+
+### 05:00 — benchmarks, comparison corrected, memory checks
+
+- Quiet window 04:29 to 04:47. Picture age, median, Rubylight / Sunshine: 720p60 11.4 / 20.5 ms, 720p120 13.4 / 22.1,
+  1080p60 33.4 / 52.8; pacing, start, CPU and memory are better as well, picture quality equal. VNC has a lower median on a
+  240 Hz desktop (17 against 22 to 30 ms at the viewer's window) at 18 times the bitrate.
+- Corrected: Vibepollo and Vibeshine do have a Linux host (beta, CachyOS). It could not be fetched or run here, so the comparison
+  with the most direct competitor is still to be made on the target PC.
+- Four start-up probes that cannot succeed on Linux are gone (about 67 ms each while the desktop draws). A start after the first
+  takes 0.12 to 0.13 s; the first one makes a certificate and takes 0.26 to 0.89 s.
+- Coordinator's mistake at 04:27: a too broad `kill -STOP` paused one of Agent B's guests for about 20 seconds and three compilers of
+  Agent A for a few. Resumed; Agent B was told to repeat whatever failed in that time.
+- Agent B: 38 of 38 driver tests and suspend on 7.3.9; no KASAN, lockdep or kmemleak report; package removal passes.
+- Still open: a whole stream through a virtual display, input reaching a window, any real GPU, HDR.
+- Running: a 30-minute stream (since 04:48), the CachyOS package build, Agent A's guest.

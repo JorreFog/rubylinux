@@ -960,6 +960,13 @@ mod tests {
         ))
     }
 
+    /// Nothing lends a thread another user's rights on Linux.
+    #[cfg(target_os = "linux")]
+    fn host_authority() -> bool {
+        true
+    }
+
+    #[cfg(windows)]
     fn host_authority() -> bool {
         use windows::Win32::{
             Foundation::{CloseHandle, ERROR_NO_TOKEN, HANDLE},

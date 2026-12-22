@@ -26,10 +26,10 @@ takes their frames. In the guest: `rvd-test $(rvd-test -l | grep -v suspend)`.
 | Kernel | Result |
 |---|---|
 | 7.3.9 | 38 of 38 pass |
-| 6.18.68 LTS | 36 of 38 pass. `phase` and `stress` failed, both faults of the tests, see below. With the tests fixed these two and `vrr`, `import-udmabuf`, `fuzz` pass, twice. The full run was not repeated |
-| 7.3.9 debug | 34 pass, 1 skipped (`user-limits` needs a faster machine), 3 failed: `overrun`, `refresh`, `vrr`. The three pass alone with the present tests. The full run was not repeated |
+| 6.18.68 LTS | 38 of 38 pass |
+| 7.3.9 debug | 34 pass, 1 skipped (`user-limits` needs a faster machine), 3 failed: `overrun`, `refresh`, `vrr`. The three pass alone with the present tests. **The full run was not repeated after the last test fixes** |
 | 7.3.9, suspend and resume (`rtcwake`) | Pass, twice, with a frame shown after it. The same on LTS |
-| `unload.sh`: `rmmod` with displays in grace, and under open descriptors | 4 of 4 pass on 7.3.9, one of them 30 times over |
+| `unload.sh`: `rmmod` with displays in grace, and under open descriptors | 6 of 6 pass on 7.3.9 and LTS, two of them 30 times over |
 
 These ran on a busy host. Some tests failed there at first through faults of their own:
 
@@ -67,7 +67,7 @@ plug, probe and set modes for 20 s. This is short, and not guided by coverage (n
 | Kernel | ioctls | succeeded | displays plugged |
 |---|---|---|---|
 | 7.3.9 | 214,823 | 116,665 | 8,712 |
-| 6.18.68 LTS | 151,663 | 82,958 | 6,244 |
+| 6.18.68 LTS | 218,117 | 118,304 | 9,339 |
 | 7.3.9 debug, 75 s | 38,255 | 21,134 | 1,557 |
 
 ## Compositors

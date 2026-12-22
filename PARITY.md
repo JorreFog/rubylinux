@@ -181,7 +181,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
 | A play page for TVs and consoles (`docs/features.md:159`) | Upstream code | built, not tested | — | Not run with a browser yet |
-| Stream in the console (`docs/features.md:160`) | Upstream code | built, not tested | — | Not run with a browser yet |
+| Stream in the console (`docs/features.md:160`) | Upstream code | works | `tests/linux/webrtc.cjs`: Chromium signs in, picks H.264, gets moving picture and sound | Keyboard and mouse from the browser not tested |
 | Guests in the browser (`docs/features.md:161`) | Upstream code | built, not tested | — | Not run with a browser yet |
 | WebRTC server (`docs/features.md:158`) | Upstream code | works | `tests/linux/webrtc.cjs` with Chromium, run on the integration branch | — |
 | Browser Workstation (`/work/`) (`docs/features.md:162`) | None, as Workstation Mode | not on Linux | — | — |
