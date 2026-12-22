@@ -72,9 +72,8 @@ To reproduce: run the test program of `rubylight-linux-io` in the guest with the
 
 ## 11. The host's own tests have not run on Linux (unknown)
 
-The tests of `rust/host` (`butterpollo-stream`, `butterpollo`) and `tests/host` were not run. They did not even
-compile on Linux until the last hour of the work, because a test dependency pulled in the `windows` library everywhere; that is fixed,
-what else stands in the way is not known. The Windows build was not checked after the port changed shared files, and neither was `python3 tools/dev.py check
+The library tests of `butterpollo-stream` compile on Linux since 05:13 on 22 December; [TESTING.md](../TESTING.md) says whether they have
+run. Five of them run PowerShell commands and are for Windows only. The tests of the `butterpollo` program and `tests/host` were not tried. The Windows build was not checked after the port changed shared files, and neither was `python3 tools/dev.py check
 --local` as a whole; of its parts `arch_check.py`, `i18n.py check` and the console's node tests pass. `code_map.py check` names 13 files that
 [were left out of the import](../UPSTREAM.md) on purpose.
 

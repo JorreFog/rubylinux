@@ -154,10 +154,15 @@ fn a_failed_automatic_install_warns_once_also_after_setup_restarted_the_host() -
 }
 #[test]
 fn a_setup_that_stops_early_reports_its_recorded_reason() -> Result<()> {
+    #[cfg(windows)]
     use butterpollo_win_io::os::process::ExitStatusExt;
+    #[cfg(unix)]
+    use std::os::unix::process::ExitStatusExt;
+    // Unix keeps the exit code in the second byte.
+    const ENDED_WITH_1: u32 = if cfg!(unix) { 1 << 8 } else { 1 };
     let f = Fixture::new();
     let path = f.directory.join("update-result.json");
-    let exited = || Ok(std::process::ExitStatus::from_raw(1));
+    let exited = || Ok(std::process::ExitStatus::from_raw(ENDED_WITH_1 as _));
     // What this host writes before it starts setup.
     butterpollo_session::state::write_json(
         &path,
