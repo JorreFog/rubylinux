@@ -11,12 +11,13 @@ fn thread_id() -> i32 {
     unsafe { libc::gettid() }
 }
 
-fn set_policy(policy: i32, priority: i32) -> std::io::Result<()> {
+/// `thread` 0 is the calling one.
+fn set_policy(thread: i32, policy: i32, priority: i32) -> std::io::Result<()> {
     let param = libc::sched_param {
         sched_priority: priority,
     };
-    // SAFETY: the parameter is live; 0 is the calling thread.
-    if unsafe { libc::sched_setscheduler(0, policy, &param) } == 0 {
+    // SAFETY: the parameter is live, and a thread that ended is an error.
+    if unsafe { libc::sched_setscheduler(thread, policy, &param) } == 0 {
         Ok(())
     } else {
         Err(std::io::Error::last_os_error())
@@ -136,6 +137,70 @@ fn rtkit(priority: i32, thread: i32) -> Result<(), String> {
     .map_err(|e| e.to_string())
 }
 
+/// Makes a thread of this process realtime. It is in the table first, so that an overrun always
+/// finds it; a thread the table has no room for stays an ordinary one.
+fn raise(thread: i32, priority: i32) -> Option<usize> {
+    let slot = REALTIME.iter().position(|slot| {
+        slot.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Relaxed)
+            .is_ok()
+    })?;
+    let realtime = (limit_realtime(false).is_ok()
+        && set_policy(thread, libc::SCHED_RR | RESET_ON_FORK, priority).is_ok())
+        || rtkit(priority, thread).is_ok();
+    if !realtime {
+        REALTIME[slot].store(0, Ordering::Release);
+    }
+    realtime.then_some(slot)
+}
+
+/// Threads that a library started in this process, realtime while this lives.
+///
+/// A realtime thread that spins until such a helper has done its part never ends when both are on
+/// the same CPU: the helper waits for that CPU, and the scheduler moves it only by chance.
+#[derive(Debug)]
+pub struct Helpers {
+    name: &'static str,
+    raised: Vec<(i32, usize)>,
+}
+impl Helpers {
+    /// The threads called `name` that nobody raised yet. `priority` has to be above that of the
+    /// threads which wait for them: equal ones take turns only every 100 ms.
+    pub fn realtime(name: &'static str, priority: i32) -> Self {
+        let raised = std::fs::read_dir("/proc/self/task")
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+            .filter(|thread| is_called(*thread, name))
+            .filter(|thread| {
+                !REALTIME
+                    .iter()
+                    .any(|slot| slot.load(Ordering::Acquire) == *thread)
+            })
+            .filter_map(|thread| Some((thread, raise(thread, priority)?)))
+            .collect();
+        Self { name, raised }
+    }
+    pub fn count(&self) -> usize {
+        self.raised.len()
+    }
+}
+impl Drop for Helpers {
+    fn drop(&mut self) {
+        for (thread, slot) in &self.raised {
+            // It may have ended with what it worked for, and its number may be another's now.
+            if is_called(*thread, self.name) {
+                let _ = set_policy(*thread, libc::SCHED_OTHER | RESET_ON_FORK, 0);
+            }
+            REALTIME[*slot].store(0, Ordering::Release);
+        }
+    }
+}
+fn is_called(thread: i32, name: &str) -> bool {
+    std::fs::read_to_string(format!("/proc/self/task/{thread}/comm"))
+        .is_ok_and(|comm| comm.trim_end() == name)
+}
+
 /// The calling thread above ordinary work while this lives.
 #[derive(Debug)]
 pub struct Raised {
@@ -154,16 +219,8 @@ impl Raised {
             nice: None,
             slot: None,
         };
-        // In the table before it is realtime, so that an overrun always finds it. A thread the
-        // table has no room for stays an ordinary one.
-        raised.slot = REALTIME.iter().position(|slot| {
-            slot.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Relaxed)
-                .is_ok()
-        });
-        raised.realtime = raised.slot.is_some()
-            && ((limit_realtime(false).is_ok()
-                && set_policy(libc::SCHED_RR | RESET_ON_FORK, priority).is_ok())
-                || rtkit(priority, thread).is_ok());
+        raised.slot = raise(thread, priority);
+        raised.realtime = raised.slot.is_some();
         let overruns = OVERRUNS.swap(0, Ordering::AcqRel);
         if overruns > 0 {
             tracing::warn!(
@@ -205,7 +262,7 @@ impl Drop for Raised {
         }
         if self.realtime {
             // rtkit sets the reset-on-fork flag, which only a privileged process may clear.
-            if let Err(error) = set_policy(libc::SCHED_OTHER | RESET_ON_FORK, 0) {
+            if let Err(error) = set_policy(0, libc::SCHED_OTHER | RESET_ON_FORK, 0) {
                 tracing::warn!(%error, "a thread could not return to normal priority");
             }
         } else if let Some(nice) = self.nice {
@@ -274,5 +331,43 @@ mod tests {
         })
         .join()
         .unwrap();
+    }
+    #[test]
+    fn a_library_thread_is_raised_and_put_back() {
+        let of = |thread: i32| {
+            // SAFETY: only reads the policy of a thread of this process.
+            unsafe { libc::sched_getscheduler(thread) & !RESET_ON_FORK }
+        };
+        let (tell, told) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let helper = std::thread::Builder::new()
+            .name("test helper".into())
+            .spawn(move || {
+                tell.send(thread_id()).unwrap();
+                let _ = ended.recv();
+            })
+            .unwrap();
+        let thread = told.recv().unwrap();
+        assert_eq!(Helpers::realtime("no such thread", 5).count(), 0);
+        let raised = Helpers::realtime("test helper", 5);
+        if raised.count() == 0 {
+            eprintln!("not run: no realtime priority here");
+        } else {
+            assert_eq!(of(thread), libc::SCHED_RR);
+            // A second stream leaves it to the first.
+            assert_eq!(Helpers::realtime("test helper", 5).count(), 0);
+            assert_eq!(of(thread), libc::SCHED_RR);
+        }
+        drop(raised);
+        assert_eq!(of(thread), libc::SCHED_OTHER);
+        let raised = Helpers::realtime("test helper", 5);
+        drop(end);
+        helper.join().unwrap();
+        drop(raised);
+        assert!(
+            REALTIME
+                .iter()
+                .all(|slot| slot.load(Ordering::Acquire) != thread)
+        );
     }
 }

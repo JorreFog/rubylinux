@@ -99,7 +99,7 @@ impl Worker {
                     let result = encoding.run(job, lost, &state, &mut finished);
                     let failed = result.is_err();
                     if !failed && std::mem::take(&mut waits_for_gpu) {
-                        _priority = Some(crate::capture::Priority::new());
+                        _priority = Some(crate::capture::EncoderPriority::new());
                     }
                     if let Err(error) = result {
                         let mut output = lock(&state.output);
