@@ -6,6 +6,7 @@ use butterpollo_media_policy::encoder_gpu;
 use serde::Serialize;
 use std::{
     fs,
+    os::fd::AsRawFd,
     path::{Path, PathBuf},
     sync::Mutex,
 };
@@ -205,6 +206,48 @@ fn maker(vendor: u32) -> &'static str {
         _ => "",
     }
 }
+/// Whether an AMD GPU is part of the processor, by its driver's word. The video memory does not
+/// tell: the firmware may set more aside for one than a graphics card without Resizable BAR
+/// shows. Asked once for each GPU, for opening one that sleeps wakes it.
+fn amd_integrated(slot: &str, node: &Path) -> Option<bool> {
+    #[repr(C)]
+    struct Info {
+        answer: u64,
+        size: u32,
+        query: u32,
+        rest: [u64; 2],
+    }
+    const DRM_IOCTL_AMDGPU_INFO: libc::c_ulong = 0x4020_6445;
+    const AMDGPU_INFO_DEV_INFO: u32 = 0x16;
+    /// `drm_amdgpu_info_device.ids_flags`, in 32-bit words
+    const IDS_FLAGS: usize = 34;
+    const AMDGPU_IDS_FLAGS_FUSION: u32 = 1;
+    static KNOWN: Mutex<Vec<(String, bool)>> = Mutex::new(Vec::new());
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, integrated)) = known.iter().find(|(name, _)| name == slot) {
+        return Some(*integrated);
+    }
+    let file = fs::File::open(node).ok()?;
+    let mut answer = [0u32; IDS_FLAGS + 2];
+    let info = Info {
+        answer: answer.as_mut_ptr() as u64,
+        size: size_of_val(&answer) as u32,
+        query: AMDGPU_INFO_DEV_INFO,
+        rest: [0; 2],
+    };
+    // SAFETY: the driver reads `info` and writes at most `size` bytes into `answer`, both live.
+    if unsafe { libc::ioctl(file.as_raw_fd(), DRM_IOCTL_AMDGPU_INFO, &info) } != 0 {
+        return None;
+    }
+    let integrated = answer[IDS_FLAGS] & AMDGPU_IDS_FLAGS_FUSION != 0;
+    known.push((slot.to_owned(), integrated));
+    Some(integrated)
+}
+/// The places among a PC's GPUs by speed and by thrift, as Windows ranks them: a graphics card
+/// comes before the processor's own GPU whatever memory each reports.
+fn preference(integrated: Option<bool>) -> Option<(u32, u32)> {
+    integrated.map(|integrated| if integrated { (1, 0) } else { (0, 1) })
+}
 fn gpu(device: &Path, card: Option<String>) -> Option<Gpu> {
     let slot = device.file_name()?.to_str()?.to_owned();
     let (vendor, id) = (hex(device.join("vendor"))?, hex(device.join("device"))?);
@@ -222,6 +265,14 @@ fn gpu(device: &Path, card: Option<String>) -> Option<Gpu> {
             .filter_map(|entry| entry.file_name().into_string().ok())
             .find(|name| name.starts_with("renderD"))
     });
+    let node = node.map(|name| Path::new("/dev/dri").join(name));
+    let luid = place(&slot)?;
+    let integrated = match vendor {
+        encoder_gpu::AMD_VENDOR => node.as_deref().and_then(|node| amd_integrated(&slot, node)),
+        // Their processors' GPU is on the first bus, their cards never are.
+        encoder_gpu::INTEL_VENDOR => Some(luid.0 >> 8 == 0),
+        _ => Some(false),
+    };
     Some(Gpu {
         name: if maker.is_empty() || model.starts_with(maker) {
             model
@@ -239,11 +290,11 @@ fn gpu(device: &Path, card: Option<String>) -> Option<Gpu> {
                 }
             }),
         device: id,
-        luid: place(&slot)?,
+        luid,
         pnp_id: Some(format!("PCI\\{slot}")),
-        preference: None,
+        preference: preference(integrated),
         card,
-        node: node.map(|name| Path::new("/dev/dri").join(name)),
+        node,
     })
 }
 /// The PCI GPUs with a kernel driver, the one the firmware started on first.
@@ -423,6 +474,19 @@ mod tests {
         assert!(choice(&gpus, "geforce", "").is_err());
         assert!(render_gpu(&gpus, "", "").unwrap().is_none());
         assert!(choice(&[], "", "").unwrap().is_none());
+    }
+    /// A Ryzen's GPU with 512 MB set aside beside a GeForce that shows 256 MB of its 16 GB, with
+    /// the monitor on either.
+    #[test]
+    fn a_graphics_card_comes_before_the_processors_gpu() {
+        let mut igpu = gpu("igpu", encoder_gpu::AMD_VENDOR, 512 << 20);
+        let mut card = gpu("geforce", encoder_gpu::NVIDIA_VENDOR, 256 << 20);
+        igpu.preference = preference(Some(true));
+        card.preference = preference(Some(false));
+        for gpus in [[igpu.clone(), card.clone()], [card, igpu]] {
+            assert_eq!(choice(&gpus, "", "").unwrap().unwrap().name, "geforce");
+            assert_eq!(choice(&gpus, "igpu", "").unwrap().unwrap().name, "igpu");
+        }
     }
     #[test]
     fn a_missing_display_is_not_replaced() {
