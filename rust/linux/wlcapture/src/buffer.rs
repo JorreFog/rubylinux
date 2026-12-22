@@ -162,6 +162,10 @@ struct Library {
 }
 static LIBRARY: LazyLock<Result<Library, String>> = LazyLock::new(|| {
     // SAFETY: the library is never unloaded, and each symbol has the type gbm.h gives it.
+    #[allow(
+        clippy::missing_transmute_annotations,
+        reason = "the fields give the types"
+    )]
     unsafe {
         let handle = libc::dlopen(c"libgbm.so.1".as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL);
         if handle.is_null() {
@@ -247,6 +251,12 @@ impl Gbm {
             .write(true)
             .open(&node)
             .map_err(|e| fail(e.to_string()))?;
+        // GBM itself takes any descriptor and fails only at the first allocation.
+        const DRM_MAJOR: u32 = 226;
+        let kind = file.metadata().map_err(|e| fail(e.to_string()))?;
+        if !kind.file_type().is_char_device() || libc::major(kind.rdev()) != DRM_MAJOR {
+            return Err(fail("not a GPU".into()));
+        }
         // SAFETY: the descriptor stays open as long as the device.
         let device = unsafe { (library.create_device)(file.as_raw_fd()) };
         if device.is_null() {
