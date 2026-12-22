@@ -1459,10 +1459,15 @@ static void t_phase(void)
 	CHECK(off < 1000 || off > period - 1000);
 
 	/* Anchors from boot on, and far more than 2^32 periods off at any rate */
-	p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_ANCHOR, .anchor_ns = 1 });
-	CHECK(p.pending_ns >= -5000000 && p.pending_ns <= 5000000);
-	p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_SHIFT,
-					     .shift_ns = -p.pending_ns });
+	do {
+		p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_ANCHOR,
+						     .anchor_ns = 1 });
+		CHECK(p.pending_ns >= -5000000 && p.pending_ns <= 5000000);
+		before = p.vblank_count;
+		p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_SHIFT,
+						     .shift_ns = -p.pending_ns });
+		/* A vblank between the two calls has moved the grid a step. */
+	} while (p.vblank_count != before);
 	EQ(p.pending_ns, 0);
 
 	p = phase(s.fd, (struct rvd_phase){ .flags = RVD_PHASE_SET | RVD_PHASE_RATE,
@@ -1478,6 +1483,7 @@ static void t_vrr(void)
 {
 	drmModeAtomicReqPtr req = drmModeAtomicAlloc();
 	uint64_t last, gap, longest = 0, shortest = UINT64_MAX;
+	int off_grid = 0, in_time = 0;
 	struct setup s;
 
 	setup_flags(&s, 640, 480, 100, 1, RVD_DISPLAY_VRR);
@@ -1499,9 +1505,21 @@ static void t_vrr(void)
 		last = s.c.flip_ns;
 		longest = gap > longest ? gap : longest;
 		shortest = gap < shortest ? gap : shortest;
+		/* After 30 ms without a flip the display refreshes by itself. */
+		if (gap < 29900000) {
+			in_time++;
+			gap %= 10000000;
+			off_grid += gap > 200000 && gap < 9800000;
+		}
 	}
-	note("frames 17 ms apart shown %.2f to %.2f ms apart", shortest / 1e6, longest / 1e6);
-	CHECK(shortest > 16900000 && shortest < 19500000);
+	note("frames 17 ms apart shown %.2f to %.2f ms apart, %d of %d not a multiple of 10 ms",
+	     shortest / 1e6, longest / 1e6, off_grid, in_time);
+	CHECK(shortest > 16900000);
+	/*
+	 * At a fixed rate every distance is a multiple. How soon after its commit a
+	 * frame shows depends on the machine, so that is only noted.
+	 */
+	CHECK(in_time && 4 * off_grid >= 3 * in_time);
 	/* Never faster than the mode */
 	for (int i = 0; i < 10; i++) {
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
@@ -1700,6 +1718,7 @@ static void t_import_udmabuf(void)
 		CHECK(a.modifier == modifier);
 		CHECK(same_file(a.fds[0], dmabuf));
 		close_fds(&a);
+		EQ(release(s.fd, a.frame_id, NULL), 0);
 		buffer_free(s.c.fd, &b);
 	}
 	import(&s, &b, dmabuf, 640, 480, 2560, 0, 0);
@@ -1987,8 +2006,15 @@ static void *fuzz(void *arg)
 		ret = xioctl(on_control ? control : s->fd, cmd, &data);
 		f->total++;
 		f->ok += !ret;
-		if (!ret && cmd == RVD_IOC_CREATE) {
+		if (!ret && on_control && _IOC_NR(cmd) == _IOC_NR(RVD_IOC_CREATE)) {
 			f->created++;
+			/* Not for minutes: the end of the test looks for leaked displays. */
+			if (data.create.grace_ms > 50) {
+				struct rvd_configure in = { .mask = RVD_CONFIGURE_GRACE,
+							    .grace_ms = rnd() % 50 };
+
+				EQ(xioctl(data.create.fd, RVD_IOC_CONFIGURE, &in), 0);
+			}
 			close(data.create.fd);
 		}
 		if (f->flips && rnd() % 8 == 0 &&
@@ -2006,6 +2032,16 @@ static void *fuzz(void *arg)
 }
 
 /* Two threads, so that calls also race with each other. RVD_FUZZ_SECONDS: how long. */
+/* Grace periods of a few ms may still run; a leaked display never goes. */
+static void only_display(void)
+{
+	uint64_t end = now_ns() + 2000000000;
+
+	while (display_count() > 1 && now_ns() < end)
+		sleep_ms(1);
+	EQ(display_count(), 1);
+}
+
 static void t_fuzz(void)
 {
 	const char *seconds = getenv("RVD_FUZZ_SECONDS");
@@ -2021,6 +2057,7 @@ static void t_fuzz(void)
 	note("%u ioctls, %u succeeded, %u displays created", f[0].total + f[1].total,
 	     f[0].ok + f[1].ok, f[0].created + f[1].created);
 	CHECK(f[0].ok + f[1].ok > 100);
+	only_display();
 	teardown(&s);
 }
 
@@ -2154,8 +2191,7 @@ static void t_stress(void)
 	note("%lu flips, %lu frames, %lu configures, %lu displays, %lu probes, %lu mode sets",
 	     st.count[0], st.count[1], st.count[2], st.count[3], st.count[4], st.count[5]);
 	EQ(comp_modeset(&s.c, &s.b[0]), 0);
-	sleep_ms(50);
-	EQ(display_count(), 1);
+	only_display();
 	teardown(&s);
 }
 
