@@ -127,7 +127,11 @@ one frame through without a wait each time the limit changes, so it is otherwise
 **Phase lock** set to off turns only this off.
 **Limit every stream** (`frame_limiter_enable`) set to off turns the limit off.
 
-A Steam that runs already starts games without the host's environment. Give such a game the launch
+A Steam that the host started keeps running when the game or the host ends. It takes several seconds
+to start, and after each start it may test every Proton version it has for a minute or two, also while
+the game runs.
+
+A Steam that you started yourself starts games without the host's environment. Give such a game the launch
 option `MANGOHUD=1 MANGOHUD_CONFIGFILE=<the host's config folder>/mangohud.conf %command%`. The file
 sets no limit while nothing streams.
 

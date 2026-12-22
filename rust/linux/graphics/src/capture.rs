@@ -33,6 +33,7 @@ pub use adapters::{
 };
 pub use device::Device;
 pub use picture::{GpuImage, Image, Picture, Pixel, PointerShape};
+pub(crate) use priority::EncoderPriority;
 pub use priority::Priority;
 pub use window::{
     ExactWindow, WindowTarget, app_window_target, app_windows, check_window, foreground_window,

@@ -16,7 +16,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        Mutex,
+        LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -74,18 +74,46 @@ type Pipes = (
     Option<std::process::ChildStderr>,
 );
 
+/// What starts the command after it in a systemd scope of its own; empty where the host runs in
+/// no unit to leave.
+fn scope() -> &'static [&'static str] {
+    static SCOPE: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        if std::env::var_os("INVOCATION_ID").is_none() || find_program("systemd-run").is_none() {
+            return Vec::new();
+        }
+        let mut scope = vec!["systemd-run", "--user", "--scope", "--quiet", "--collect"];
+        // From systemd 254 on it replaces `${NAME}` and `$$` in the command, which are the shell's
+        // or part of a file's name.
+        const AS_IS: &str = "--expand-environment";
+        let known = Command::new(scope[0])
+            .arg("--help")
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains(AS_IS));
+        if known {
+            scope.push("--expand-environment=no");
+        }
+        scope.push("--");
+        scope
+    });
+    &SCOPE
+}
+
 /// A command that leaves the host's systemd unit when the host runs in one, so that stopping
 /// the unit does not end it.
 pub(super) fn outside_unit(program: &std::ffi::OsStr) -> Command {
-    if std::env::var_os("INVOCATION_ID").is_some() && find_program("systemd-run").is_some() {
-        let mut command = Command::new("systemd-run");
-        command
-            .args(["--user", "--scope", "--quiet", "--collect", "--"])
-            .arg(program);
-        command
-    } else {
-        Command::new(program)
-    }
+    let Some((first, rest)) = scope().split_first() else {
+        return Command::new(program);
+    };
+    let mut command = Command::new(first);
+    command.args(rest).arg(program);
+    command
+}
+/// `command` for a shell that ends at once and leaves it running, where neither the end of the
+/// app that asked for it nor that of the host reaches it: a launcher that was not running yet
+/// becomes the one every later game shares.
+pub(super) fn not_owned(command: &str) -> String {
+    format!("{} env -u {MARKER} {command} &", scope().join(" "))
 }
 
 impl Process {
@@ -422,6 +450,50 @@ mod tests {
             }
             super::super::stop_processes(&ids.into_iter().collect(), Duration::from_secs(1));
         }
+    }
+
+    /// A detached command reads its own variables, in the host's unit (where the tests have an
+    /// `INVOCATION_ID`) and out of it.
+    #[test]
+    fn a_detached_command_reaches_its_shell_as_it_was_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let process = Process::shell_leaving_children(
+            "OWN=a; echo \"${OWN}$$\" >said",
+            Some(folder.path()),
+            false,
+            &none(),
+        )
+        .unwrap();
+        assert_eq!(process.wait(Duration::from_secs(10)).unwrap(), 0);
+        let said = std::fs::read_to_string(folder.path().join("said")).unwrap();
+        assert_eq!(said, format!("a{}\n", process.pid));
+    }
+
+    /// Everything the command started ends with it, but not what [`not_owned`] started.
+    #[test]
+    fn a_shared_launcher_outlives_the_app_that_started_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let line = not_owned("sh -c 'echo $$ >pid; exec sleep 43'");
+        let process = Process::shell(&line, Some(folder.path()), false, &none()).unwrap();
+        assert_eq!(process.wait(Duration::from_secs(5)).unwrap(), 0);
+        let end = Instant::now() + Duration::from_secs(5);
+        let launcher = loop {
+            let text = std::fs::read_to_string(folder.path().join("pid")).unwrap_or_default();
+            if let Ok(pid) = text.trim().parse::<u32>() {
+                break pid;
+            }
+            assert!(Instant::now() < end, "the launcher did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let started = super::super::creation_time(launcher);
+        assert!(!process.process_ids().unwrap().contains(&launcher));
+        let stopping = Instant::now();
+        process.stop_graceful(Duration::from_secs(5)).unwrap();
+        drop(process);
+        assert!(stopping.elapsed() < Duration::from_secs(2));
+        assert_ne!(started, 0);
+        assert_eq!(super::super::creation_time(launcher), started);
+        super::super::stop_processes(&[(launcher, started)].into(), Duration::from_secs(1));
     }
 
     #[test]
