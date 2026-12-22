@@ -16,7 +16,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        Mutex,
+        LazyLock, Mutex,
         atomic::{AtomicBool, Ordering},
     },
     time::Duration,
@@ -74,20 +74,41 @@ type Pipes = (
     Option<std::process::ChildStderr>,
 );
 
+/// What starts the command after it in a systemd scope of its own; empty where the host runs in
+/// no unit to leave.
+fn scope() -> &'static [&'static str] {
+    static SCOPE: LazyLock<Vec<&str>> = LazyLock::new(|| {
+        if std::env::var_os("INVOCATION_ID").is_none() || find_program("systemd-run").is_none() {
+            return Vec::new();
+        }
+        let mut scope = vec!["systemd-run", "--user", "--scope", "--quiet", "--collect"];
+        // From systemd 254 on it replaces `${NAME}` and `$$` in the command, which are the shell's
+        // or part of a file's name.
+        const AS_IS: &str = "--expand-environment";
+        let known = Command::new(scope[0])
+            .arg("--help")
+            .stderr(Stdio::null())
+            .output()
+            .is_ok_and(|help| String::from_utf8_lossy(&help.stdout).contains(AS_IS));
+        if known {
+            scope.push("--expand-environment=no");
+        }
+        scope.push("--");
+        scope
+    });
+    &SCOPE
+}
+
 /// A command that leaves the host's systemd unit when the host runs in one, so that stopping
 /// the unit does not end it.
 pub(super) fn outside_unit(program: &std::ffi::OsStr) -> Command {
-    if std::env::var_os("INVOCATION_ID").is_some() && find_program("systemd-run").is_some() {
-        let mut command = Command::new("systemd-run");
-        command
-            .args(["--user", "--scope", "--quiet", "--collect", "--"])
-            .arg(program);
-        command
-    } else {
-        Command::new(program)
-    }
+    let Some((first, rest)) = scope().split_first() else {
+        return Command::new(program);
+    };
+    let mut command = Command::new(first);
+    command.args(rest).arg(program);
+    command
 }
-
 impl Process {
     pub(super) fn reap(&self) -> Result<Option<u32>> {
         let mut child = self
@@ -422,6 +443,23 @@ mod tests {
             }
             super::super::stop_processes(&ids.into_iter().collect(), Duration::from_secs(1));
         }
+    }
+
+    /// A detached command reads its own variables, in the host's unit (where the tests have an
+    /// `INVOCATION_ID`) and out of it.
+    #[test]
+    fn a_detached_command_reaches_its_shell_as_it_was_written() {
+        let folder = tempfile::tempdir().unwrap();
+        let process = Process::shell_leaving_children(
+            "OWN=a; echo \"${OWN}$$\" >said",
+            Some(folder.path()),
+            false,
+            &none(),
+        )
+        .unwrap();
+        assert_eq!(process.wait(Duration::from_secs(10)).unwrap(), 0);
+        let said = std::fs::read_to_string(folder.path().join("said")).unwrap();
+        assert_eq!(said, format!("a{}\n", process.pid));
     }
 
     #[test]
