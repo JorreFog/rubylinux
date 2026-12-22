@@ -22,6 +22,7 @@ fn settings(codec: Codec, width: u32, height: u32) -> Settings {
         colour: Colour::BT709,
         hdr: None,
         preset: None,
+        nvenc: Nvenc::default(),
         options: None,
     }
 }

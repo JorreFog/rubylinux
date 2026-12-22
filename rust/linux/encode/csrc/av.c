@@ -159,7 +159,11 @@ static int open_codec(struct rl_av *e, AVBufferRef *frames, char *error, size_t 
 		set(c->priv_data, "zerolatency", "1");
 		set(c->priv_data, "forced-idr", "1");
 		/* With two passes NVENC's AV1 sends several times the bitrate asked for on noisy pictures. */
-		set(c->priv_data, "multipass", e->codec->id == AV_CODEC_ID_AV1 ? "disabled" : "qres");
+		snprintf(text, sizeof(text), "%d", e->codec->id == AV_CODEC_ID_AV1 ? 0 : s->multipass);
+		set(c->priv_data, "multipass", text);
+		/* H.264 cannot be split, and has no such option. */
+		snprintf(text, sizeof(text), "%d", s->split);
+		set(c->priv_data, "split_encode_mode", text);
 		set(c->priv_data, "aud", "0");
 		break;
 	case QSV:

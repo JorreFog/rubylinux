@@ -157,3 +157,30 @@ fn the_vbv_is_one_picture_and_what_the_setting_adds() {
     assert_eq!(vbv(12_000, 60_000, 0), 200);
     assert_eq!(vbv(12_000, 60_000, 50), 300);
 }
+
+#[test]
+fn nvenc_takes_its_settings_and_the_stream_preset() {
+    let choices = |backend, config: &str| {
+        nvenc_choices(backend, &Config::parse(config).unwrap(), &stream(1)).unwrap()
+    };
+    let p = |n: u32| Some(format!("p{n}"));
+    // What the encoder took before it read them
+    let usual = (p(1), native::Nvenc::default());
+    assert_eq!(choices("nvenc", ""), usual);
+    let fast = native::Nvenc {
+        multipass: 0,
+        split: 1,
+    };
+    assert_eq!(
+        choices("nvenc", "stream_preset = lowest_latency\n"),
+        (p(1), fast)
+    );
+    let chosen = "nvenc_preset = 3\nnvenc_twopass = full_res\nnvenc_split_encode = disabled\n";
+    let slow = native::Nvenc {
+        multipass: 2,
+        split: 15,
+    };
+    assert_eq!(choices("nvenc", chosen), (p(3), slow));
+    let none = (None, native::Nvenc::default());
+    assert_eq!(choices("amf", chosen), none);
+}
