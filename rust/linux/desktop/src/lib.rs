@@ -105,7 +105,12 @@ impl Shared {
         state
             .retired
             .retain(|gone| outputs.iter().any(|output| output.global == gone.global));
-        outputs.retain(|output| state.retired.iter().all(|gone| gone.global != output.global));
+        outputs.retain(|output| {
+            state
+                .retired
+                .iter()
+                .all(|gone| gone.global != output.global)
+        });
         if state.outputs != outputs {
             state.outputs = outputs;
             state.generation += 1;

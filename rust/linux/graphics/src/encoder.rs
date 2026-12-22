@@ -14,7 +14,10 @@ mod types;
 mod worker;
 
 use crate::{
-    capture::{Device, GpuImage, Image},
+    capture::{
+        Device, GpuImage, Image,
+        route::{self, Import},
+    },
     overlay::Overlay,
 };
 use anyhow::{Context, Result, bail, ensure};
@@ -57,6 +60,60 @@ pub struct Encoder {
     luminance: [f32; 2],
     overlay: Option<Overlay>,
     metadata: hdr::Metadata,
+}
+
+/// Whether the encoder gets the picture's GPU buffer: not after its GPU refused such ones.
+fn takes_buffer(image: &GpuImage) -> bool {
+    image
+        .texture
+        .maker()
+        .is_some_and(|maker| route::import(image.gpu.key(), maker) != Import::Refused)
+}
+/// Encodes one picture's GPU buffer to see whether the GPU of its stream can read it.
+pub(crate) fn imports(image: &GpuImage) -> Result<()> {
+    let buffer = image
+        .texture
+        .dmabuf()?
+        .context("the picture is in memory")?;
+    let settings = native::Settings {
+        backend: match encoder_policy::backend(
+            "auto",
+            image.gpu.vendor,
+            &image.gpu.display.adapter,
+        )? {
+            "nvenc" => native::Backend::Nvenc,
+            _ => native::Backend::Vaapi,
+        },
+        codec: native::Codec::H264,
+        device: image
+            .gpu
+            .node
+            .as_ref()
+            .map(|node| node.display().to_string()),
+        // As small as every encoder takes, and even.
+        width: 320,
+        height: 240,
+        fps: (60, 1),
+        bitrate_kbps: 2000,
+        vbv_kbits: 2000,
+        slices: 1,
+        threads: 1,
+        references: 1,
+        ten_bit: false,
+        yuv444: false,
+        whole_frames: true,
+        colour: native::Colour::BT709,
+        hdr: None,
+        preset: None,
+        options: None,
+    };
+    let mut bytes = 0;
+    let mut encoder = native::Encoder::open(&settings).map_err(anyhow::Error::new)?;
+    encoder
+        .encode_dmabuf(&buffer, 0, true, &mut |packet| bytes += packet.data.len())
+        .map_err(anyhow::Error::new)?;
+    ensure!(bytes > 0, "the encoder gave no picture");
+    Ok(())
 }
 
 fn open(
@@ -151,8 +208,7 @@ fn open(
             _ => types::amf_failed(error, &device.display.adapter),
         }
     })?;
-    let on_gpu =
-        !in_software && image.is_some_and(|image| image.texture.on_gpu());
+    let on_gpu = !in_software && image.is_some_and(takes_buffer);
     tracing::info!(
         encoder = settings.encoder_name(),
         width = settings.width,
@@ -349,7 +405,8 @@ impl Encoder {
             && if self.backend == "software" {
                 image.texture.readable()
             } else {
-                self.worker.on_gpu() == image.texture.on_gpu()
+                self.worker.on_gpu() == takes_buffer(image)
+                    && (self.worker.on_gpu() || image.texture.readable())
             }
     }
     pub fn matches_capture_device(&self, image: &GpuImage) -> bool {

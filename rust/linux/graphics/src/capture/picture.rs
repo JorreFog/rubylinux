@@ -1,5 +1,5 @@
 //! Captured pictures: in the memory of the display driver or the compositor, or in ours.
-use super::Device;
+use super::{Device, route::Maker};
 use crate::cursor::Cursor;
 use anyhow::{Context, Result, ensure};
 use rubylight_linux_convert as convert;
@@ -110,6 +110,13 @@ impl Picture {
             Memory::Own { bytes, stride, .. } => Some(read(bytes, *stride)),
         })
     }
+    /// Whose buffer it is, to tell whether a GPU imports such ones. `None`: memory.
+    pub(crate) fn maker(&self) -> Option<Maker> {
+        self.on_gpu().then_some(match self.memory {
+            Memory::Driver { .. } => Maker::Display,
+            _ => Maker::Capture,
+        })
+    }
     /// Whether an encoder on the GPU can take the picture's buffer: not when only a part of it
     /// is shown, since encoders read buffers from their first pixel.
     pub(crate) fn on_gpu(&self) -> bool {
@@ -123,7 +130,9 @@ impl Picture {
     pub(crate) fn readable(&self) -> bool {
         match &self.memory {
             Memory::Compositor(frame) => frame.bytes().is_some(),
-            Memory::Driver { .. } | Memory::Own { .. } => true,
+            // Linear, or a driver that does not say.
+            Memory::Driver { frame, .. } => frame.info().modifier.is_none_or(|kind| kind == 0),
+            Memory::Own { .. } => true,
         }
     }
     /// The picture as a GPU buffer. The descriptors live as long as it does.

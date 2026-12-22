@@ -177,7 +177,10 @@ impl VirtualDisplay {
         fps: u32,
         options: VirtualOptions,
     ) -> Result<Self> {
-        ensure!(width > 0 && height > 0 && fps > 0, "invalid virtual display mode");
+        ensure!(
+            width > 0 && height > 0 && fps > 0,
+            "invalid virtual display mode"
+        );
         let started = Instant::now();
         let identity = virtual_identity(stable_id);
         let mode = (width, height, fps);
@@ -357,11 +360,7 @@ impl Drop for VirtualDisplay {
         }
     }
 }
-fn plug(
-    identity: [u8; 16],
-    mode: Timing,
-    options: &VirtualOptions,
-) -> Result<(Source, String)> {
+fn plug(identity: [u8; 16], mode: Timing, options: &VirtualOptions) -> Result<(Source, String)> {
     let refused = match driver::Driver::open() {
         Ok(opened) => {
             let hdr = opened.info().features.contains(driver::Features::HDR);
@@ -390,8 +389,15 @@ type Slot = Arc<Mutex<Weak<Mutex<VirtualDisplay>>>>;
 static LEASES: Mutex<BTreeMap<String, Slot>> = Mutex::new(BTreeMap::new());
 
 /// The display `id` for a stream at this mode, and whether it was there already.
-pub(super) fn lease(id: &str, mode: Timing, options: &VirtualOptions) -> Result<(DisplayLease, bool)> {
-    let slot = lock_unpoisoned(&LEASES).entry(id.to_owned()).or_default().clone();
+pub(super) fn lease(
+    id: &str,
+    mode: Timing,
+    options: &VirtualOptions,
+) -> Result<(DisplayLease, bool)> {
+    let slot = lock_unpoisoned(&LEASES)
+        .entry(id.to_owned())
+        .or_default()
+        .clone();
     let mut slot = lock_unpoisoned(&slot);
     if let Some(display) = slot.upgrade() {
         if !options.joins {

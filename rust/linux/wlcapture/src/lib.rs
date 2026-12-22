@@ -7,9 +7,11 @@
 #![cfg(target_os = "linux")]
 
 mod buffer;
+mod share;
 mod state;
 
 use buffer::{Buffer, Gbm};
+pub use share::{Share, plan};
 use state::{Session, State};
 use std::{
     os::fd::{AsFd, AsRawFd, BorrowedFd},
@@ -86,7 +88,8 @@ pub struct Options {
 }
 #[derive(Clone, Debug, Default)]
 pub struct DmaBuf {
-    /// The render node to allocate on. The compositor's own when `None`.
+    /// The render node of the GPU that reads the pictures. The compositor's own when `None`.
+    /// When it is another one the buffers are made so that both can use them.
     pub node: Option<PathBuf>,
     /// The (fourcc, modifier) pairs the encoder can import. Everything the compositor offers
     /// when empty.
@@ -232,6 +235,10 @@ impl Capture {
             _ => "wlr-screencopy-v1",
         }
     }
+    /// How GPU buffers are shared with the GPU that reads them; `None` with shared memory.
+    pub fn share(&self) -> Option<Share> {
+        self.state.share
+    }
 
     fn request(&mut self) {
         let handle = self.queue.handle();
@@ -343,5 +350,5 @@ fn wait(
 
 /// Whether GPU buffers can be made on `node`, or on any GPU.
 pub fn gpu_buffers(node: Option<&std::path::Path>) -> Result<(), Error> {
-    Gbm::open(node, None).map(|_| ())
+    Gbm::open(node).map(|_| ())
 }
