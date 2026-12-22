@@ -454,15 +454,18 @@ static const struct pw_proxy_events sink_events = {
 	PW_VERSION_PROXY_EVENTS,
 	.error = sink_failed,
 };
-// A null sink that lives as long as the returned proxy or this connection.
+// A null sink that lives as long as the returned proxy or this connection. While it plays, its
+// graph runs `quantum` frames per cycle, whatever the programs on it ask for.
 struct pw_proxy *rl_pw_create_sink(struct rl_pw *pw, const char *name, const char *description,
-				   uint32_t channels, const char *position, uint32_t rate, int *error)
+				   uint32_t channels, const char *position, uint32_t rate,
+				   uint32_t quantum, int *error)
 {
-	char channel_text[16], rate_text[16];
+	char channel_text[16], rate_text[16], quantum_text[16];
 	struct sink_error failed = { .pw = pw };
 	struct spa_hook listener;
 	snprintf(channel_text, sizeof(channel_text), "%u", channels);
 	snprintf(rate_text, sizeof(rate_text), "%u", rate);
+	snprintf(quantum_text, sizeof(quantum_text), "%u", quantum);
 	pw_thread_loop_lock(pw->loop);
 	struct pw_properties *props = pw_properties_new(
 		PW_KEY_FACTORY_NAME, "support.null-audio-sink",
@@ -473,6 +476,7 @@ struct pw_proxy *rl_pw_create_sink(struct rl_pw *pw, const char *name, const cha
 		PW_KEY_AUDIO_CHANNELS, channel_text,
 		"audio.position", position,
 		PW_KEY_AUDIO_RATE, rate_text,
+		"node.force-quantum", quantum_text,
 		"monitor.channel-volumes", "true",
 		"priority.session", "0",
 		"priority.driver", "2000",

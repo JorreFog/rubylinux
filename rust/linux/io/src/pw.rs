@@ -50,6 +50,7 @@ unsafe extern "C" {
         channels: u32,
         position: *const c_char,
         rate: u32,
+        quantum: u32,
         error: *mut c_int,
     ) -> *mut c_void;
     fn rl_pw_destroy_proxy(pw: *mut c_void, proxy: *mut c_void);
@@ -69,6 +70,11 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn rl_pw_stream_close(stream: *mut c_void);
 }
+
+/// One 5 ms packet at 48 kHz per cycle of the host's own sinks. PipeWire rounds what a stream asks
+/// for down to a power of two, and with 256 frames up to a packet waited for the next cycle and
+/// packets left 5.3 and 0 ms apart. Only a forced quantum may be another number.
+const SINK_QUANTUM: u32 = 240;
 
 /// A device or a program's stream.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -353,7 +359,8 @@ impl Connection {
             value.as_deref(),
         )
     }
-    /// A sink that plays nowhere, gone with the value or this process.
+    /// A sink that plays nowhere, gone with the value or this process. Programs on it play
+    /// [`SINK_QUANTUM`] frames per cycle.
     pub(crate) fn create_sink(
         self: &Arc<Self>,
         name: &str,
@@ -375,6 +382,7 @@ impl Connection {
                 channels as u32,
                 position.as_ptr(),
                 48_000,
+                SINK_QUANTUM,
                 &mut error,
             )
         };
