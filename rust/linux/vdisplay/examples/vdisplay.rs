@@ -1,7 +1,8 @@
 //! Plug a virtual display in, watch what the compositor shows, and measure how fast it comes on.
 //!
 //!     vdisplay 1920x1080@119.88 [--seconds S] [--ppm FILE] [--cycles N] [--off-ms MS]
-//!              [--hdr] [--vrr] [--cursor] [--all] [--standby] [--quiet]
+//!              [--hdr] [--vrr] [--cursor] [--all] [--standby]
+//!              [--quiet] [--trace]
 //!
 //! `--ppm` saves the last picture. `--cycles` turns the display off and on so many times and
 //! prints how long each step took; with `--standby` it goes to warm standby instead.
@@ -25,6 +26,7 @@ struct Options {
     properties: Properties,
     standby: bool,
     quiet: bool,
+    trace: bool,
 }
 
 fn parse() -> Fallible<Options> {
@@ -48,6 +50,7 @@ fn parse() -> Fallible<Options> {
         properties: Properties::empty(),
         standby: false,
         quiet: false,
+        trace: false,
     };
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -71,6 +74,10 @@ fn parse() -> Fallible<Options> {
                     | Properties::COLOR;
             }
             "--standby" => options.standby = true,
+            "--trace" => {
+                options.quiet = true;
+                options.trace = true;
+            }
             "--quiet" => options.quiet = true,
             other => return Err(format!("unknown option {other}").into()),
         }
@@ -128,6 +135,13 @@ fn watch(display: &Display, options: &Options) -> Fallible<()> {
         }
         if let Some(frame) = display.acquire()? {
             frames += 1;
+            if options.trace {
+                let info = frame.info();
+                println!(
+                    "frame {} of buffer {}: full {}, damage {:?}, {} dropped",
+                    info.sequence, info.buffer_id, info.full_damage, info.damage, info.dropped
+                );
+            }
             if frames == 1 {
                 println!("first frame {:?}", frame.info());
             }

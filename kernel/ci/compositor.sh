@@ -11,8 +11,9 @@ if [ ! -S /run/seatd.sock ]; then
 	for _ in $(seq 50); do [ -S /run/seatd.sock ] && break; sleep 0.1; done
 fi
 export LIBSEAT_BACKEND=${LIBSEAT_BACKEND:-seatd}
-card=
+card=${CARD:-}   # another DRM device, for comparison
 for dev in /sys/class/drm/card[0-9]*/device/driver/module; do
+	[ -z "$card" ] || break
 	case $(readlink "$dev") in *rubylight_vdisplay) card=/dev/dri/$(echo "$dev" | cut -d/ -f5) ;; esac
 done
 [ -n "$card" ] || { echo "no virtual display device"; return 1; }
@@ -28,12 +29,14 @@ sway)
 	sway -c /tmp/sway.conf ${SWAY_ARGS:-} > /tmp/compositor.log 2>&1 &
 	;;
 weston)
-	printf '[core]\nidle-time=0\nrequire-input=false\nrequire-outputs=none\n[shell]\nbackground-color=0xff336699\npanel-position=none\n' > /tmp/weston.ini
+	printf '[core]\nidle-time=0\nrequire-input=false\nrequire-outputs=none\n[shell]\nbackground-color=0xff336699\npanel-position=none\n%s\n' \
+		"${WESTON_IMAGE:+background-image=$WESTON_IMAGE}" > /tmp/weston.ini
 	weston --config=/tmp/weston.ini --backend=drm --drm-device="${card##*/}" \
 		--renderer=pixman --continue-without-input > /tmp/compositor.log 2>&1 &
 	;;
 kwin)
-	export KWIN_COMPOSE=${KWIN_COMPOSE:-Q} KWIN_DRM_DEVICES=$card QT_QPA_PLATFORM=
+	export KWIN_DRM_DEVICES=$card QT_QPA_PLATFORM= QT_FORCE_STDERR_LOGGING=1
+	export QT_LOGGING_RULES=${QT_LOGGING_RULES:-kwin_*.debug=true}
 	dbus-run-session kwin_wayland --drm --no-lockscreen > /tmp/compositor.log 2>&1 &
 	;;
 *)
