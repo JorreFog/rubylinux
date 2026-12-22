@@ -68,6 +68,7 @@ pub struct Negotiate {
 
 struct Instance {
     key: usize,
+    handle: usize,
     proc: GetProc,
     destroy: Option<Destroy>,
 }
@@ -89,10 +90,11 @@ unsafe fn key(handle: Handle) -> usize {
     // SAFETY: a dispatchable handle points to its table's address.
     unsafe { *handle.cast::<usize>() }
 }
-fn instance_proc(key: usize) -> Option<GetProc> {
+/// The instance with this table, and the next layer's functions for it.
+fn instance(key: usize) -> Option<(Handle, GetProc)> {
     let instances = INSTANCES.read().unwrap_or_else(PoisonError::into_inner);
     let instance = instances.iter().find(|instance| instance.key == key)?;
-    Some(instance.proc)
+    Some((instance.handle as Handle, instance.proc))
 }
 fn device(key: usize) -> Option<Device> {
     let devices = DEVICES.read().unwrap_or_else(PoisonError::into_inner);
@@ -139,14 +141,15 @@ unsafe extern "system" fn create_instance(
         let result = create(info, allocator, out);
         if result == 0 {
             let destroy = proc(*out, c"vkDestroyInstance".as_ptr());
-            INSTANCES
-                .write()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(Instance {
-                    key: key(*out),
-                    proc,
-                    destroy: std::mem::transmute::<Function, Option<Destroy>>(destroy),
-                });
+            let instance = Instance {
+                key: key(*out),
+                handle: *out as usize,
+                proc,
+                destroy: std::mem::transmute::<Function, Option<Destroy>>(destroy),
+            };
+            let mut instances = INSTANCES.write().unwrap_or_else(PoisonError::into_inner);
+            instances.retain(|old| old.key != instance.key);
+            instances.push(instance);
         }
         result
     }
@@ -179,11 +182,8 @@ unsafe extern "system" fn create_device(
         let Some((instance_proc, Some(proc))) = take_link(info, DEVICE_LINK) else {
             return FAILED;
         };
-        let Some(create) =
-            instance_proc(ptr::null_mut(), c"vkCreateDevice".as_ptr()).or_else(|| {
-                self::instance_proc(key(physical))?(ptr::null_mut(), c"vkCreateDevice".as_ptr())
-            })
-        else {
+        let owner = instance(key(physical)).map_or(ptr::null_mut(), |(handle, _)| handle);
+        let Some(create) = instance_proc(owner, c"vkCreateDevice".as_ptr()) else {
             return FAILED;
         };
         let create: CreateDevice = std::mem::transmute(create);
@@ -191,15 +191,16 @@ unsafe extern "system" fn create_device(
         if result == 0 {
             let destroy = proc(*out, c"vkDestroyDevice".as_ptr());
             let present = proc(*out, c"vkQueuePresentKHR".as_ptr());
-            DEVICES
-                .write()
-                .unwrap_or_else(PoisonError::into_inner)
-                .push(Device {
-                    key: key(*out),
-                    proc,
-                    destroy: std::mem::transmute::<Function, Option<Destroy>>(destroy),
-                    present: std::mem::transmute::<Function, Option<Present>>(present),
-                });
+            let device = Device {
+                key: key(*out),
+                proc,
+                destroy: std::mem::transmute::<Function, Option<Destroy>>(destroy),
+                present: std::mem::transmute::<Function, Option<Present>>(present),
+            };
+            // One that the game never destroyed may have had the same table.
+            let mut devices = DEVICES.write().unwrap_or_else(PoisonError::into_inner);
+            devices.retain(|old| old.key != device.key);
+            devices.push(device);
         }
         result
     }
@@ -229,31 +230,83 @@ unsafe extern "system" fn present(queue: Handle, info: *const c_void) -> i32 {
     };
     // SAFETY: passes the caller's arguments on.
     let result = unsafe { present(queue, info) };
-    wait();
+    // SAFETY: the caller's information, valid until it returns.
+    wait(unsafe { swapchain(info.cast()) });
     result
 }
-/// Holds the game's thread until the frame's time is over.
-fn wait() {
-    static GRID: Mutex<grid::Grid> = Mutex::new(grid::Grid { due: 0 });
-    let period = limit().map_or(0, |limit| limit.load(Ordering::Relaxed));
-    let until = GRID
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .next(now(), period);
-    if let Some(until) = until {
-        let until = libc::timespec {
-            tv_sec: (until / 1_000_000_000) as libc::time_t,
-            tv_nsec: (until % 1_000_000_000) as libc::c_long,
+/// `VkPresentInfoKHR`.
+#[repr(C)]
+struct PresentInfo {
+    head: Head,
+    semaphores: u32,
+    semaphore_list: *const u64,
+    swapchains: u32,
+    swapchain_list: *const u64,
+}
+/// The first swapchain presented to, 0 without one.
+///
+/// # Safety
+/// `info` is null or what the game passed to `vkQueuePresentKHR`.
+unsafe fn swapchain(info: *const PresentInfo) -> u64 {
+    // SAFETY: see above.
+    unsafe {
+        info.as_ref()
+            .filter(|info| info.swapchains > 0 && !info.swapchain_list.is_null())
+            .map_or(0, |info| *info.swapchain_list)
+    }
+}
+/// The longest time for a frame, in nanoseconds: a game held for longer would seem to hang.
+const LONGEST: u64 = 1_000_000_000;
+/// After each such part of a wait the limit is looked at again.
+const PART: u64 = 50_000_000;
+/// Windows of one game that are each held to the limit.
+const WINDOWS: usize = 8;
+
+/// The time each frame has now, in nanoseconds, 0 for no limit.
+fn period() -> u64 {
+    limit()
+        .map(|limit| limit.load(Ordering::Relaxed))
+        .filter(|period| *period <= LONGEST)
+        .unwrap_or(0)
+}
+/// Holds the game's thread until the time of the frame it presented to `swapchain` is over.
+fn wait(swapchain: u64) {
+    static GRIDS: Mutex<Vec<(u64, grid::Grid)>> = Mutex::new(Vec::new());
+    let set = period();
+    let until = {
+        let mut grids = GRIDS.lock().unwrap_or_else(PoisonError::into_inner);
+        let at = grids.iter().position(|(of, _)| *of == swapchain);
+        let at = at.unwrap_or_else(|| {
+            if grids.len() == WINDOWS {
+                grids.remove(0);
+            }
+            grids.push((swapchain, grid::Grid::default()));
+            grids.len() - 1
+        });
+        grids[at].1.next(now(), set)
+    };
+    let Some(until) = until else {
+        return;
+    };
+    loop {
+        let part = until.min(now() + PART);
+        let time = libc::timespec {
+            tv_sec: (part / 1_000_000_000) as libc::time_t,
+            tv_nsec: (part % 1_000_000_000) as libc::c_long,
         };
         // SAFETY: the time is a live local. A signal ends the wait early, which costs nothing.
         unsafe {
             libc::clock_nanosleep(
                 libc::CLOCK_MONOTONIC,
                 libc::TIMER_ABSTIME,
-                &until,
+                &time,
                 ptr::null_mut(),
             )
         };
+        // A new limit counts at once only for a wait that shows.
+        if part == until || period() != set {
+            return;
+        }
     }
 }
 fn now() -> u64 {
@@ -322,7 +375,7 @@ unsafe extern "system" fn get_instance_proc(instance: Handle, name: *const c_cha
         if ours.is_some() || instance.is_null() {
             return ours;
         }
-        instance_proc(key(instance))?(instance, name)
+        self::instance(key(instance))?.1(instance, name)
     }
 }
 unsafe extern "system" fn get_device_proc(handle: Handle, name: *const c_char) -> Function {

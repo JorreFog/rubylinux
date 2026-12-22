@@ -121,9 +121,10 @@ host starts on a virtual display are limited to the refresh rate of the device's
 measures that rate from the reports a Nightjar device sends while it streams, about 30 s of them,
 and keeps it with the paired device: an Odin 2 Portal says 120.00 Hz and runs at 119.7 to 119.85.
 Until a device was measured, and for clients without these reports, the limit is the stream's rate.
-Once it is measured, the host also moves the limit by up to 0.5 % all the time, so that pictures are
+Once it is measured, the host also moves the limit by up to 0.7 % all the time, so that pictures are
 ready about 3 ms before the device's screen takes them. The limit is Rubylight's own Vulkan layer,
-which is only on in games the host starts. It does nothing in OpenGL games and in 32-bit Linux games:
+which is only on in games the host starts. It does nothing in OpenGL games, in 32-bit games
+(unless Proton runs them in its 64-bit mode) and in games of the Flatpak of Steam, which cannot see it:
 limit those in their own settings.
 **Phase lock** set to off turns only this off.
 **Limit every stream** (`frame_limiter_enable`) set to off turns the limit off.

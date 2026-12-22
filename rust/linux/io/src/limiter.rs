@@ -197,7 +197,7 @@ pub fn status(config: &Config) -> Json {
         "active_provider":"none","rtss_available":false,"configured_path":"","path_configured":false,
         "resolved_path":"","path_exists":false,"hooks_found":false,"rtss_version":null,
         "profile_found":false,"can_bootstrap_profile":false,"process_running":false,
-        "message":if installed {"MangoHud limits the games the host starts."} else {MISSING}})
+        "message":if installed {"Rubylight limits the games the host starts."} else {MISSING}})
 }
 pub fn follow_display(_display: Option<Rate>) {}
 pub fn following() -> bool {

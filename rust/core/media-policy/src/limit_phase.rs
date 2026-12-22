@@ -11,7 +11,7 @@
 //! keep the latch's place in the host's clock, and the limit follows the pictures.
 //!
 //! The limiter takes a new limit from one frame to the next, so the limit is moved all the time, by
-//! at most half a percent.
+//! at most 0.7 %.
 use crate::framegen::Rate;
 use rubylight_protocol::phase_lock::Report;
 use std::{collections::VecDeque, time::Instant};
@@ -28,6 +28,8 @@ const FASTEST: f64 = 5.;
 /// The most a display and a limiter are taken to be off their rates, in the same unit. A display's
 /// rate was found 0.1 % from the one measured hours before.
 const OFF_RATE: f64 = 2.;
+/// Seconds in which pictures that are not in their place must have come closer to it.
+const TRIAL: f64 = 2.;
 /// Without a report for this long, the latch's place is no longer known.
 const TIMEOUT: f64 = 3.;
 /// Sent frames that say where the pictures are now.
@@ -61,6 +63,11 @@ pub struct LimitPhase {
     latch: Option<Latch>,
     /// The limit in force.
     limit: Option<Rate>,
+    /// When the pictures were how far from their place, to see that they follow the limit.
+    trial: Option<(f64, f64)>,
+    /// Until when a game that does not follow is left alone, and for how long the last time.
+    rest: f64,
+    pause: f64,
     looked: f64,
 }
 
@@ -198,7 +205,7 @@ impl LimitPhase {
         (self.limit.replace(limit).unwrap_or(base) != limit).then_some(limit)
     }
     /// How much later each second the pictures are to come, in milliseconds, to reach their place.
-    fn correction(&self, latch: &Latch, at: f64) -> Option<f64> {
+    fn correction(&mut self, latch: &Latch, at: f64) -> Option<f64> {
         let last = NOW as f64 * 1e3 / f64::from(self.base.0);
         let (place, spread) = self.place(NOW)?;
         if self.sent[self.sent.len() - NOW] < at - 1.6 * last || spread > self.scaled(3.5) {
@@ -207,6 +214,23 @@ impl LimitPhase {
         let early = latch.lead + latch.drift * (at - latch.at) - place - latch.target;
         // The way that does not cross the latch, unless they are only just too close to it.
         let early = within(early, (1. - latch.target).min(0.), self.period);
+        if at < self.rest {
+            return Some(0.);
+        }
+        // A game held by its display's refresh stays where it is: only its rate would suffer.
+        if early.abs() < self.scaled(1.) {
+            (self.trial, self.pause) = (None, 0.);
+        } else {
+            let (since, from) = *self.trial.get_or_insert((at, early));
+            if at - since > TRIAL {
+                self.trial = None;
+                if (from - early).abs() < self.scaled(0.8) {
+                    self.pause = (self.pause * 2.).clamp(4., 60.);
+                    self.rest = at + self.pause;
+                    return Some(0.);
+                }
+            }
+        }
         Some((early * GAIN).clamp(-FASTEST, FASTEST))
     }
 }

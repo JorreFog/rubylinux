@@ -176,6 +176,33 @@ fn a_game_below_its_limit_is_not_made_worse() {
 }
 
 #[test]
+fn a_game_that_its_display_holds_is_soon_left_at_its_rate() {
+    let base = Rate(119_830);
+    let mut phase = LimitPhase::default();
+    let epoch = Instant::now();
+    let report = Report {
+        frames: 60,
+        period_ns: 8_333_333,
+        lead_ns: -1_000_000,
+        spread_ns: 1_000_000,
+    };
+    let (mut limit, mut moved) = (base, 0);
+    for frame in 0..60 * 120_u32 {
+        let now = epoch + Duration::from_secs_f64(f64::from(frame) / DISPLAY);
+        phase.sent(now);
+        if frame % 60 == 59 {
+            phase.report(&report, now);
+        }
+        if frame % 12 == 0 {
+            limit = phase.take(base, now).unwrap_or(limit);
+            moved += u32::from(limit.0.abs_diff(base.0) > 60);
+        }
+    }
+    // It is tried for two seconds at a time, and with longer and longer pauses.
+    assert!((20..160).contains(&moved), "{moved} of 600");
+}
+
+#[test]
 fn a_limit_that_was_moved_goes_back_when_the_reports_stop() {
     let base = Rate(119_830);
     let mut phase = LimitPhase::default();

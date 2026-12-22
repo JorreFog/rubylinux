@@ -5,7 +5,7 @@
 /// a refresh of the client's display.
 #[derive(Debug, Default)]
 pub struct Grid {
-    pub(crate) due: u64,
+    due: u64,
 }
 impl Grid {
     /// A frame was presented at `now`. Gives the time until which the game waits, all in

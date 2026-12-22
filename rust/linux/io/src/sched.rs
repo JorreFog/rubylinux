@@ -144,13 +144,16 @@ fn raise(thread: i32, priority: i32) -> Option<usize> {
         slot.compare_exchange(0, thread, Ordering::AcqRel, Ordering::Relaxed)
             .is_ok()
     })?;
-    let realtime = (limit_realtime(false).is_ok()
-        && set_policy(thread, libc::SCHED_RR | RESET_ON_FORK, priority).is_ok())
-        || rtkit(priority, thread).is_ok();
+    let realtime = make_realtime(thread, priority);
     if !realtime {
         REALTIME[slot].store(0, Ordering::Release);
     }
     realtime.then_some(slot)
+}
+fn make_realtime(thread: i32, priority: i32) -> bool {
+    (limit_realtime(false).is_ok()
+        && set_policy(thread, libc::SCHED_RR | RESET_ON_FORK, priority).is_ok())
+        || rtkit(priority, thread).is_ok()
 }
 
 /// Threads that a library started in this process, realtime while this lives.
@@ -179,7 +182,11 @@ impl Helpers {
             .filter(|thread| {
                 if let Some(helper) = helpers.iter_mut().find(|helper| helper.0 == *thread) {
                     helper.2 += 1;
-                    return true;
+                    // An overrun since then may have made it an ordinary one.
+                    return make_realtime(*thread, priority) || {
+                        helper.2 -= 1;
+                        false
+                    };
                 }
                 let slot = raise(*thread, priority);
                 helpers.extend(slot.map(|slot| (*thread, slot, 1)));
