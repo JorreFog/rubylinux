@@ -6,7 +6,13 @@ fn main() {
     }
     let mut build = cc::Build::new();
     build
-        .files(["csrc/x264.c", "csrc/av.c", "csrc/convert.c", "csrc/audio.c"])
+        .files([
+            "csrc/x264.c",
+            "csrc/av.c",
+            "csrc/convert.c",
+            "csrc/import.c",
+            "csrc/audio.c",
+        ])
         .flag("-std=gnu11")
         .warnings(true)
         .extra_warnings(true)

@@ -26,6 +26,7 @@
 #include <libavutil/pixdesc.h>
 #include "encode.h"
 #include "convert.h"
+#include "import.h"
 
 enum kind { SOFTWARE, VAAPI, NVENC, VULKAN, QSV };
 
@@ -46,6 +47,7 @@ struct rl_av {
 	AVFilterContext *source, *sink;    /* VA-API and QSV */
 	AVBufferRef *vulkan, *vulkan_frames;
 	struct rl_convert *convert;        /* NVENC and Vulkan */
+	struct rl_import *import;          /* these two on NVIDIA */
 	uint32_t in_width, in_height, in_fourcc;
 	int by_dmabuf;
 };
@@ -306,6 +308,7 @@ void rl_av_close(struct rl_av *e)
 	avcodec_free_context(&e->ctx);
 	avfilter_graph_free(&e->graph);
 	rl_convert_close(e->convert);
+	rl_import_close(e->import);
 	av_buffer_unref(&e->vulkan_frames);
 	av_buffer_unref(&e->vulkan);
 	av_frame_free(&e->input);
@@ -400,6 +403,8 @@ static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *er
 	int ret;
 
 	if (format == AV_PIX_FMT_NONE) return fail(error, room, "the GPU buffer's format is unknown", AVERROR(EINVAL));
+	rl_import_close(e->import);
+	e->import = NULL;
 	av_buffer_unref(&e->vulkan_frames);
 	ret = drm_input(e, image, format, error, room);
 	if (ret < 0) return ret;
@@ -409,6 +414,7 @@ static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *er
 		if (ret < 0 || !e->vulkan) return fail(error, room, "opening the GPU with Vulkan", ret);
 	}
 	ret = av_hwframe_ctx_create_derived(&e->vulkan_frames, AV_PIX_FMT_VULKAN, e->vulkan, e->drm_frames, AV_HWFRAME_MAP_READ);
+	if (ret >= 0) e->import = rl_import_open(e->vulkan_frames, &ret);
 	if (ret < 0) return fail(error, room, "GPU buffers in Vulkan", ret);
 	/* It keeps no size of the source: only the target's, which stays. */
 	if (!e->convert && !(e->convert = rl_convert_open(e->vulkan, &e->s, gpu_format(&e->s), e->kind == VULKAN, error, room)))
@@ -425,7 +431,9 @@ static int through_vulkan(struct rl_av *e, AVFrame *source, AVFrame *converted, 
 
 	if (mapped && (mapped->hw_frames_ctx = av_buffer_ref(e->vulkan_frames))) {
 		mapped->format = AV_PIX_FMT_VULKAN;
-		ret = av_hwframe_map(mapped, source, AV_HWFRAME_MAP_READ);
+		/* More than one plane is a compressed layout, which NVIDIA's buffers here do not have. */
+		ret = e->import && ((const AVDRMFrameDescriptor *)source->data[0])->nb_objects == 1 ?
+			rl_import_run(e->import, source, mapped) : av_hwframe_map(mapped, source, AV_HWFRAME_MAP_READ);
 	}
 	ret = ret < 0 ? fail(error, room, "reading the GPU buffer", ret) :
 			rl_convert_run(e->convert, mapped, converted, error, room);
