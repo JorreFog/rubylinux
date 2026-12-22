@@ -10,6 +10,12 @@
 #include <string.h>
 
 #define NEW_QUEUES (LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 34, 100))
+/* FFmpeg 9 may create its queues with flags, and only this call finds such a queue. */
+#if LIBAVUTIL_VERSION_MAJOR >= 61
+#define QUEUE2(X) X(GetDeviceQueue2)
+#else
+#define QUEUE2(X)
+#endif
 #define DEVICE_FUNCTIONS(X) \
 	X(CreateSampler) X(DestroySampler) X(CreateDescriptorSetLayout) X(DestroyDescriptorSetLayout) \
 	X(CreatePipelineLayout) X(DestroyPipelineLayout) X(CreateShaderModule) X(DestroyShaderModule) \
@@ -18,7 +24,7 @@
 	X(AllocateCommandBuffers) X(BeginCommandBuffer) X(EndCommandBuffer) X(CmdPipelineBarrier) \
 	X(CmdBindPipeline) X(CmdBindDescriptorSets) X(CmdPushConstants) X(CmdDispatch) X(CreateFence) \
 	X(DestroyFence) X(WaitForFences) X(ResetFences) X(CreateImageView) X(DestroyImageView) \
-	X(GetDeviceQueue) X(QueueSubmit)
+	X(GetDeviceQueue) QUEUE2(X) X(QueueSubmit)
 #define SLOTS 4
 
 struct parameters { float rows[3][4], texel[2], code; };
@@ -204,7 +210,16 @@ struct rl_convert *rl_convert_open(AVBufferRef *device, const struct rl_settings
 		snprintf(error, room, "the Vulkan driver has no vk" #name); goto fail; }
 	DEVICE_FUNCTIONS(X)
 #undef X
+#if LIBAVUTIL_VERSION_MAJOR >= 61
+	if (vk->queue_flags) c->GetDeviceQueue2(c->vk, &(VkDeviceQueueInfo2){
+		.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_INFO_2, .flags = vk->queue_flags, .queueFamilyIndex = c->family }, &c->queue);
+	else
+#endif
 	c->GetDeviceQueue(c->vk, c->family, 0, &c->queue);
+	if (!c->queue) {
+		snprintf(error, room, "the Vulkan driver gives no queue to convert pictures on");
+		goto fail;
+	}
 	set_parameters(c, s);
 	if (make_pipeline(c, error, room) < 0) goto fail;
 

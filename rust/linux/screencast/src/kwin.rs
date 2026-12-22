@@ -124,7 +124,7 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 delegate_noop!(State: ignore ZkdeScreencastUnstableV1);
 
 /// How long KWin may take to start a stream.
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(20);
 /// What KWin puts before the names of virtual displays.
 const VIRTUAL: &str = "Virtual-";
 

@@ -280,8 +280,9 @@ impl Encoder {
         }
         self.frame_cap()
     }
+    /// Not NVENC: libavcodec starts it over, with a keyframe, for any change of these limits.
     fn adjusts(&self) -> bool {
-        self.backend == "nvenc" || (self.backend == "software" && self.codec == 0)
+        self.backend == "software" && self.codec == 0
     }
     /// Whether the host holds pictures below their share of the rate, as on a link that lost some.
     fn capped(&self) -> bool {

@@ -1,6 +1,6 @@
 # Parity with Rubylight on Windows
 
-This compares the Linux host with upstream at `69ee643`, feature by feature. It is a draft from the source and the test ledger; [TESTING.md](TESTING.md) has the runs.
+This compares the Linux host with upstream at `69ee643`, feature by feature. It was written from the source and the test ledger; [TESTING.md](TESTING.md) has the runs.
 
 **No GPU was available.** Everything that encodes on a GPU, or passes pictures to it as DMA-BUFs, is untested. So is NVIDIA hardware as a whole.
 
@@ -61,8 +61,8 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Frames from Rubylight's display driver (`docs/features.md:53`) | The kernel driver `rubylight-vdisplay` hands each picture over as a DMA-BUF or in memory | works | CachyOS guest: first frame 194 ms, against 1964 ms through the compositor (emulated CPU) | GPU import not run. On KDE the driver is not used: KWin copies through the CPU |
-| Windows Graphics Capture (`docs/features.md:54`) | The compositor: ext-image-copy-capture, wlr-screencopy, KWin's screen cast, Mutter's screen cast, else the portal | works | sway and Mutter 46 e2e; KWin 6.8.4 in the guest | The portal route has not run against a portal that shares a screen. KDE and GNOME give 8 bits |
+| Frames from Rubylight's display driver (`docs/features.md:53`) | The kernel driver `rubylight-vdisplay` hands each picture over as a DMA-BUF or in memory | works | CachyOS guest: captured; first frame 194 ms, against 1964 ms through the compositor (emulated CPU) | No picture was decoded at the client there: encoding was too slow in emulation. GPU import not run. On KDE the driver is not used: KWin copies through the CPU |
+| Windows Graphics Capture (`docs/features.md:54`) | The compositor: ext-image-copy-capture, wlr-screencopy, KWin's screen cast, Mutter's screen cast, else the portal | works | Whole streams from sway and from Mutter 46; KWin 6.8.4: its own cast only (`examples/cast.rs` in the guest) | The portal route has not run against a portal that shares a screen. KDE and GNOME give 8 bits |
 | Live monitor switching (`docs/features.md:55`) | Upstream code over the desktop's outputs | built, not tested | — | — |
 | One app's window (`docs/features.md:56`) | Refused with a reason; run the game on its own virtual display | not on Linux | — | The portals could share a window |
 | Constant-rate capture (`docs/features.md:57`) | Upstream code | works | e2e | — |
@@ -74,8 +74,8 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| A virtual display for each device (`docs/features.md:64`) | KWin's own on KDE, the driver's elsewhere, sway's and Hyprland's own without the driver | works | Guest: sway and KWin; on and off times in `TESTING.md` | GNOME needs the driver. KDE's have 8 bits and no HDR |
-| Your monitors as you left them (`docs/features.md:65`) | Snapshot and restore through KWin, Mutter or wlr-output-management in one transaction | works | Guest and headless sway | Mutter's not run with several monitors |
+| A virtual display for each device (`docs/features.md:64`) | KWin's own on KDE, the driver's elsewhere, sway's and Hyprland's own without the driver | partial | Guest: made, set to 120 Hz and removed on KWin; made and captured on sway with the driver | No whole stream of one has passed yet. GNOME needs the driver. KDE's have 8 bits and no HDR |
+| Your monitors as you left them (`docs/features.md:65`) | Snapshot and restore through KWin, Mutter or wlr-output-management in one transaction | works | Guest and headless sway | KWin's was only used to set a mode; Mutter's not run with several monitors |
 | Client-side display choice (`docs/features.md:66`) | Upstream code | works | Nightjar e2e | — |
 | Rotation (`docs/features.md:67`) | Output transforms | built, not tested | Unit tests | — |
 | Monitors stay off while a device is away (`docs/features.md:68`) | Upstream code over the same transactions | built, not tested | — | — |
@@ -90,20 +90,20 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Receiver formats (`docs/features.md:75`) | AC3 and E-AC3 by the system's FFmpeg | built, not tested | Unit tests | — |
 | Night mode and headphone surround (`docs/features.md:76`) | Upstream code | built, not tested | Upstream's unit tests | — |
 | Couch Party Audio (`docs/features.md:77`) | Upstream code | built, not tested | — | — |
-| Play audio on this PC too (`docs/features.md:78`) | The stream's sound also on the PC's output | works | `rubylight-linux-io` tests | — |
-| Game-only audio (`docs/features.md:79`) | A virtual sink for the game, moved there by PipeWire metadata | works | `rubylight-linux-io` tests | — |
-| Microphone (`docs/features.md:80`) | A virtual PipeWire source | works | `rubylight-linux-io` tests | — |
+| Play audio on this PC too (`docs/features.md:78`) | The stream's sound also on the PC's output | built, not tested | — | — |
+| Game-only audio (`docs/features.md:79`) | A virtual sink for the game, moved there by PipeWire metadata | built, not tested | — | — |
+| Microphone (`docs/features.md:80`) | A virtual PipeWire source | built, not tested | — | — |
 
 ## Input and controllers
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Keyboard, mouse, touch and pen (`docs/features.md:84`) | uinput devices with a layout from xkbcommon | works | Guest: devices and events, `rubylight-linux-io` tests | Text the layout lacks is typed through Ctrl+Shift+U |
+| Keyboard, mouse, touch and pen (`docs/features.md:84`) | uinput devices with a layout from xkbcommon | works | Guest: the devices and their events, upstream's input tests | A client's input reaching a window has not been shown in one run. Text the layout lacks is typed through Ctrl+Shift+U |
 | Automatic mouse mode for Nightjar (`docs/features.md:85`) | Upstream code | built, not tested | — | — |
 | Zero-latency client-side cursor (`docs/features.md:86`) | The cursor's position and shape as far as the compositor gives them | partial | — | No cursor shape from KWin, Mutter or wlr-screencopy: the cursor stays in the picture |
 | Virtual mouse and touchpad (`docs/features.md:87`) | uinput | works | Guest | — |
-| A matching virtual pad (`docs/features.md:88`) | Xbox pads through uinput; DualShock 4, DualSense and Switch Pro through uhid | works | Guest: driver binding, rumble and motion | Joy-Cons not run |
-| Steam Controller (`docs/features.md:89`) | uhid | built, not tested | — | — |
+| A matching virtual pad (`docs/features.md:88`) | Xbox pads through uinput; DualShock 4, DualSense and Switch Pro through uhid | works | Guest: `pad-check` for Xbox 360, One and Series, DualShock 4, DualSense and Switch Pro (buttons, sticks, rumble; motion, touchpad and light where the pad has them) | Joy-Cons not run |
+| Steam Controller (`docs/features.md:89`) | uhid | works | Guest: `pad-check` | Needs Steam running or `hid_steam lizard_mode=0`, as the real one does |
 | Xbox 360 and DualShock 4 (ViGEmBus) (`docs/features.md:90`) | As a matching virtual pad: no ViGEmBus | works | Guest | — |
 | DualSense and Steam Deck over USB (`docs/features.md:91`) | USB/IP through `vhci_hcd` | built, not tested | — | Needs the module and rights to attach |
 | Switch 2 Pro Controller over USB (`docs/features.md:92`) | USB/IP | built, not tested | — | As above |
@@ -127,7 +127,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Apps (`docs/features.md:108`) | Commands run as the user | works | e2e | — |
 | Per-game and per-device settings (`docs/features.md:109`) | Upstream code | built, not tested | Upstream's unit tests | — |
 | Game settings files per device (`docs/features.md:110`) | Upstream code for files | partial | — | No registry settings: choose the file in the game's prefix |
-| Close apps on disconnect (`docs/features.md:111`) | Process groups and cgroup-like tracking of children | works | `tests/linux/clients.py` | — |
+| Close apps on disconnect (`docs/features.md:111`) | Process groups and the tree of children | built, not tested | — | — |
 | Confirmed game switch (`docs/features.md:112`) | Upstream code | built, not tested | — | — |
 | Launcher status (`docs/features.md:113`) | The window list of KWin, sway or Hyprland | partial | Unit tests | GNOME does not tell its windows |
 
@@ -144,7 +144,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
 | Split-screen co-op (`docs/features.md:123`) | None: Nucleus Co-op is a Windows program | not on Linux | — | — |
-| Guests from other devices (`docs/features.md:124`) | Upstream code | works | `tests/linux/clients.py`: two devices on one stream | — |
+| Guests from other devices (`docs/features.md:124`) | Upstream code | built, not tested | `tests/linux/clients.py` joins a second paired device; invitations were not tried | — |
 | Background streaming (`docs/features.md:125`) | A virtual display beside the user's own | partial | — | One seat: the game shares pointer and keyboard focus with the user |
 
 ## Control from a client
@@ -152,7 +152,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
 | Native API (`docs/features.md:131`) | Upstream code | works | `tests/linux/nightjar.py` | — |
-| Nightjar as a remote console (`docs/features.md:132`) | Upstream code | works | Nightjar e2e | — |
+| Nightjar as a remote console (`docs/features.md:132`) | Upstream code | works | `tests/linux/nightjar.py`: 527 pictures in 10 s at 60 Hz, H.264 | The console side was not used |
 | Move or share a running game (`docs/features.md:133`) | Upstream code | built, not tested | — | — |
 | Session actions (`docs/features.md:134`) | Upstream code | works | `tests/linux/clients.py`: pause, resume, end | — |
 | Quick Suspend (`docs/features.md:135`) | Signals the game's processes | built, not tested | — | — |
@@ -165,13 +165,13 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | PC commands in the Control Center (`docs/features.md:142`) | Upstream code | built, not tested | — | — |
 | Commands when a device connects (`docs/features.md:143`) | Upstream code | built, not tested | Upstream's unit tests | — |
 | Lock when you leave (`docs/features.md:144`) | `loginctl lock-session` through logind | built, not tested | — | — |
-| Live hardware readings (`docs/features.md:145`) | /proc, /sys and NVML | works | Unit tests | GPU readings not run |
+| Live hardware readings (`docs/features.md:145`) | /proc, /sys and NVML | built, not tested | Unit tests | GPU readings not run |
 
 ## Clipboard, files and USB
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Clipboard (`docs/features.md:151`) | ext-data-control and wlr-data-control: text, PNG and files | works | `rubylight-linux-io` test on headless sway | GNOME gives background programs no clipboard |
+| Clipboard (`docs/features.md:151`) | ext-data-control and wlr-data-control: text, PNG and files | works | `clipboard` tests of `rubylight-linux-io` on headless sway: text and files | Images and a client's end were not tried. GNOME gives background programs no clipboard |
 | Shared folders (`docs/features.md:152`) | `openat2` below the folder's own descriptor | works | Unit tests | — |
 | File transfer (`docs/features.md:153`) | Upstream code | built, not tested | Upstream's unit tests | — |
 | USB forwarding (`docs/features.md:154`) | USB/IP through `vhci_hcd`; the console says what is missing | built, not tested | — | The administrator loads the module |
@@ -180,10 +180,10 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| WebRTC server (`docs/features.md:158`) | Upstream code | built, not tested | — | Not run with a browser yet |
 | A play page for TVs and consoles (`docs/features.md:159`) | Upstream code | built, not tested | — | Not run with a browser yet |
 | Stream in the console (`docs/features.md:160`) | Upstream code | built, not tested | — | Not run with a browser yet |
 | Guests in the browser (`docs/features.md:161`) | Upstream code | built, not tested | — | Not run with a browser yet |
+| WebRTC server (`docs/features.md:158`) | Upstream code | works | `tests/linux/webrtc.cjs` with Chromium, run on the integration branch | — |
 | Browser Workstation (`/work/`) (`docs/features.md:162`) | None, as Workstation Mode | not on Linux | — | — |
 
 ## Console and pairing
@@ -202,7 +202,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | Help (`docs/features.md:175`) | Upstream console; wording for Linux in `rust/web/linux-words.mjs` | built, not tested | `rust/web` tests | — |
 | Client build warnings (`docs/features.md:176`) | Upstream console; wording for Linux in `rust/web/linux-words.mjs` | built, not tested | `rust/web` tests | — |
 | Webhooks (`docs/features.md:177`) | Upstream code | built, not tested | Upstream's unit tests | — |
-| Tray icon (`docs/features.md:178`) | StatusNotifierItem and notifications on the session bus | works | Unit tests on a private bus | GNOME needs the AppIndicator extension |
+| Tray icon (`docs/features.md:178`) | StatusNotifierItem and notifications on the session bus | built, not tested | Unit tests of the menu and the icon | GNOME needs the AppIndicator extension |
 | Logs and support (`docs/features.md:179`) | Upstream code; crash bundles without minidumps | partial | Unit tests | The kernel's core dumps are systemd's |
 | Connection route (`docs/features.md:180`) | Upstream code over netlink | works | `rubylight-linux-io` tests in the guest | — |
 
@@ -212,7 +212,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 |---|---|---|---|---|
 | One installer (`docs/features.md:184`) | Arch packages for the host and the driver (DKMS) | built, not tested | — | `makepkg` had not run when this was written |
 | Updates (`docs/features.md:185`) | The package manager; the host does not replace itself | partial | — | — |
-| Crash recovery and repair (`docs/features.md:186`) | systemd restarts the host (exit code 75 asks for it) | works | Unit tests | — |
+| Crash recovery and repair (`docs/features.md:186`) | systemd restarts the host (exit code 75 asks for it) | built, not tested | — | — |
 | Separate instances (`docs/features.md:187`) | Another configuration path and port | works | Every e2e run is one | — |
 | Settings backup and restore (`docs/features.md:188`) | Upstream code | built, not tested | Upstream's unit tests | — |
 
@@ -220,7 +220,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Settings and their defaults (`docs/configuration.md, settings.toml`) | The same file, names and defaults | works | Upstream's unit tests | `encoder = software` is new and never chosen by Automatic. Names of Windows features stay valid and say why they do nothing |
+| Settings and their defaults (`docs/configuration.md, settings.toml`) | The same file, names and defaults | works | Every e2e run; the tests of `rust/core/config` at the baseline | `encoder = software` is new and never chosen by Automatic. Names of Windows features stay valid and say why they do nothing |
 | Console and settings API (`docs/api.md`) | The same routes | works | e2e uses pairing, apps and settings | — |
 | Native API for Nightjar (`docs/native-api.md`) | The same routes and version | works | Nightjar e2e | — |
 | Control messages (`docs/control-messages.md`) | The same protocol version | works | Moonlight client and Nightjar | — |

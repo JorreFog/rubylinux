@@ -173,6 +173,7 @@ pub struct Encoder {
     yuv444: bool,
     /// The next picture must be a keyframe.
     restart: bool,
+    refused: bool,
 }
 // SAFETY: neither library ties an encoder to a thread, and `&mut self` keeps calls apart.
 unsafe impl Send for Encoder {}
@@ -291,6 +292,7 @@ impl Encoder {
             height: s.height as usize,
             yuv444: s.yuv444,
             restart: true,
+            refused: false,
         })
     }
 
@@ -410,11 +412,18 @@ impl Encoder {
         }
         // After an error nobody knows what the client got.
         self.restart = result < 0;
+        self.refused = result == ffi::REFUSED;
         match (&self.inner, result) {
             (Inner::X264(_), ..0) => Err(Error("libx264 failed to encode a picture".into())),
             (Inner::Av(_), ..0) => Err(text(&error)),
             _ => Ok(result != 0),
         }
+    }
+
+    /// Whether the last picture failed because this GPU cannot read its buffer, and not for a
+    /// reason that may pass.
+    pub fn refused_buffer(&self) -> bool {
+        self.refused
     }
 
     /// From the next picture on. Encoders that cannot change it start again, with a keyframe.
