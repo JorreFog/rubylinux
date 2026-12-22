@@ -74,6 +74,32 @@ sudo ufw allow 47998:48000,48002/udp
 
 47990 is the console; leave it out unless other devices should reach it.
 
+## First test on a PC with a graphics card
+
+No graphics card was available during development, so do this first, in this order, and stop at the first step that fails.
+[Known issues](linux-known-issues.md) says what each failure probably means.
+
+1. **Without the kernel module.** Install only `rubylight`, stream your real monitor at 1080p60 SDR, H.264, `encoder = auto`.
+   `journalctl --user -u rubylight -b | grep -E 'video encoder opened|capturing through|refus'` must show an NVENC encoder on an
+   NVIDIA card (a processor's own GPU is never preferred to a graphics card) and `gpu_buffers=true`.
+   `nvidia-smi dmon -s u` shows the `enc` column at work.
+2. **Look at the picture**: right colours, no shifted rows, no tearing while a game keeps the card busy.
+3. **Sound and input**: keyboard, mouse, one controller.
+4. **HEVC and AV1**, then 1440p or 4K at 120.
+5. **A virtual display.** On KDE Plasma it is KWin's own and needs no module. On sway or Hyprland install
+   `rubylight-vdisplay-dkms`, and keep [the way back](linux-vdisplay-install.md) at hand: boot with
+   `modprobe.blacklist=rubylight_vdisplay` if the desktop does not come up.
+6. **HDR** only on sway or Hyprland with the module; KDE's and GNOME's captures have 8 bits.
+7. Compare with Sunshine, or with Vibepollo's Linux beta, on the same PC: `tests/linux/bench.py`, see
+   [BENCHMARKS.md](../BENCHMARKS.md).
+
+### Latency
+
+- Leave **virtual display refresh** at its default of four times the stream's rate: a game's picture waits for the desktop's next
+  refresh before it can be captured. At 60 fps this saved 9 ms here.
+- Limit the game to the stream's rate, or let the card have some room: an overloaded card delays capture and encoding.
+- Rate changes under a tenth are ignored with GPU encoders, because their FFmpeg interface answers each with a keyframe.
+
 ## Remove
 
 ```sh
