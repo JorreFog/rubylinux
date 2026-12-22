@@ -12,6 +12,8 @@ import argparse, hashlib, json, os, pathlib, re, resource, signal, subprocess, s
 import requests, urllib3
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 root = pathlib.Path(__file__).resolve().parents[2]
+# requests lets these overrule a session's own setting for the host's self-made certificate.
+for name in ('REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'): os.environ.pop(name, None)
 
 
 def profile(path, port, lines):
