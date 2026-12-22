@@ -1,0 +1,36 @@
+[package]
+name = "rubylight-linux-graphics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Linux capture, conversion and encoding behind the API of butterpollo-win-graphics"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tracing.workspace = true
+butterpollo-config = { path = "../../core/config" }
+butterpollo-media-policy = { path = "../../core/media-policy" }
+butterpollo-crypto = { path = "../../core/crypto" }
+rubylight-protocol = { path = "../../../client/protocol/core" }
+rubylight-vdisplay-proto = { path = "../../drivers/rubylight-vdisplay-proto" }
+libloading = "0.8"
+half = "2.7"
+rayon = "=1.11.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.build-dependencies]
+cc = "1"
+pkg-config = "0.3"
+
+[dev-dependencies]
+butterpollo-media-policy = { path = "../../core/media-policy", features = ["test-internals"] }
+tempfile = "3.23"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+
+[lints]
+workspace = true

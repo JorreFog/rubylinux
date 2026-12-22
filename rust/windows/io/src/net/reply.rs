@@ -1,9 +1,9 @@
 //! Source-pinned UDP `ReplySocket` using `WSARecvMsg` and `IP_PKTINFO`/`IPV6_PKTINFO`.
 use super::batch::send_from;
+use crate::os::io::{AsRawSocket, AsSocket, BorrowedSocket, RawSocket};
 use std::{
     collections::HashMap,
     net::{IpAddr, SocketAddr, ToSocketAddrs, UdpSocket},
-    os::windows::io::{AsRawSocket, AsSocket, BorrowedSocket, RawSocket},
     sync::{
         RwLock,
         atomic::{AtomicBool, Ordering},
