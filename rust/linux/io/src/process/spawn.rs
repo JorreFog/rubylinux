@@ -109,6 +109,13 @@ pub(super) fn outside_unit(program: &std::ffi::OsStr) -> Command {
     command.args(rest).arg(program);
     command
 }
+/// `command` for a shell that ends at once and leaves it running, where neither the end of the
+/// app that asked for it nor that of the host reaches it: a launcher that was not running yet
+/// becomes the one every later game shares.
+pub(super) fn not_owned(command: &str) -> String {
+    format!("{} env -u {MARKER} {command} &", scope().join(" "))
+}
+
 impl Process {
     pub(super) fn reap(&self) -> Result<Option<u32>> {
         let mut child = self
@@ -460,6 +467,33 @@ mod tests {
         assert_eq!(process.wait(Duration::from_secs(10)).unwrap(), 0);
         let said = std::fs::read_to_string(folder.path().join("said")).unwrap();
         assert_eq!(said, format!("a{}\n", process.pid));
+    }
+
+    /// Everything the command started ends with it, but not what [`not_owned`] started.
+    #[test]
+    fn a_shared_launcher_outlives_the_app_that_started_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let line = not_owned("sh -c 'echo $$ >pid; exec sleep 43'");
+        let process = Process::shell(&line, Some(folder.path()), false, &none()).unwrap();
+        assert_eq!(process.wait(Duration::from_secs(5)).unwrap(), 0);
+        let end = Instant::now() + Duration::from_secs(5);
+        let launcher = loop {
+            let text = std::fs::read_to_string(folder.path().join("pid")).unwrap_or_default();
+            if let Ok(pid) = text.trim().parse::<u32>() {
+                break pid;
+            }
+            assert!(Instant::now() < end, "the launcher did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let started = super::super::creation_time(launcher);
+        assert!(!process.process_ids().unwrap().contains(&launcher));
+        let stopping = Instant::now();
+        process.stop_graceful(Duration::from_secs(5)).unwrap();
+        drop(process);
+        assert!(stopping.elapsed() < Duration::from_secs(2));
+        assert_ne!(started, 0);
+        assert_eq!(super::super::creation_time(launcher), started);
+        super::super::stop_processes(&[(launcher, started)].into(), Duration::from_secs(1));
     }
 
     #[test]

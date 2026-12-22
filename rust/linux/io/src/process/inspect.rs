@@ -165,10 +165,13 @@ pub fn shell_command(command: &str) -> String {
     }
     if target.starts_with("steam:") {
         if let Some(steam) = find_program("steam") {
-            return format!("{} {link}{rest}", quoted(&steam.to_string_lossy()));
+            let steam = quoted(&steam.to_string_lossy());
+            return super::spawn::not_owned(&format!("{steam} {link}{rest}"));
         }
         if crate::steam::flatpak_installed() {
-            return format!("flatpak run com.valvesoftware.Steam {link}{rest}");
+            return super::spawn::not_owned(&format!(
+                "flatpak run com.valvesoftware.Steam {link}{rest}"
+            ));
         }
     }
     format!("xdg-open {link}{rest}")
