@@ -195,7 +195,7 @@ BETTER = dict(age_p50=-1, age_p95=-1, age_p99=-1, new_fps=1, gap_p99=-1, start_m
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--work', type=pathlib.Path, required=True); ap.add_argument('--client', required=True); ap.add_argument('--motion', required=True)
-    ap.add_argument('--host', action='append', required=True, metavar='KIND=COMMAND'); ap.add_argument('--config', action='append', default=[], metavar='KIND:KEY=VALUE')
+    ap.add_argument('--host', action='append', required=True, metavar='KIND=COMMAND', help='KIND-anything=COMMAND measures one host with several settings'); ap.add_argument('--config', action='append', default=[], metavar='KIND:KEY=VALUE')
     ap.add_argument('--mode', default='1280x720x60'); ap.add_argument('--codec', default='h264'); ap.add_argument('--encoder', default='software')
     ap.add_argument('--bitrate', type=int, default=10000); ap.add_argument('--seconds', type=int, default=12); ap.add_argument('--rounds', type=int, default=3)
     ap.add_argument('--noise', type=int, default=15, help='share of the picture, in percent, that is new noise every frame')
@@ -206,8 +206,8 @@ def main():
     tone = subprocess.Popen('exec gst-launch-1.0 -q audiotestsrc wave=sine freq=440 volume=0.4 is-live=true ! audio/x-raw,rate=48000,channels=2 ! pulsesink', shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for i, spec in enumerate(args.host):
-            kind, command = spec.split('=', 1); host = KINDS[kind](kind, command, work, args.port + i * 100, args.encoder)
-            host.extra = [c.split(':', 1)[1] for c in args.config if c.startswith(kind + ':')]; hosts.append(host); host.start(); host.pair()
+            kind, command = spec.split('=', 1); host = KINDS[kind.split('-')[0]](kind, command, work, args.port + i * 100, args.encoder)
+            host.extra = [c.split(':', 1)[1] for c in args.config if c.split(':', 1)[0] in (kind, kind.split('-')[0])]; hosts.append(host); host.start(); host.pair()
         time.sleep(1); idle = {}
         for host in hosts: used = host.cpu(); time.sleep(3); idle[host.name] = round((host.cpu() - used) / 3 * 100, 1)
         for round_ in range(args.rounds):
