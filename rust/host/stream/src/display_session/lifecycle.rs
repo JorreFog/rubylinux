@@ -1328,6 +1328,9 @@ pub fn retime(
     if !display.resumes(stream, config) {
         tracing::info!(
             client = %launch.client.name,
+            prepared = ?display.mode,
+            stream = ?stream_mode(stream),
+            hdr = display.display_hdr,
             "the stream asks for another size, HDR or VRR than its display has; it gets a new display"
         );
         return Ok(Err(preparation));

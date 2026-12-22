@@ -158,6 +158,13 @@ pub fn apply(changes: &[Change]) -> Result<()> {
     );
     Ok(())
 }
+/// Gives a virtual display of the desktop's own a mode it does not list yet.
+pub fn add_mode(name: &str, mode: Mode) -> Result<()> {
+    match backend() {
+        Backend::Kde => crate::kde::add_mode(name, mode),
+        _ => bail!("this desktop takes no modes of other programs"),
+    }
+}
 /// The mode of `head` nearest to what is asked: that size, and the refresh nearest to it.
 pub fn nearest(modes: &[Mode], wanted: Mode) -> Option<Mode> {
     modes

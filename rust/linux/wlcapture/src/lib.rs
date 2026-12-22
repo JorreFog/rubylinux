@@ -11,7 +11,7 @@ mod share;
 mod state;
 
 use buffer::{Buffer, Gbm, Returns};
-pub use share::{Share, plan};
+pub use share::{Share, plan, shared_layouts};
 use state::{Session, State};
 use std::{
     os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd},

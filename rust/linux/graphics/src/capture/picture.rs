@@ -1,11 +1,10 @@
 //! Captured pictures: in the memory of the display driver or the compositor, or in ours.
-use super::{Device, route::Maker};
+use super::{Device, route::Maker, source::Frame};
 use crate::cursor::Cursor;
 use anyhow::{Context, Result, ensure};
 use rubylight_linux_convert as convert;
 use rubylight_linux_encode as encode;
 use rubylight_linux_vdisplay as vdisplay;
-use rubylight_linux_wlcapture as wlcapture;
 use std::{os::fd::AsRawFd, sync::Arc, time::Instant};
 
 /// What the numbers of a picture mean.
@@ -28,7 +27,7 @@ pub struct Image {
 }
 
 enum Memory {
-    Compositor(wlcapture::Frame),
+    Compositor(Frame),
     Driver {
         frame: vdisplay::Frame,
         /// Rows and columns before the shown part.
@@ -47,7 +46,7 @@ pub struct Picture {
     height: u32,
 }
 impl Picture {
-    pub(super) fn compositor(frame: wlcapture::Frame) -> Self {
+    pub(super) fn compositor(frame: Frame) -> Self {
         Self {
             width: frame.width(),
             height: frame.height(),
@@ -121,7 +120,7 @@ impl Picture {
     /// is shown, since encoders read buffers from their first pixel.
     pub(crate) fn on_gpu(&self) -> bool {
         match &self.memory {
-            Memory::Compositor(frame) => frame.dmabuf().is_some(),
+            Memory::Compositor(frame) => frame.on_gpu(),
             Memory::Driver { offset, .. } => *offset == (0, 0),
             Memory::Own { .. } => false,
         }
@@ -141,7 +140,8 @@ impl Picture {
         Ok(match &self.memory {
             Memory::Compositor(frame) => frame.dmabuf().map(|planes| encode::DmaBuf {
                 planes: planes
-                    .map(|(fd, layout)| plane(fd.as_raw_fd(), layout.offset, layout.stride))
+                    .into_iter()
+                    .map(|(fd, offset, stride)| plane(fd, offset, stride))
                     .collect(),
                 fourcc: frame.fourcc(),
                 width: frame.width(),

@@ -89,6 +89,18 @@ pub(crate) fn place_buffers(
         .ok_or_else(|| Error::Buffer("no GPU".into()))?;
     Ok((node, share))
 }
+/// The layouts to ask a compositor on the GPU `compositor` for, when the GPU at `reader` reads
+/// its pictures. `None`: they have none in common.
+pub fn shared_layouts(
+    compositor: Option<u64>,
+    reader: Option<&Path>,
+    offered: &[u64],
+) -> Option<(Vec<u64>, Share)> {
+    let (_, share) = place_buffers(compositor, reader).ok()?;
+    layouts(share, offered)
+        .filter(|layouts| !offered.is_empty() && !layouts.is_empty())
+        .map(|layouts| (layouts, share))
+}
 
 #[cfg(test)]
 mod tests {

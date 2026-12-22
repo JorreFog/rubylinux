@@ -1,4 +1,8 @@
-//! Virtual displays: the kernel driver's, else the compositor's own.
+//! Virtual displays: KWin's own on KDE, else the kernel driver's, else the compositor's own.
+//!
+//! KWin copies every picture for the driver's display through the processor whenever the PC has
+//! a real graphics card, and draws its own virtual displays on that card. The other desktops
+//! hand the driver their finished pictures without a copy.
 //!
 //! One display serves every stream that names the same id. It appears on the compositor's event
 //! and goes the moment its last lease ends; nothing here waits a fixed time.
@@ -10,6 +14,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use butterpollo_media_policy::{display_policy::virtual_identity, hdr_calibration};
 use rubylight_linux_desktop::{self as desktop, Change, Mode};
+use rubylight_linux_screencast::VirtualOutput;
 use rubylight_linux_vdisplay as driver;
 use std::{
     collections::BTreeMap,
@@ -25,11 +30,28 @@ pub fn windows_build() -> Option<u32> {
 pub fn virtual_display_os() -> bool {
     true
 }
+/// Whether KWin gives this program displays of its own. Asked again until it does: the host may
+/// start before the desktop.
+fn kwin_makes_displays() -> bool {
+    static YES: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    if YES.get().is_some() {
+        return true;
+    }
+    let yes = desktop::desktop_names().iter().any(|name| name == "kde")
+        && desktop::connect().is_ok_and(|connection| VirtualOutput::available(&connection));
+    if yes {
+        let _ = YES.set(());
+    }
+    yes
+}
+fn desktop_makes_displays() -> bool {
+    kwin_makes_displays() || compositor::makes_displays()
+}
 pub fn virtual_display_available() -> bool {
-    driver::Driver::open().is_ok() || compositor::makes_displays()
+    desktop_makes_displays() || driver::Driver::open().is_ok()
 }
 pub fn virtual_display_installed() -> bool {
-    std::path::Path::new(driver::CONTROL_NODE).exists() || compositor::makes_displays()
+    std::path::Path::new(driver::CONTROL_NODE).exists() || desktop_makes_displays()
 }
 pub fn ensure_virtual_display_available() -> bool {
     virtual_display_available()
@@ -39,6 +61,9 @@ pub fn virtual_display_status() -> serde_json::Value {
         serde_json::json!({"capable":true,"ready":true,"reason":"","protocol":"rubylight",
             "driver_version":version})
     };
+    if kwin_makes_displays() {
+        return version("KWin");
+    }
     match driver::Driver::open() {
         Ok(driver) => version(&driver.info().version),
         Err(_) if compositor::makes_displays() => version("compositor"),
@@ -115,7 +140,16 @@ impl std::fmt::Debug for RenderResolver {
 
 enum Source {
     Driver(driver::Display),
+    Kwin(VirtualOutput),
     Compositor(Headless),
+}
+impl Source {
+    fn driver(&self) -> Option<&driver::Display> {
+        match self {
+            Self::Driver(display) => Some(display),
+            _ => None,
+        }
+    }
 }
 pub struct VirtualDisplay {
     pub name: String,
@@ -186,10 +220,7 @@ impl VirtualDisplay {
         let mode = (width, height, fps);
         let (source, name) = plug(identity, mode, &options)?;
         let plugged = started.elapsed();
-        let handle = match &source {
-            Source::Driver(display) => Some(display.clone()),
-            Source::Compositor(_) => None,
-        };
+        let handle = source.driver().cloned();
         lock_unpoisoned(&LIVE).insert(name.clone(), handle);
         let mut display = Self {
             name,
@@ -239,11 +270,21 @@ impl VirtualDisplay {
             })?;
         }
         if !self.shows(self.mode) {
+            self.list(size)?;
             desktop::apply(&[Change {
                 mode: Some(size),
                 ..Change::of(&name)
             }])?;
             self.wait_size(self.mode)?;
+        }
+        Ok(())
+    }
+    /// Makes the desktop list `mode`. The driver's displays say their modes themselves.
+    fn list(&self, mode: Mode) -> Result<()> {
+        let head = desktop::heads()?.into_iter().find(|h| h.name == self.name);
+        let listed = head.is_some_and(|head| head.modes.contains(&mode));
+        if matches!(self.source, Source::Kwin(_)) && !listed {
+            desktop::add_mode(&self.name, mode)?;
         }
         Ok(())
     }
@@ -272,7 +313,7 @@ impl VirtualDisplay {
                     false
                 }
             },
-            Source::Compositor(_) => !desktop::heads()?.iter().any(|h| h.name == self.name),
+            _ => !desktop::heads()?.iter().any(|h| h.name == self.name),
         };
         if !gone {
             return Ok(());
@@ -280,10 +321,7 @@ impl VirtualDisplay {
         tracing::warn!(output = %self.name, "the virtual display is gone; making it again");
         lock_unpoisoned(&LIVE).remove(&self.name);
         let (source, name) = plug(self.identity, self.mode, &self.options)?;
-        let handle = match &source {
-            Source::Driver(display) => Some(display.clone()),
-            Source::Compositor(_) => None,
-        };
+        let handle = source.driver().cloned();
         lock_unpoisoned(&LIVE).insert(name.clone(), handle);
         self.source = source;
         self.name = name;
@@ -307,6 +345,11 @@ impl VirtualDisplay {
                 display.set_mode(wanted, false)?;
             }
         }
+        self.list(Mode {
+            width: mode.0,
+            height: mode.1,
+            refresh_mhz: mode.2,
+        })?;
         let change = |refresh_mhz| {
             desktop::apply(&[Change {
                 mode: Some(Mode {
@@ -328,10 +371,7 @@ impl VirtualDisplay {
         Ok(())
     }
     pub(super) fn driver(&self) -> Option<&driver::Display> {
-        match &self.source {
-            Source::Driver(display) => Some(display),
-            Source::Compositor(_) => None,
-        }
+        self.source.driver()
     }
     /// Whether the desktop shows the display.
     pub fn active(&self) -> Result<bool> {
@@ -360,7 +400,20 @@ impl Drop for VirtualDisplay {
         }
     }
 }
+/// Makes the display where its pictures reach the encoder fastest.
 fn plug(identity: [u8; 16], mode: Timing, options: &VirtualOptions) -> Result<(Source, String)> {
+    if kwin_makes_displays() {
+        match kwin(identity, mode) {
+            Ok(output) => {
+                let name = output.name().to_owned();
+                tracing::info!(output = %name, reason = "KWin draws its own on the graphics card and copies the driver's through the processor", "the virtual display is KWin's; it shows 8 bits per colour and no HDR");
+                return Ok((Source::Kwin(output), name));
+            }
+            Err(error) => {
+                tracing::warn!(error = %format!("{error:#}"), "KWin made no virtual display; using the driver's");
+            }
+        }
+    }
     let refused = match driver::Driver::open() {
         Ok(opened) => {
             let hdr = opened.info().features.contains(driver::Features::HDR);
@@ -380,6 +433,18 @@ fn plug(identity: [u8; 16], mode: Timing, options: &VirtualOptions) -> Result<(S
     let headless = Headless::create()?;
     let name = headless.name.clone();
     Ok((Source::Compositor(headless), name))
+}
+/// A client keeps its display's name, by which KWin remembers its place.
+fn kwin(identity: [u8; 16], mode: Timing) -> Result<VirtualOutput> {
+    let id: String = identity[..4].iter().map(|b| format!("{b:02x}")).collect();
+    let name = format!("rubylight-{id}");
+    let size = (mode.0, mode.1);
+    Ok(VirtualOutput::create(
+        &desktop::connect()?,
+        &name,
+        "Rubylight",
+        size,
+    )?)
 }
 
 pub(super) type DisplayLease = Arc<Mutex<VirtualDisplay>>;
