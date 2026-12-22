@@ -221,6 +221,7 @@ impl VirtualDisplay {
             refresh_mhz: self.mode.2,
         };
         if on(LEFT_OFF)?.is_none() {
+            desktop::unretire(&name);
             // Some desktops remember a display as off.
             let head = desktop::heads()?.into_iter().find(|h| h.name == name);
             if head.is_some_and(|head| !head.enabled) {
@@ -239,7 +240,17 @@ impl VirtualDisplay {
                 mode: Some(size),
                 ..Change::of(&name)
             }])?;
+            self.wait_size(self.mode)?;
         }
+        Ok(())
+    }
+    /// Waits until every reader of the desktop's outputs sees the display in this size.
+    fn wait_size(&self, mode: Timing) -> Result<()> {
+        desktop::wait_outputs(APPEAR, |all| {
+            all.iter()
+                .any(|output| output.name == self.name && output.mode == (mode.0, mode.1))
+        })?
+        .context("the desktop did not take the virtual display's new mode")?;
         Ok(())
     }
     fn shows(&self, mode: Timing) -> bool {
@@ -308,13 +319,8 @@ impl VirtualDisplay {
                 return Err(refused);
             };
             display.set_mode(driver::Mode::new(mode.0, mode.1, mode.2), true)?;
-            let name = &self.name;
-            desktop::wait_outputs(APPEAR, |all| {
-                all.iter()
-                    .any(|output| output.name == *name && output.mode == (mode.0, mode.1))
-            })?
-            .context("the desktop did not take the virtual display's new mode")?;
         }
+        self.wait_size(mode)?;
         self.mode = mode;
         Ok(())
     }
@@ -344,6 +350,7 @@ impl Drop for VirtualDisplay {
             // Capture may hold its handle a moment longer; the monitor goes now.
             let started = Instant::now();
             let result = display.clone().remove();
+            desktop::retire(&self.name);
             tracing::info!(output = %self.name, took_ms = started.elapsed().as_secs_f64() * 1000., ?result, "virtual display is off");
         } else {
             tracing::info!(output = %self.name, "virtual display is off");

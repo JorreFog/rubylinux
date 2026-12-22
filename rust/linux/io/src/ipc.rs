@@ -86,9 +86,10 @@ fn path(name: &str) -> Result<PathBuf> {
     let file = name.trim_start_matches(r"\\.\pipe\");
     ensure!(
         !file.is_empty()
+            && !file.starts_with('.')
             && file
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_')),
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.')),
         "invalid helper pipe name"
     );
     Ok(crate::runtime_dir().join(file))
@@ -266,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_peer_is_checked_before_its_messages() {
-        let prefix = r"\\.\pipe\rubylight-test-";
+        let prefix = r"\\.\pipe\Rubylight.Test-";
         let (server, name) = Pipe::server(prefix).unwrap();
         assert!(!server.connected(std::process::id()).unwrap());
         assert!(Pipe::client(&name, 1, prefix).is_err());

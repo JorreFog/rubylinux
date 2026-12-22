@@ -54,6 +54,8 @@ pub struct Output {
     pub scale: i32,
     /// X11's primary output. Wayland tells clients of none.
     pub primary: bool,
+    /// The compositor's number for it, never reused; 0 on X11.
+    pub global: u32,
 }
 impl Output {
     /// The size of its picture in pixels, after rotation.
@@ -84,6 +86,8 @@ pub(crate) struct Shared {
 pub(crate) struct State {
     pub(crate) outputs: Vec<Output>,
     pub(crate) generation: u64,
+    /// Outputs whose monitor this process unplugged, which the compositor still lists.
+    pub(crate) retired: Vec<Output>,
     /// The connection ended; the next caller makes a new one.
     pub(crate) closed: bool,
 }
@@ -98,6 +102,10 @@ impl Shared {
             ))
         });
         let mut state = self.lock();
+        state
+            .retired
+            .retain(|gone| outputs.iter().any(|output| output.global == gone.global));
+        outputs.retain(|output| state.retired.iter().all(|gone| gone.global != output.global));
         if state.outputs != outputs {
             state.outputs = outputs;
             state.generation += 1;
@@ -162,6 +170,35 @@ pub fn wait_outputs(
             .wait_timeout(state, left)
             .unwrap_or_else(PoisonError::into_inner)
             .0;
+    }
+}
+/// Hides the output `name` from now on: its monitor was just unplugged, and the compositor takes
+/// a moment to notice. A monitor plugged into the same connector meanwhile is a new output.
+pub fn retire(name: &str) {
+    let Ok(shared) = watch() else { return };
+    let mut state = shared.lock();
+    if let Some(at) = state.outputs.iter().position(|output| output.name == name)
+        && state.outputs[at].global != 0
+    {
+        let output = state.outputs.remove(at);
+        state.retired.push(output);
+        state.generation += 1;
+        shared.changed.notify_all();
+    }
+}
+/// Shows the output `name` again after [`retire`]: the compositor missed that its monitor was
+/// gone for a moment and carries on with the same output.
+pub fn unretire(name: &str) {
+    let Ok(shared) = watch() else { return };
+    let mut state = shared.lock();
+    if state.outputs.iter().any(|output| output.name == name) {
+        return;
+    }
+    if let Some(at) = state.retired.iter().rposition(|output| output.name == name) {
+        let output = state.retired.remove(at);
+        state.outputs.push(output);
+        state.generation += 1;
+        shared.changed.notify_all();
     }
 }
 /// The rectangle around all outputs.

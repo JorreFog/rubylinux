@@ -136,6 +136,7 @@ impl Dispatch<WlRegistry, ()> for Watcher {
                         xdg: None,
                         pending: Output {
                             scale: 1,
+                            global: name,
                             ..Default::default()
                         },
                         logical: None,
