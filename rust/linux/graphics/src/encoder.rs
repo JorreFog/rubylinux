@@ -141,7 +141,7 @@ fn open(
         }
     })?;
     let on_gpu =
-        !in_software && image.is_some_and(|image| matches!(image.texture.dmabuf(), Ok(Some(_))));
+        !in_software && image.is_some_and(|image| image.texture.on_gpu());
     tracing::info!(
         encoder = settings.encoder_name(),
         width = settings.width,
@@ -327,7 +327,11 @@ impl Encoder {
     }
     pub fn accepts_gpu_device(&self, image: &GpuImage) -> bool {
         self.matches_capture_device(image)
-            && self.worker.on_gpu() == matches!(image.texture.dmabuf(), Ok(Some(_)))
+            && if self.backend == "software" {
+                image.texture.readable()
+            } else {
+                self.worker.on_gpu() == image.texture.on_gpu()
+            }
     }
     pub fn matches_capture_device(&self, image: &GpuImage) -> bool {
         self.device == image.gpu.key()

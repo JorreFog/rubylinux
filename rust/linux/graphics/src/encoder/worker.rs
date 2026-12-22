@@ -91,7 +91,11 @@ impl Worker {
                     let mut finished = false;
                     let result = encoding.run(job, lost, &state, &mut finished);
                     if let Err(error) = result {
-                        lock(&state.output).error.get_or_insert(error);
+                        let mut output = lock(&state.output);
+                        if output.error.is_none() {
+                            tracing::warn!(error = %format!("{error:#}"), "a picture could not be encoded");
+                            output.error = Some(error);
+                        }
                     }
                     if !finished {
                         state.backlog.fetch_sub(1, Ordering::AcqRel);
