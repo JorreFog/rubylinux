@@ -71,7 +71,7 @@ def main():
     env = dict(os.environ, BUTTERPOLLO_TIMING_RECORD=str(timing))
     results = []; failed = 0
     with log.open('w') as out:
-        host = subprocess.Popen([args.host_exe.resolve(), '--config-dir', str(conf)], stdout=out, stderr=subprocess.STDOUT, env=env)
+        host = subprocess.Popen([args.host_exe.resolve(), '--config-dir', str(conf), '--assets', str(root / 'rust/web/dist'), '--bind', '127.0.0.1', '--no-tray'], stdout=out, stderr=subprocess.STDOUT, env=env)
         try:
             wait_ready(host, f'https://127.0.0.1:{args.port + 1}/api/csrf-token', log)
             before = status(host.pid)
