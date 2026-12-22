@@ -63,8 +63,24 @@ static_assert(offsetof(struct rvd_state, color_serial) == 72);
 
 DEFINE_DRM_GEM_FOPS(drm_fops);
 
+static int file_open(struct drm_device *drm, struct drm_file *file)
+{
+	atomic_inc(&to_rvd(drm)->files);
+	return 0;
+}
+
+static void file_close(struct drm_device *drm, struct drm_file *file)
+{
+	struct rvd_device *rvd = to_rvd(drm);
+
+	if (atomic_dec_and_test(&rvd->files))
+		rvd_kms_forget(rvd);
+}
+
 static const struct drm_driver drm_driver = {
 	.driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM,
+	.open = file_open,
+	.postclose = file_close,
 	.fops = &drm_fops,
 	.dumb_create = drm_gem_shmem_dumb_create,
 	.gem_prime_import = rvd_gem_prime_import,
@@ -76,6 +92,8 @@ static const struct drm_driver drm_driver = {
 
 static const struct drm_driver drm_driver_hotspot = {
 	.driver_features = DRIVER_MODESET | DRIVER_ATOMIC | DRIVER_GEM | DRIVER_CURSOR_HOTSPOT,
+	.open = file_open,
+	.postclose = file_close,
 	.fops = &drm_fops,
 	.dumb_create = drm_gem_shmem_dumb_create,
 	.gem_prime_import = rvd_gem_prime_import,

@@ -555,6 +555,11 @@ static enum drm_mode_status crtc_mode_valid(struct drm_crtc *crtc,
 	return mode_ok(mode) ? MODE_OK : MODE_BAD;
 }
 
+static int lut_size(const struct drm_property_blob *lut)
+{
+	return lut ? drm_color_lut_size(lut) : 0;
+}
+
 static int crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *state)
 {
 	struct drm_crtc_state *new = drm_atomic_get_new_crtc_state(state, crtc);
@@ -570,8 +575,8 @@ static int crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *st
 			drm_dbg_kms(crtc->dev, "display without RVD_DISPLAY_COLOR\n");
 			return -EINVAL;
 		}
-		if (drm_color_lut_size(new->degamma_lut) > COLOR_LUT_SIZE ||
-		    drm_color_lut_size(new->gamma_lut) > COLOR_LUT_SIZE)
+		if (lut_size(new->degamma_lut) > COLOR_LUT_SIZE ||
+		    lut_size(new->gamma_lut) > COLOR_LUT_SIZE)
 			return -EINVAL;
 	}
 	if (new->active) {
@@ -1166,6 +1171,7 @@ static struct drm_plane *plane_init(struct rvd_device *rvd, u32 index, enum drm_
 {
 	bool primary = type == DRM_PLANE_TYPE_PRIMARY;
 	struct rvd_plane *plane;
+	int ret;
 
 	plane = drmm_universal_plane_alloc(&rvd->drm, struct rvd_plane, base, BIT(index),
 					   primary ? &primary_funcs : &cursor_funcs,
@@ -1176,7 +1182,9 @@ static struct drm_plane *plane_init(struct rvd_device *rvd, u32 index, enum drm_
 	if (IS_ERR(plane))
 		return ERR_CAST(plane);
 	drm_plane_helper_add(&plane->base, primary ? &primary_helper_funcs : &cursor_helper_funcs);
-	return &plane->base;
+	/* For the primary plane, on black, the same as ignoring alpha */
+	ret = drm_plane_create_blend_mode_property(&plane->base, BIT(DRM_MODE_BLEND_PREMULTI));
+	return ret ? ERR_PTR(ret) : &plane->base;
 }
 
 static int slot_init(struct rvd_device *rvd, u32 index, const u64 *modifiers)
@@ -1227,9 +1235,12 @@ static int slot_init(struct rvd_device *rvd, u32 index, const u64 *modifiers)
 		return ret;
 	drm_connector_helper_add(connector, &connector_helper_funcs);
 	connector->polled = DRM_CONNECTOR_POLL_HPD;
+	connector->status = connector_status_disconnected;
 	ret = drm_connector_attach_encoder(connector, &slot->encoder);
 	if (ret)
 		return ret;
+	/* Virtual connectors do not get one by default. */
+	drm_connector_attach_edid_property(connector);
 	ret = drm_mode_create_hdmi_colorspace_property(connector, 0);
 	if (ret)
 		return ret;
@@ -1237,6 +1248,8 @@ static int slot_init(struct rvd_device *rvd, u32 index, const u64 *modifiers)
 	if (ret)
 		return ret;
 	drm_connector_attach_hdr_output_metadata_property(connector);
+	/* The next one writes its default into the state. */
+	drm_atomic_helper_connector_reset(connector);
 	ret = drm_connector_attach_max_bpc_property(connector, 8, 16);
 	if (ret)
 		return ret;
@@ -1278,6 +1291,21 @@ int rvd_kms_init(struct rvd_device *rvd)
 		return ret;
 	drm_mode_config_reset(drm);
 	return 0;
+}
+
+/* No compositor is left that could remember an earlier monitor. */
+void rvd_kms_forget(struct rvd_device *rvd)
+{
+	for (u32 i = 0; i < RVD_SLOTS; i++) {
+		struct rvd_slot *slot = &rvd->slots[i];
+		unsigned long flags;
+
+		spin_lock_irqsave(&slot->lock, flags);
+		slot->stale = false;
+		slot->hide = false;
+		slot->probed = false;
+		spin_unlock_irqrestore(&slot->lock, flags);
+	}
 }
 
 /* After the last commit, when no display is plugged in any more */

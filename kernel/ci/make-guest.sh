@@ -10,7 +10,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 vm=${RVD_VM:-$HOME/vm}
 root=$vm/rootfs
-packages=(base linux-cachyos linux-cachyos-headers clang llvm lld make gcc dkms
+packages=(base pkgconf linux-cachyos linux-cachyos-headers clang llvm lld make gcc dkms
 	mesa vulkan-swrast libdrm mesa-utils pixman weston sway swaybg foot kwin kscreen
 	wlr-randr grim seatd python git fakeroot debugedit dbus-broker)
 

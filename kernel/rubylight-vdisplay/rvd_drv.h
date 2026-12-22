@@ -306,6 +306,7 @@ struct rvd_device {
 	u32 next_id;
 	u64 next_generation;
 	atomic64_t next_fb;
+	atomic_t files;		/* open files of the DRM device */
 	struct list_head users;
 	struct workqueue_struct *commits;
 	struct workqueue_struct *grace;
@@ -369,6 +370,7 @@ void rvd_slot_publish(struct rvd_slot *slot, struct rvd_frame *frame,
 /* rvd_kms.c */
 int rvd_kms_init(struct rvd_device *rvd);
 void rvd_kms_fini(struct rvd_device *rvd);
+void rvd_kms_forget(struct rvd_device *rvd);
 void rvd_hotplug(struct rvd_slot *slot);
 int rvd_mode_timings(const struct rvd_mode *mode, struct drm_display_mode *out);
 bool rvd_flip_vblank(struct rvd_slot *slot, u32 count);
