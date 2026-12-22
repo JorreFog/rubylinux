@@ -202,6 +202,21 @@ static enum drm_connector_status connector_detect(struct drm_connector *connecto
 	return status;
 }
 
+/* The range the vblank timer follows, for a VRR display whose EDID gives none */
+static void default_vrr_range(struct drm_connector *connector, const struct rvd_display *display)
+{
+	struct drm_monitor_range_info *range = &connector->display_info.monitor_range;
+	u32 high = 0;
+
+	if (range->max_vfreq)
+		return;
+	for (u32 i = 0; i < display->mode_count; i++)
+		high = max(high, DIV_ROUND_CLOSEST(display->modes[i].refresh_num,
+						   display->modes[i].refresh_den));
+	range->max_vfreq = high;
+	range->min_vfreq = DIV_ROUND_UP(display->vrr_min_mhz, 1000) ?: DIV_ROUND_UP(high, 3);
+}
+
 static int connector_get_modes(struct drm_connector *connector)
 {
 	struct rvd_slot *slot = connector_to_slot(connector);
@@ -221,6 +236,8 @@ static int connector_get_modes(struct drm_connector *connector)
 	}
 	connector->display_info.bpc = display->max_bpc ?: flags & RVD_DISPLAY_HDR ? 10 : 8;
 	drm_connector_set_vrr_capable_property(connector, flags & RVD_DISPLAY_VRR);
+	if (flags & RVD_DISPLAY_VRR)
+		default_vrr_range(connector, display);
 
 	for (u32 i = 0; i < display->mode_count; i++) {
 		struct drm_display_mode timings, *mode;

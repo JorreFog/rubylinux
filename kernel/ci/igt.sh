@@ -3,11 +3,12 @@
 #
 #   igt.sh TESTS_DIR VDISPLAY test[@subtest]...
 #
-# One line per subtest that did not pass, then totals. Full logs: /tmp/igt/.
-dir=$1 vdisplay=$2
+# The display is $IGT_MODE; the default suits emulated guests, where computing a CRC
+# takes longer than a frame at high rates. One line per subtest that did not pass, then totals. Full logs: /tmp/igt/.
+dir=$1 vdisplay=$2 mode=${IGT_MODE:-1024x768@30}
 shift 2
 mkdir -p /tmp/igt
-"$vdisplay" 1920x1080@60 --all --quiet --seconds 100000 > /tmp/igt/vdisplay.log 2>&1 &
+"$vdisplay" "$mode" --all --quiet --seconds 100000 > /tmp/igt/vdisplay.log 2>&1 &
 holder=$!
 sleep 1
 for spec in "$@"; do

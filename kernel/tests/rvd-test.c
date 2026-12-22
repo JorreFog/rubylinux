@@ -442,6 +442,25 @@ static void t_frame(void)
 	teardown(&s);
 }
 
+/* Rows an AMD GPU can import, whatever the width */
+static void t_dumb_pitch(void)
+{
+	static const uint32_t widths[] = { 1, 2190, 2448, 3120, 3440, 3840 };
+	int fd = open_card();
+
+	CHECK(fd >= 0);
+	for (unsigned int i = 0; i < ARRAY_LEN(widths); i++) {
+		struct buffer b;
+
+		EQ(buffer_new(fd, &b, widths[i], 64, DRM_FORMAT_XRGB8888), 0);
+		EQ(b.pitch % 256, 0);
+		CHECK(b.pitch >= widths[i] * 4 && b.size >= (uint64_t)b.pitch * 64);
+		buffer_fill(&b, i);
+		buffer_free(fd, &b);
+	}
+	close(fd);
+}
+
 static void t_formats(void)
 {
 	static const uint32_t formats[] = {
@@ -2139,6 +2158,7 @@ static const struct {
 	{ "invalid", t_invalid },
 	{ "create-fault", t_create_fault },
 	{ "frame", t_frame },
+	{ "dumb-pitch", t_dumb_pitch },
 	{ "formats", t_formats },
 	{ "newest-wins", t_newest_wins },
 	{ "overrun", t_overrun },
