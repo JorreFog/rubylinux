@@ -148,6 +148,9 @@ pub struct Injector {
     feedback_waker: Option<std::sync::Arc<std::net::UdpSocket>>,
     rect: Option<RECT>,
     policy: butterpollo_input_policy::input_policy::Policy,
+    /// Keys go out as a virtual keyboard's, which the desktop repeats. Tests use none, as on
+    /// Windows.
+    vhf_keyboard: bool,
     layout: Option<crate::keylayout::Layout>,
     next_layout: Option<crate::keylayout::Layout>,
     key_flags: BTreeMap<u32, u8>,
@@ -314,8 +317,25 @@ impl Injector {
             touchpad_refused: false,
             guide_hotkey: Default::default(),
             client_controller_allowed: true,
+            vhf_keyboard: true,
             _devices: devices,
         };
+        if injector.policy.mouse
+            && injector.policy.native_pen_touch
+            && !cfg!(test)
+            && uinput::available()
+        {
+            let ready = injector
+                .touch
+                .prepare()
+                .and_then(|()| injector.pen.prepare());
+            if let Err(error) = ready {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "touch and pen are unavailable"
+                );
+            }
+        }
         injector.look_up(output);
         Ok(injector)
     }
@@ -326,7 +346,7 @@ impl Injector {
         false
     }
     fn virtual_keyboard_ready(&self) -> bool {
-        true
+        self.vhf_keyboard && !cfg!(test)
     }
     /// The Windows host wakes a hidden cursor here; compositors show theirs again on motion.
     pub fn note_client_cursor_enabled(&self) {}
@@ -525,6 +545,9 @@ impl Injector {
             tracing::warn!(%error, "input cleanup incomplete");
         }
     }
+    fn release_pointers(&mut self) -> Result<()> {
+        self.release_pointers_with(true)
+    }
     fn release_pointers_with(&mut self, release_keys: bool) -> Result<()> {
         self.flush_and_sync();
         let mut failures: Vec<_> = std::mem::take(&mut self.pending.errors)
@@ -595,8 +618,17 @@ impl Injector {
 
 impl Drop for Injector {
     fn drop(&mut self) {
-        if let Err(error) = self.release_pointers_with(true) {
+        if let Err(error) = self.release_pointers() {
             tracing::warn!(%error, "input cleanup incomplete during teardown");
         }
     }
 }
+
+#[cfg(test)]
+use display_rect::{RECT_INTERVAL, WINDOW_RECT_INTERVAL, cursor_in_stream, display_rect};
+/// Gated fake pads for other modules' tests.
+#[cfg(test)]
+pub(crate) use gamepad_thread::tests::fake as fake_pads;
+#[cfg(test)]
+#[path = "../../../windows/io/src/input/tests.rs"]
+mod tests;

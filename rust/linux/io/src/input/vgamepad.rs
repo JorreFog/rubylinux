@@ -29,8 +29,8 @@ use std::{
 };
 use windows::{
     Win32::Foundation::{
-        ERROR_DEVICE_REMOVED, ERROR_INVALID_FUNCTION, ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND, ERROR_NOT_SUPPORTED, HANDLE,
-        WIN32_ERROR,
+        ERROR_DEVICE_REMOVED, ERROR_INVALID_FUNCTION, ERROR_NO_MORE_ITEMS, ERROR_NOT_FOUND,
+        ERROR_NOT_SUPPORTED, HANDLE, WIN32_ERROR,
     },
     core::{Error, Result},
 };
@@ -325,9 +325,7 @@ impl Shared {
             let device = self.device(slot);
             let report = &state.slots[slot as usize].pump.in_flight;
             let written = match device.as_deref() {
-                Some(Device::Hid(device)) => {
-                    device.input(&report.data[..submit.length as usize])
-                }
+                Some(Device::Hid(device)) => device.input(&report.data[..submit.length as usize]),
                 _ => Ok(()),
             };
             state.submit_finish(slot, written.is_ok());
@@ -370,8 +368,14 @@ impl Shared {
                 .as_ref()
                 .map_or(std::ptr::null(), |timeout| timeout as *const libc::timespec);
             // SAFETY: the array and the timeout are live for the call.
-            let ready =
-                unsafe { libc::ppoll(polls.as_mut_ptr(), polls.len() as _, timeout, std::ptr::null()) };
+            let ready = unsafe {
+                libc::ppoll(
+                    polls.as_mut_ptr(),
+                    polls.len() as _,
+                    timeout,
+                    std::ptr::null(),
+                )
+            };
             if ready <= 0 {
                 continue;
             }
@@ -441,8 +445,7 @@ impl Shared {
     /// Sends the controller's present state again.
     fn repeat(&self, state: &mut DeviceState, slot: u32, device: &uhid::Device) {
         let mut report = [0; MAX_REPORT_BYTES];
-        if let Ok(length) = state.on_get_input_report(slot, 0, &mut report, self.now())
-        {
+        if let Ok(length) = state.on_get_input_report(slot, 0, &mut report, self.now()) {
             let _ = device.input(&report[..length]);
         }
     }

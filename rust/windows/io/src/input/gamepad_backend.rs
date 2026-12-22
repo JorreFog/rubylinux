@@ -46,8 +46,7 @@ pub(super) fn present() -> bool {
     #[cfg(target_os = "linux")]
     vgamepad::available()
 }
-const IGNORED: &str =
-    "controller input is ignored while keyboard and mouse remain available";
+const IGNORED: &str = "controller input is ignored while keyboard and mouse remain available";
 
 /// A chosen ViGEmBus pad without the driver: no other pad stands in, which a
 /// tool waiting for this one wouldn't see either (#74).

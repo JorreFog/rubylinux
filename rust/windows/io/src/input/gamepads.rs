@@ -30,12 +30,12 @@ pub(in crate::input) const DEFAULT_MOTION_RATE_HZ: u16 = 200;
 /// Motion sensor request rate (Hz) for `vhf_steam` (matches the Steam Controller 2026's 4 ms HID cadence).
 pub(in crate::input) const VHF_STEAM_MOTION_RATE_HZ: u16 = 250;
 #[cfg(windows)]
+pub(super) use slots::interface_present;
+#[cfg(windows)]
 pub use slots::open_interface;
 #[cfg(test)]
 use slots::reclaim;
 use slots::{SLOTS, STRANDED, device_removed, plug_in_free_slot, reclaim_until_lost};
-#[cfg(windows)]
-pub(super) use slots::interface_present;
 pub(super) use slots::{Slot, request};
 #[cfg(test)]
 use submit::profile_button_word;

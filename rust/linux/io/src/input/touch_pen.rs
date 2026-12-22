@@ -89,10 +89,7 @@ fn axes(place: Place, rect: RECT, screen: RECT, (x, y): (f32, f32)) -> (i32, i32
         ((at + 0.5 - f64::from(first)) / span * f64::from(RANGE)) as i32
     };
     match place {
-        Place::Output => (
-            (x * f64::from(RANGE)) as i32,
-            (y * f64::from(RANGE)) as i32,
-        ),
+        Place::Output => ((x * f64::from(RANGE)) as i32, (y * f64::from(RANGE)) as i32),
         Place::Desktop => (
             scale(rect.left, rect.right, screen.left, screen.right, x),
             scale(rect.top, rect.bottom, screen.top, screen.bottom, y),
@@ -100,6 +97,17 @@ fn axes(place: Place, rect: RECT, screen: RECT, (x, y): (f32, f32)) -> (i32, i32
     }
 }
 
+/// The device's place on `output`, looked up again when the stream moves to another.
+fn placed(cached: &mut Option<(String, Place)>, device: &Device, output: &str) -> Place {
+    match cached {
+        Some((on, place)) if on == output => *place,
+        _ => {
+            let place = place(device, output);
+            *cached = Some((output.to_owned(), place));
+            place
+        }
+    }
+}
 /// The slots of a multitouch device by client contact.
 #[derive(Default)]
 struct Slots {
@@ -134,7 +142,9 @@ impl Slots {
 
 #[derive(Default)]
 pub(super) struct Touch {
-    device: Option<(Device, Place)>,
+    device: Option<Device>,
+    /// The output the device was put on, and how that went.
+    place: Option<(String, Place)>,
     slots: Slots,
     /// The pass's moves not written yet: one report carries every finger's latest place.
     moves: Vec<Emit>,
@@ -171,13 +181,19 @@ impl Touch {
             leds: &[],
         })
     }
+    /// Plugs the device before the first contact, which the desktop would otherwise miss: it
+    /// needs a moment to open a new device.
+    pub(super) fn prepare(&mut self) -> Result<()> {
+        self.device = Some(Self::create()?);
+        Ok(())
+    }
     fn write(&self, events: &mut Vec<Emit>) -> Result<()> {
         if events.is_empty() {
             return Ok(());
         }
         events.push(SYN);
         match &self.device {
-            Some((device, _)) => device.emit(events),
+            Some(device) => device.emit(events),
             None => Ok(()),
         }
     }
@@ -186,7 +202,8 @@ impl Touch {
 /// The one pen, between its frames.
 #[derive(Default)]
 pub(super) struct Pen {
-    device: Option<(Device, Place)>,
+    device: Option<Device>,
+    place: Option<(String, Place)>,
     /// The tool in range.
     tool: Option<u16>,
     down: bool,
@@ -240,13 +257,17 @@ impl Pen {
             leds: &[],
         })
     }
+    pub(super) fn prepare(&mut self) -> Result<()> {
+        self.device = Some(Self::create()?);
+        Ok(())
+    }
     /// Lifts the pen and takes it out of range.
     pub(super) fn cancel(&mut self) -> Result<()> {
         let Some(tool) = self.tool.take() else {
             return Ok(());
         };
         self.down = false;
-        let Some((device, _)) = &self.device else {
+        let Some(device) = &self.device else {
             return Ok(());
         };
         device.emit(&[
@@ -465,11 +486,10 @@ impl Injector {
             return Ok(());
         };
         if self.touch.device.is_none() {
-            let device = Touch::create()?;
-            let place = place(&device, &self.output);
-            self.touch.device = Some((device, place));
+            self.touch.device = Some(Touch::create()?);
         }
-        let place = self.touch.device.as_ref().expect("created above").1;
+        let device = self.touch.device.as_ref().expect("created above");
+        let place = placed(&mut self.touch.place, device, &self.output);
         let mut out = vec![];
         if matches!(event, 2 | 4 | 6) {
             let Some(slot) = known else { return Ok(()) };
@@ -554,9 +574,7 @@ impl Injector {
             return Ok(());
         };
         if self.pen.device.is_none() {
-            let device = Pen::create()?;
-            let place = place(&device, &self.output);
-            self.pen.device = Some((device, place));
+            self.pen.device = Some(Pen::create()?);
         }
         let mut out = vec![];
         let key = if tool == 2 {
@@ -576,7 +594,8 @@ impl Injector {
             1 | 3 => true,
             _ => self.pen.down,
         };
-        let place = self.pen.device.as_ref().expect("created above").1;
+        let device = self.pen.device.as_ref().expect("created above");
+        let place = placed(&mut self.pen.place, device, &self.output);
         if event != 5 {
             let (px, py) = axes(place, rect, screen, self.on_display(x, y));
             out.extend([Emit(EV_ABS, ABS_X, px), Emit(EV_ABS, ABS_Y, py)]);
@@ -614,7 +633,7 @@ impl Injector {
             Emit(EV_KEY, BTN_STYLUS2, i32::from(buttons & 6 != 0)),
             SYN,
         ]);
-        let result = self.pen.device.as_ref().expect("created above").0.emit(&out);
+        let result = self.pen.device.as_ref().expect("created above").emit(&out);
         if result.is_err() {
             self.pen = Pen::default();
         }
@@ -676,10 +695,7 @@ mod tests {
         };
         let (x, y) = axes(Place::Desktop, right, screen, (0., 0.5));
         assert!((x - RANGE / 2).abs() < 20 && (y - RANGE / 2).abs() < 40);
-        assert_eq!(
-            axes(Place::Output, right, screen, (1., 0.)),
-            (RANGE, 0)
-        );
+        assert_eq!(axes(Place::Output, right, screen, (1., 0.)), (RANGE, 0));
     }
     #[test]
     fn tilt_is_split_by_its_direction() {

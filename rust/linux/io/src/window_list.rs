@@ -36,7 +36,10 @@ pub fn audio_windows() -> anyhow::Result<Vec<DisplayWindow>> {
         !windows.is_empty(),
         "this desktop does not tell which windows are open"
     );
-    Ok(display_windows(windows, &rubylight_linux_desktop::outputs()?))
+    Ok(display_windows(
+        windows,
+        &rubylight_linux_desktop::outputs()?,
+    ))
 }
 fn display_windows(windows: Vec<windows::Window>, outputs: &[Output]) -> Vec<DisplayWindow> {
     let shared = |window: &windows::Window, output: &Output| {

@@ -101,7 +101,10 @@ impl Motors {
         if let Some(effect) = self.effects.get_mut(&id) {
             effect.playing = (times > 0).then(|| {
                 let start = now + effect.delay;
-                (start, effect.length.map(|length| start + length * times as u32))
+                (
+                    start,
+                    effect.length.map(|length| start + length * times as u32),
+                )
             });
         }
     }
