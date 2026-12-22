@@ -3437,6 +3437,8 @@ dependencies = [
  "butterpollo-media-policy",
  "butterpollo-session",
  "libc",
+ "rubylight-linux-desktop",
+ "rubylight-linux-vdisplay",
  "rubylight-vdisplay-proto",
  "serde",
  "serde_json",
