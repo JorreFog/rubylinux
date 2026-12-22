@@ -3446,6 +3446,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rubylight-linux-encode"
+version = "8.0.1"
+dependencies = [
+ "cc",
+ "libc",
+ "pkg-config",
+]
+
+[[package]]
 name = "rubylight-linux-graphics"
 version = "8.0.1"
 dependencies = [

@@ -18,7 +18,7 @@ mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000 share /mnt/share 2>/de
 ip link set lo up
 ip link set eth0 up 2>/dev/null && ip addr add 10.0.2.15/24 dev eth0 && ip route add default via 10.0.2.2
 rm -f /etc/resolv.conf; echo nameserver 10.0.2.3 > /etc/resolv.conf
-hostname guest
+echo guest > /proc/sys/kernel/hostname
 mkdir -p /run/dbus /run/user/0 /run/user/1000 /run/udev
 chmod 700 /run/user/0 /run/user/1000; chown 1000 /run/user/1000
 export XDG_RUNTIME_DIR=/run/user/0
@@ -31,5 +31,6 @@ bash ./command > output 2>&1 < /dev/null
 echo $? > status
 dmesg > dmesg
 sync
-echo o > /proc/sysrq-trigger
+# With -no-reboot this ends QEMU, also after an oops.
+echo b > /proc/sysrq-trigger
 sleep 60
