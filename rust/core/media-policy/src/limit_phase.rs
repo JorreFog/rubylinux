@@ -7,8 +7,8 @@
 //! limit a little lower brings each picture a little later.
 //!
 //! Where the latch is, the client's reports say (control message 0x5530), twice a second and with
-//! an error of a millisecond. Where the pictures are, the times they were sent say, at once. So the
-//! reports only keep the latch's place in the host's clock, and the limit follows the pictures.
+//! an error of a millisecond. Where the pictures are, the times the host took them say, at once: not
+//! the times they were sent, which vary by milliseconds with a picture's size. So the reports only keep the latch's place in the host's clock, and the limit follows the pictures.
 //!
 //! Each change of the limit costs a frame: MangoHud starts its limiter anew and lets the next one
 //! through without a wait. It comes early by what the game leaves of a frame time, and those after
@@ -107,7 +107,7 @@ impl LimitPhase {
             at.saturating_duration_since(epoch).as_secs_f64()
         })
     }
-    /// A frame has left the host.
+    /// A frame has left the host that it took from the capture at `at`.
     pub fn sent(&mut self, at: Instant) {
         self.epoch.get_or_insert(at);
         if self.sent.len() == FRAMES {

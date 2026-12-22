@@ -362,7 +362,7 @@ impl<P, A> Session<P, A> {
     ) {
         self.client_refresh.lock().unwrap().sent(stamps.last_sent);
         #[cfg(target_os = "linux")]
-        self.limit_phase.lock().unwrap().sent(stamps.last_sent);
+        self.limit_phase.lock().unwrap().sent(stamps.claimed);
         self.host_timings.record(wire_frame, stamps, epoch);
         if let Some(sink) = &*self.timing_record.read().unwrap() {
             sink.record(butterpollo_media_policy::timing_record::Row::new(
