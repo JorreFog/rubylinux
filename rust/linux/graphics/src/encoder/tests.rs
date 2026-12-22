@@ -60,8 +60,11 @@ fn pictures_come_back_whole_in_order_and_start_with_a_keyframe() {
                 .encode_gpu(&picture(&device, turn), false, 0)
                 .unwrap(),
         );
+        // A slow CPU is no stalled driver: the stream must not start over with the same picture.
+        assert!(encoder.input_pending() || encoder.backlog() == 0);
         out.extend(encoder.finish().unwrap());
         assert_eq!(encoder.backlog(), 0);
+        assert!(!encoder.input_pending());
     }
     assert_eq!(out.len(), 8);
     assert!(out[0].idr && out[1..].iter().all(|frame| !frame.idr));

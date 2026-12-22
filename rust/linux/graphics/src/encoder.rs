@@ -444,8 +444,10 @@ impl Encoder {
     pub fn recovery_lead(&self) -> Option<std::time::Duration> {
         None
     }
+    /// Whether the oldest picture is still on its way through the encoder's own work, not lost in
+    /// a driver. The CPU is only slow with it: a new encoder would start the same picture over.
     pub fn input_pending(&self) -> bool {
-        false
+        self.backend == "software" && self.worker.backlog() > 0
     }
     pub fn log_stall(&self) {
         tracing::warn!(
