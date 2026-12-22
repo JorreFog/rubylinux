@@ -527,7 +527,15 @@ mod tests {
             .env("STEAM_COMPAT_DATA_PATH", folder.path())
             .spawn()
             .unwrap();
-        let path = image_path(child.id());
+        // The new program has its arguments a moment after `spawn` returns.
+        let mut path = image_path(child.id());
+        for _ in 0..100 {
+            if path.as_deref().is_some_and(|path| path.ends_with(".exe")) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+            path = image_path(child.id());
+        }
         let _ = child.kill();
         let _ = child.wait();
         assert_eq!(
