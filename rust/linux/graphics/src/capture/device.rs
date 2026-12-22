@@ -75,6 +75,17 @@ impl Device {
         Self::for_display(name, adapter_name, pnp_id)
             .or_else(|_| Self::for_display("", adapter_name, pnp_id))
     }
+    /// No GPU and no display, for tests of the software encoder.
+    #[cfg(test)]
+    pub(crate) fn none() -> Self {
+        Self {
+            display: Arc::default(),
+            vendor: 0,
+            luid: (0, 0),
+            node: None,
+            shown: Arc::default(),
+        }
+    }
     /// The same for every capture on one GPU.
     pub fn key(&self) -> usize {
         (self.luid.0 as usize) << 16 | self.luid.1 as u16 as usize

@@ -1,5 +1,7 @@
 //! Tests for UDP datagram retries, wait budgets, segmented batches, and socket waits.
+#[cfg(windows)]
 mod interfaces;
+#[cfg_attr(target_os = "linux", path = "tests/reply.rs")]
 mod reply;
 
 use super::batch::segmented_retries_in_place;
