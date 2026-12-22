@@ -60,3 +60,16 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
   picture; and a 120-sample request that put PipeWire on 64-sample cycles. Both changed, not yet measured again.
 - Nightjar pairs by PIN, streams H.264 and plays encrypted sound; same two causes, so also a **fail** on pictures shown.
 - Frame Warp's motion pass has a CPU version; upstream's tests for the shader pass on it (11).
+
+### 02:58 — first comparison with Sunshine
+
+- `e2e.py` 720p60 H.264 software: **pass** (60 fps source, tone, input path, exit 0). Nightjar: **pass**, 527 pictures in 10 s.
+- Web: 842 of 842 node tests pass; the Linux build of the console swaps 80 Windows terms and stops if upstream changes one.
+- Agent A: seven kinds of virtual controller work on the real kernel drivers in the guest. Agent B: Sway and Weston render to
+  the virtual display; no KASAN/lockdep report so far.
+- Sunshine comparison (loaded PC, software x264): start 100 against 310-420 ms and 2-3 dB better pictures from the first run;
+  latency 1-2 ms behind. Cause: a one-picture VBV made x264 code rows repeatedly (13.7 against 4.8 ms with 1.5 pictures).
+- Found and fixed on the way: a restarted host could not take its port for a minute (`SO_REUSEADDR`); the encoder counted as
+  finished just before its output was stored, so a probe could see "no packets"; one signal too many per picture.
+- Test sessions now raise their scheduler group (`/proc/self/autogroup`): `nice` alone has no effect between sessions.
+

@@ -200,8 +200,15 @@ impl Shared {
                 .unwrap_or_else(PoisonError::into_inner);
         }
     }
-    fn deliver(&self, piece: Encoded) {
-        lock(&self.output).ready.push(piece);
+    /// Hands over a piece. With a picture's last one the encoder counts as free in the same
+    /// moment: whoever takes it, or waits for the encoder to finish, sees both or neither.
+    fn deliver(&self, piece: Encoded, ends: bool) {
+        let mut output = lock(&self.output);
+        output.ready.push(piece);
+        if ends {
+            self.backlog.fetch_sub(1, Ordering::AcqRel);
+        }
+        drop(output);
         let _ = self.signal.set();
     }
 }
@@ -272,10 +279,7 @@ impl Encoding {
             presentation: Some(job.image.captured),
         };
         let mut emit = |packet: native::Packet<'_>| {
-            if packet.last && !std::mem::replace(finished, true) {
-                // Before the output, whose taker then knows the encoder is free.
-                shared.backlog.fetch_sub(1, Ordering::AcqRel);
-            }
+            let ends = packet.last && !std::mem::replace(finished, true);
             let copy = |mut bytes: Vec<u8>| {
                 bytes.extend_from_slice(packet.data);
                 bytes
@@ -286,7 +290,7 @@ impl Encoding {
                     .unwrap_or_else(|| frame_pool::take(packet.data.len()));
                 let bytes = copy(bytes);
                 if packet.last {
-                    shared.deliver(piece(bytes, Unit::Whole, packet.keyframe));
+                    shared.deliver(piece(bytes, Unit::Whole, packet.keyframe), ends);
                 } else {
                     whole = Some(bytes);
                 }
@@ -299,7 +303,7 @@ impl Encoding {
                 Unit::Slice { index }
             };
             index += 1;
-            shared.deliver(piece(bytes, unit, false));
+            shared.deliver(piece(bytes, unit, false), ends);
         };
         let number = job.number as i64;
         if self.on_gpu {

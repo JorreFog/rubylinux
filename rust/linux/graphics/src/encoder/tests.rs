@@ -116,14 +116,16 @@ fn a_lost_picture_is_repaired_without_a_keyframe_while_an_older_one_is_known() {
     }
     // Pictures are numbered from one: the client lost the last.
     assert!(encoder.invalidate_ref_frames(6, 6));
-    encoder.encode_gpu(&picture(&device, 6), false, 0).unwrap();
-    let repaired = encoder.finish().unwrap();
+    // A quick encoder gives the picture with the call that takes it.
+    let mut repaired = encoder.encode_gpu(&picture(&device, 6), false, 0).unwrap();
+    repaired.extend(encoder.finish().unwrap());
     assert_eq!(repaired.len(), 1);
     assert!(repaired[0].idr != repaired[0].after_invalidation);
     // Everything it could refer to is lost: the host asks for a keyframe instead.
     assert!(!encoder.invalidate_ref_frames(1, 7));
-    encoder.encode_gpu(&picture(&device, 7), true, 0).unwrap();
-    assert!(encoder.finish().unwrap()[0].idr);
+    let mut key = encoder.encode_gpu(&picture(&device, 7), true, 0).unwrap();
+    key.extend(encoder.finish().unwrap());
+    assert!(key[0].idr);
 }
 
 #[test]
@@ -133,8 +135,8 @@ fn hevc_and_av1_encode_in_software_too() {
         let mut encoder =
             Encoder::new_gpu_options(&stream(codec), &picture(&device, 0), &software_settings())
                 .unwrap();
-        encoder.encode_gpu(&picture(&device, 0), true, 0).unwrap();
-        let out = encoder.finish().unwrap();
+        let mut out = encoder.encode_gpu(&picture(&device, 0), true, 0).unwrap();
+        out.extend(encoder.finish().unwrap());
         assert_eq!(out.len(), 1, "codec {codec}");
         assert!(out[0].idr && !out[0].bytes.is_empty());
     }
