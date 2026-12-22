@@ -61,7 +61,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Frames from Rubylight's display driver (`docs/features.md:53`) | The kernel driver `rubylight-vdisplay` hands each picture over as a DMA-BUF or in memory | works | CachyOS guest: captured; first frame 194 ms, against 1964 ms through the compositor (emulated CPU) | No picture was decoded at the client there: encoding was too slow in emulation. GPU import not run. On KDE the driver is not used: KWin copies through the CPU |
+| Frames from Rubylight's display driver (`docs/features.md:53`) | The kernel driver `rubylight-vdisplay` hands each picture over as a DMA-BUF or in memory | works | CachyOS guest: captured; first frame 194 ms, against 1964 ms through the compositor (emulated CPU) | Streamed there: 154 pictures decoded, 0 failures. GPU import not run. On KDE the driver is not used: KWin copies through the CPU |
 | Windows Graphics Capture (`docs/features.md:54`) | The compositor: ext-image-copy-capture, wlr-screencopy, KWin's screen cast, Mutter's screen cast, else the portal | works | Whole streams from sway and from Mutter 46; KWin 6.8.4: its own cast only (`examples/cast.rs` in the guest) | The portal route has not run against a portal that shares a screen. KDE and GNOME give 8 bits |
 | Live monitor switching (`docs/features.md:55`) | Upstream code over the desktop's outputs | built, not tested | — | — |
 | One app's window (`docs/features.md:56`) | Refused with a reason; run the game on its own virtual display | not on Linux | — | The portals could share a window |
@@ -74,7 +74,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| A virtual display for each device (`docs/features.md:64`) | KWin's own on KDE, the driver's elsewhere, sway's and Hyprland's own without the driver | partial | Guest: made, set to 120 Hz and removed on KWin; made and captured on sway with the driver | No whole stream of one has passed yet. GNOME needs the driver. KDE's have 8 bits and no HDR |
+| A virtual display for each device (`docs/features.md:64`) | KWin's own on KDE, the driver's elsewhere, sway's and Hyprland's own without the driver | partial | Guest: made, set to 120 Hz and removed on KWin; streamed on sway with the driver (picture and most input; the sound was silent) | No whole stream of KWin has passed. GNOME needs the driver. KDE's have 8 bits and no HDR |
 | Your monitors as you left them (`docs/features.md:65`) | Snapshot and restore through KWin, Mutter or wlr-output-management in one transaction | works | Guest and headless sway | KWin's was only used to set a mode; Mutter's not run with several monitors |
 | Client-side display choice (`docs/features.md:66`) | Upstream code | works | Nightjar e2e | — |
 | Rotation (`docs/features.md:67`) | Output transforms | built, not tested | Unit tests | — |
@@ -98,7 +98,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 
 | Upstream feature (evidence) | Linux implementation | Status | Test evidence | Remaining limitation |
 |---|---|---|---|---|
-| Keyboard, mouse, touch and pen (`docs/features.md:84`) | uinput devices with a layout from xkbcommon | works | Guest: the devices and their events, upstream's input tests | A client's input reaching a window has not been shown in one run. Text the layout lacks is typed through Ctrl+Shift+U |
+| Keyboard, mouse, touch and pen (`docs/features.md:84`) | uinput devices with a layout from xkbcommon | partial | Guest: pointer, buttons, keys and touch from a client reached a window on the display of the driver, upstream's input tests | A client's wheel did not reach the window in the guest. Text the layout lacks is typed through Ctrl+Shift+U |
 | Automatic mouse mode for Nightjar (`docs/features.md:85`) | Upstream code | built, not tested | — | — |
 | Zero-latency client-side cursor (`docs/features.md:86`) | The cursor's position and shape as far as the compositor gives them | partial | — | No cursor shape from KWin, Mutter or wlr-screencopy: the cursor stays in the picture |
 | Virtual mouse and touchpad (`docs/features.md:87`) | uinput | works | Guest | — |

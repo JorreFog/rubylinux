@@ -91,7 +91,7 @@ Software encoders, headless sway, debug build, on a PC shared with other builds.
 | `examples/cast.rs` on the same Mutter, 720p60, PC overloaded | pictures arrive, 126 and 100 in 4 s; no rate measured on an idle PC |
 | `examples/cast.rs kwin virtual:1280x720@120` on KWin 6.8.4 in the emulated guest, driver's card (`tests/linux/guest/cast.sh`) | KWin made the display, took the 120 Hz mode, delivered pictures and removed the display. The first run of two gave no stream within 5 s. Pictures came as 1920x1080; the size is now fixed and that was not run again |
 | the same, whole stream (`tests/linux/guest/stream.sh`, `DESK=kwin`) | **failed**: `/launch` timed out, KWin needed over 10 s for the display |
-| `tests/linux/guest/stream.sh`, `DESK=sway` with the driver | **failed**: the driver's frames were captured, none was decoded; the encoder watchdog restarted the unoptimised encoder |
+| `tests/linux/guest/stream.sh`, `DESK=sway`, 640x360 at 15 fps, driver, software H.264, debug host, emulated guest | **partly passed**: display on in 0.87 s, first picture 13 ms after the capture opened, 154 pictures decoded and 0 failures, display off in 3.2 ms; `wev` on that display got pointer motion, three buttons, keys with Shift and touch. **Failed**: the tone was silent, no wheel event arrived, 3.5 fps |
 | portal route with `xdg-desktop-portal-wlr` | **failed**: that portal needs GPU buffers |
 | `cargo test -p rubylight-linux-io --lib clipboard` on headless sway | passed: 3 (text and files through the compositor; slow and endless owners) |
 | GPU buffers from KWin or Mutter, real displays, HDR | not run: no GPU |

@@ -10,20 +10,22 @@ VA-API, NVENC and Vulkan encoding, pictures passed as DMA-BUFs, and the iGPU-to-
 
 To check: set `encoder = auto`, stream a game, and look in the log for `video encoder opened` (the encoder, `gpu_buffers=true`) and `capturing through the compositor` (`route`). [TESTING.md](../TESTING.md#two-gpus-the-game-on-one-the-encoder-on-the-other) has the steps for two GPUs.
 
-## 2. No whole stream of a virtual display has passed (seen)
+## 2. Sound and the mouse wheel did not arrive in the guest's stream (seen)
 
-In the emulated CachyOS guest the parts work on their own: KWin makes the display, takes a custom mode and delivers pictures; with sway the driver's frames are captured. The whole stream did not come through:
+On 22 December a stream of the driver's display delivered picture and most input for the first time: sway in the emulated CachyOS guest, 640x360, software H.264, 154 pictures decoded without a failure. Two checks of that run failed, and neither is explained:
 
-- sway with the driver: the encoder watchdog restarted the software encoder again and again, and no picture was decoded.
-- KWin: `/launch` took over 120 s, as KWin needed more than 10 s for the display and the host then turned to the driver.
+- the sound arrived but was silent (`AUDIO_SIGNAL rms=0.000000`). The same tone is heard in the container's tests, on sway and on Mutter;
+- `wev` saw no wheel event, neither vertical nor sideways, although the client sent both. In their place it saw the pointer move by 2 and 22. Pointer motion, three buttons, keys with Shift and touch did reach it.
 
-Emulation is the likely cause of both, and that is not proven.
+The rate there, 3.5 pictures a second, is that of an emulated processor and says nothing about a PC. The run also counts as failed for its uneven rate. The encoder was still restarted twice after 2 s without a picture.
 
-To reproduce: `tests/linux/guest/pack.sh` as its header says, then `kernel/ci/run-guest.sh -t 1200 -m 2560 -s OUT -o RESULTS -- env DESK=kwin bash /mnt/share/stream.sh` (or `DESK=sway`), with `RVD_CPU=Nehalem` set.
+To reproduce: `tests/linux/guest/pack.sh` as its header says, then `RVD_CPU=Nehalem kernel/ci/run-guest.sh -t 900 -m 2560 -s OUT -o RESULTS -- env DESK=sway MODE=640x360x15 PICTURE=8 SECONDS_=45 bash /mnt/share/stream.sh`. It needs an otherwise idle machine and takes about four minutes.
 
-## 3. A client's input has not been shown to reach a window (unknown)
+## 3. No whole stream of KWin's own virtual display has passed (seen)
 
-The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but no stream got that far, and until 04:30Z on 22 December the script waited for the wrong log file and would never have opened `wev`.
+KWin 6.8.4 makes the display, takes a custom mode and delivers pictures in the guest (`cast.sh`). The one whole stream tried there failed: KWin needed more than 10 s for the display, the host turned to the driver, and `/launch` took over 120 s. The host now waits 20 s, and the run was not repeated.
+
+To reproduce: as above with `DESK=kwin`.
 
 ## 4. KDE and GNOME capture has 8 bits and no HDR (expected)
 
