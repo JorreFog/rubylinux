@@ -361,6 +361,7 @@ impl SessionThread<'_> {
                     &mut last_cursor_policy,
                 );
                 sync_stream_output(s, &prepared, latest, &mut output);
+                crate::stream::client_refresh::follow(h, s, &runtime_config, &stream);
                 timings.live_tick(
                     h,
                     s,

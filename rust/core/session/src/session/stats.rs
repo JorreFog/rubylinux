@@ -360,6 +360,7 @@ impl<P, A> Session<P, A> {
         stamps: &butterpollo_media_policy::performance::Stamps,
         epoch: Instant,
     ) {
+        self.client_refresh.lock().unwrap().sent(stamps.last_sent);
         self.host_timings.record(wire_frame, stamps, epoch);
         if let Some(sink) = &*self.timing_record.read().unwrap() {
             sink.record(butterpollo_media_policy::timing_record::Row::new(

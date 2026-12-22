@@ -110,6 +110,20 @@ The number of the step, what you saw, and this file. Look through it first: it c
 - Limit the game to the stream's rate, or let the card have some room: an overloaded card delays capture and encoding.
 - Rate changes under a tenth are ignored with GPU encoders, because their FFmpeg interface answers each with a keyframe.
 
+
+### Frame limit
+
+With MangoHud installed (`mangohud`, and `lib32-mangohud` for 32-bit games), Vulkan games that the
+host starts on a virtual display are limited to the refresh rate of the device's display. The host
+measures that rate from the reports a Nightjar device sends while it streams, about 30 s of them,
+and keeps it with the paired device: an Odin 2 Portal says 120.00 Hz and runs at 119.7 to 119.85.
+Until a device was measured, and for clients without these reports, the limit is the stream's rate.
+**Limit every stream** (`frame_limiter_enable`) set to off turns the limit off.
+
+A Steam that runs already starts games without the host's environment. Give such a game the launch
+option `MANGOHUD=1 MANGOHUD_CONFIGFILE=<the host's config folder>/mangohud.conf %command%`. The file
+sets no limit while nothing streams.
+
 ## Remove
 
 ```sh

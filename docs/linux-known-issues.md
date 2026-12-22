@@ -61,12 +61,12 @@ To reproduce: headless sway with the pixman renderer, both portal programs, and 
 
 ## 8. An unlimited game costs GPU time on KDE (expected)
 
-The host takes KWin's pictures as they are drawn, up to 1000 a second, so that none waits for a slower clock. A game without a frame limit makes KWin draw the cast as often as the game draws. Limit the game with MangoHud or gamescope.
+The host takes KWin's pictures as they are drawn, up to 1000 a second, so that none waits for a slower clock. A game without a frame limit makes KWin draw the cast as often as the game draws. With MangoHud installed the host limits the Vulkan games it starts on a virtual display (see [linux.md](linux.md#frame-limit)); limit others with MangoHud or gamescope.
 
 ## 9. Missing on Linux for now
 
 - The on-screen keyboard does not open for text fields: the log says `text field focus is not available on this desktop`.
-- No frame limiter from outside the game, no PyroWave, no packed 4:4:4, no capture of a single window.
+- No frame limiter from outside a game that runs already, no PyroWave, no packed 4:4:4, no capture of a single window.
 - GNOME: no clipboard, and virtual displays need the driver, which has not been tried there.
 - Text the keyboard layout lacks is typed through Ctrl+Shift+U, which many programs ignore.
 

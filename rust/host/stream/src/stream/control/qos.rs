@@ -97,13 +97,16 @@ pub(super) fn handle_qos_packet(
                 tracing::debug!("phase lock released by client");
             } else {
                 match sync.on_payload(Instant::now(), payload) {
-                    Some(report) => tracing::debug!(
-                        lead_ns = report.lead_ns,
-                        spread_ns = report.spread_ns,
-                        period_ns = report.period_ns,
-                        frames = report.frames,
-                        "phase lock report"
-                    ),
+                    Some(report) => {
+                        s.client_refresh.lock().unwrap().report(&report);
+                        tracing::debug!(
+                            lead_ns = report.lead_ns,
+                            spread_ns = report.spread_ns,
+                            period_ns = report.period_ns,
+                            frames = report.frames,
+                            "phase lock report"
+                        );
+                    }
                     None => tracing::debug!(len = payload.len(), "invalid phase lock report"),
                 }
             }

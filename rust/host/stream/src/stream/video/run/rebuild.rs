@@ -177,7 +177,7 @@ fn follow_rate_change(
         .and_then(butterpollo_media_policy::display_policy::parse_display_mode);
     let Ok(mut framegen) = Policy::resolve(
         runtime_config,
-        Rate(stream.fps_millihz()),
+        crate::stream::client_refresh::current_game_rate(thread.h, s, stream),
         is_virtual,
         generation,
         generation_enabled,
