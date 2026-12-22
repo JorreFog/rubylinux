@@ -632,3 +632,64 @@ fn patient_repeats_still_repeat_a_still_picture_and_a_slower_source_as_before() 
     let second = first + period;
     assert_eq!(patient.repeat_deadline(second, start, Some(period)), second);
 }
+
+/// The pictures of `presented` that are claimed, and when, the newest one each time.
+fn claims(mut pacer: Pacer, presented: &[Instant], interval: Duration) -> Vec<(usize, Instant)> {
+    let mut claims = Vec::new();
+    for (index, &at) in presented.iter().enumerate() {
+        let next = presented.get(index + 1);
+        let mut now = at;
+        loop {
+            match pacer.decide(now, at, Some(interval)) {
+                Pace::Claim => {
+                    pacer.claimed(now);
+                    claims.push((index, now));
+                    break;
+                }
+                Pace::WaitUntil(later) if next.is_some_and(|next| later >= *next) => break,
+                Pace::WaitUntil(later) => now = later,
+            }
+        }
+    }
+    claims
+}
+
+#[test]
+fn a_picture_beyond_the_stream_rate_costs_one_and_holds_none_back() {
+    let start = Instant::now();
+    let period = Duration::from_secs(1) / 120;
+    // A game at 119.83 fps, two pictures of which were sent twice.
+    let mut presented: Vec<Instant> = (0..480)
+        .map(|frame| start + Duration::from_secs_f64(f64::from(frame) / 119.83))
+        .collect();
+    let again = [120, 300].map(|frame: usize| presented[frame] + Duration::from_micros(3500));
+    presented.extend(again);
+    presented.sort_unstable();
+    let held = |leaves_out| {
+        let pacer = Pacer::new(start, period).with_leaving_out(leaves_out);
+        let claims = claims(pacer, &presented, period);
+        let late = claims
+            .iter()
+            .filter(|(index, at)| *at > presented[*index] + period / 16)
+            .count();
+        (presented.len() - claims.len(), late)
+    };
+    let (left_out, late) = held(false);
+    assert!(left_out == 0 && late > 40, "{left_out} {late}");
+    let (left_out, late) = held(true);
+    assert!(left_out == 2 && late <= 4, "{left_out} {late}");
+}
+
+#[test]
+fn a_picture_without_credit_is_still_claimed_when_none_follows() {
+    let start = Instant::now();
+    let period = Duration::from_secs(1) / 120;
+    let presented: Vec<Instant> = [0., 1., 2., 2.4, 3., 3.4]
+        .map(|frames| start + period.mul_f64(frames))
+        .to_vec();
+    let pacer = Pacer::new(start, period).with_leaving_out(true);
+    let claims = claims(pacer, &presented, period);
+    let (index, at) = *claims.last().unwrap();
+    assert_eq!(index, presented.len() - 1);
+    assert!(at <= presented[index] + period.mul_f64(1.3));
+}

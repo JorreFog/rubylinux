@@ -148,6 +148,7 @@ impl SessionThread<'_> {
                 .with_static_period(rates.static_period)
                 // Measured on Linux only; Windows keeps its repeats.
                 .with_patient_repeats(cfg!(target_os = "linux"))
+                .with_leaving_out(cfg!(target_os = "linux"))
                 .with_prediction(predictive)
                 .with_hybrid(hybrid_pacing)
                 .with_prediction_floor(if vrr {
