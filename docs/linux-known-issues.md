@@ -21,6 +21,10 @@ Emulation is the likely cause of both, and that is not proven.
 
 To reproduce: `tests/linux/guest/pack.sh` as its header says, then `kernel/ci/run-guest.sh -t 1200 -m 2560 -s OUT -o RESULTS -- env DESK=kwin bash /mnt/share/stream.sh` (or `DESK=sway`), with `RVD_CPU=Nehalem` set.
 
+**The virtual display driver's own issues** are in [its test ledger](linux-vdisplay-testing.md#known-issues). The one that matters
+most on KDE: KWin copies every picture for our driver's displays through the CPU, in 8 bits and without HDR (read in its source), so on KDE the
+host uses KWin's own virtual display instead. There is no virtual display with HDR and without copies on an unmodified KWin.
+
 ## 3. A client's input has not been shown to reach a window (unknown)
 
 The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but no stream got that far, and until 04:30Z on 22 December the script waited for the wrong log file and would never have opened `wev`.
