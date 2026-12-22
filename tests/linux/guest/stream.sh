@@ -39,11 +39,15 @@ cp -r $share/repo $work/repo
 	[ -n "$SWAYSOCK" ] && swaymsg '[title="wev"] fullscreen enable' >/dev/null; [ -n "$SWAYSOCK" ] && swaymsg -t get_tree >"$out/tree.json"
 ) &
 echo "DESK=${DESK:-sway} MODE=$MODE CODEC=${CODEC:-h264}" >"$out/settings"
+# A guest stopped at its time limit still leaves its logs.
+keep() { cp $work/run/host.log $work/run/*/interop.log $work/run/*/frames.csv $work/run/config/logs/*.log /tmp/compositor.log "$out/" 2>/dev/null; }
+(while sleep 20; do keep; done) &
+# One HEVC picture takes the emulated processor over a minute, and a launch waits for the probes.
+[ "${CODEC:-h264}" = h264 ] && CONFIG="hevc_mode=1 av1_mode=1 $CONFIG"
 extra=(); for line in $CONFIG; do extra+=(--config "$line"); done
 export BUTTERPOLLO_TEST_INPUT_AFTER=$((picture + 8))
 $ours python3 $work/repo/tests/linux/e2e.py --host-exe $share/rubylight --client $share/moonlight-client --work $work/run --no-tone \
 	--config "encoder = software" --config "virtual_display_mode = per_client" --config "dd_configuration_option = verify_only" --config "virtual_display_refresh = disabled" "${extra[@]}" \
 	--codec "${CODEC:-h264}" --mode "$MODE" --min-fps-share 0.02 --seconds "${SECONDS_:-30}"
-cp $work/run/host.log $work/run/*/interop.log $work/run/*/frames.csv $work/run/config/logs/*.log "$out/" 2>/dev/null
-cp /tmp/compositor.log "$out/" 2>/dev/null
+keep
 python3 $share/check.py "$out"
