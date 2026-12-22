@@ -10,6 +10,7 @@ use butterpollo_session::workstation::{
         storage::{PinnedSource, PrivateSlot},
     },
 };
+use butterpollo_win_io::os::fs::{MetadataExt, OpenOptionsExt};
 use butterpollo_win_io::{
     shared_folder::SharedFolder,
     user_folder::{ExpectedUser, PartFile, UserContext, UserFolder},
@@ -20,7 +21,6 @@ use std::{
     collections::{HashMap, VecDeque},
     fs::{File, OpenOptions},
     io::{Read, Seek, Write},
-    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::PathBuf,
     time::UNIX_EPOCH,
 };

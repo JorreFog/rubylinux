@@ -32,4 +32,5 @@ pub use qos::{QosFlow, warm_up_qos};
 pub use reply::ReplySocket;
 
 #[cfg(test)]
+#[path = "../../../windows/io/src/net/tests.rs"]
 mod tests;

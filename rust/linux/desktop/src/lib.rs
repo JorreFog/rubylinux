@@ -3,10 +3,15 @@
 #![cfg(target_os = "linux")]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+mod heads;
+mod kde;
+mod mutter;
 mod wayland;
 pub mod windows;
+mod wlr;
 mod x11;
 
+pub use heads::{Change, Head, Mode, apply, heads, nearest};
 pub use wayland::connect;
 pub use {wayland_client, wayland_protocols, wayland_protocols_misc, wayland_protocols_wlr, x11rb};
 

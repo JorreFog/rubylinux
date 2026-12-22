@@ -719,7 +719,7 @@ fn monitor_with(
 fn refuse_reparse_points(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
+        use butterpollo_win_io::os::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
 
         let mut current = std::path::PathBuf::new();
@@ -781,7 +781,7 @@ fn read_bounded(path: &Path, max_bytes: usize) -> Result<Option<Vec<u8>>> {
         options.read(true);
         #[cfg(windows)]
         {
-            use std::os::windows::fs::OpenOptionsExt;
+            use butterpollo_win_io::os::fs::OpenOptionsExt;
             const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
             options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
         }
@@ -793,7 +793,7 @@ fn read_bounded(path: &Path, max_bytes: usize) -> Result<Option<Vec<u8>>> {
     };
     #[cfg(windows)]
     {
-        use std::os::windows::fs::MetadataExt;
+        use butterpollo_win_io::os::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;
         let meta = file
             .metadata()
