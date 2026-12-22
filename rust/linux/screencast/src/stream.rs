@@ -98,7 +98,13 @@ fn text(message: &[u8]) -> String {
     String::from_utf8_lossy(&message[..end]).into_owned()
 }
 impl Stream {
-    pub fn open(remote: Option<OwnedFd>, node: u32, options: &Options) -> Result<Self, Error> {
+    /// `unpaced`: the desktop takes 0 for "as they are drawn".
+    pub fn open(
+        remote: Option<OwnedFd>,
+        node: u32,
+        options: &Options,
+        unpaced: bool,
+    ) -> Result<Self, Error> {
         let mut message = [0u8; ROOM];
         // SAFETY: the list and the buffer are live and passed with their sizes; the descriptor
         // is given away.
@@ -106,7 +112,11 @@ impl Stream {
             rl_cast_open(
                 remote.map_or(-1, IntoRawFd::into_raw_fd),
                 node,
-                options.refresh_mhz.div_ceil(1000),
+                if unpaced {
+                    0
+                } else {
+                    options.refresh_mhz.div_ceil(1000).max(1)
+                },
                 options.modifiers.as_ptr(),
                 options.modifiers.len() as u32,
                 PATIENCE_MS,

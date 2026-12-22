@@ -105,8 +105,11 @@ static const struct spa_pod *format(struct rl_cast *c, struct spa_pod_builder *b
 	spa_pod_builder_add(b,
 		SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)),
 		// 0/1: a picture when something changed, not at a fixed rate.
-		SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1), &SPA_FRACTION(1000, 1)),
-		SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(c->refresh, 1), &SPA_FRACTION(1, 1), &SPA_FRACTION(1000, 1)), 0);
+		SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1), &SPA_FRACTION(1000, 1)), 0);
+	// KWin sends pictures on a clock of this rate, which is not the display's: at the display's
+	// own rate each would wait up to a whole period. Without a rate it takes a clock of 1 ms.
+	if (c->refresh) spa_pod_builder_add(b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(c->refresh, 1), &SPA_FRACTION(1, 1), &SPA_FRACTION(1000, 1)), 0);
+	else spa_pod_builder_add(b, SPA_FORMAT_VIDEO_maxFramerate, SPA_POD_Fraction(&SPA_FRACTION(0, 1)), 0);
 	return spa_pod_builder_pop(b, &object);
 }
 
@@ -225,7 +228,7 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const 
 	struct rl_cast *c = calloc(1, sizeof(*c));
 	if (!c) goto out;
 	c->event = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-	c->refresh = SPA_CLAMP(refresh ? refresh : 60, 1u, 1000u);
+	c->refresh = SPA_MIN(refresh, 1000u);
 	c->modifier_count = SPA_MIN(modifier_count, (uint32_t)MODIFIERS);
 	if (c->modifier_count) memcpy(c->modifiers, modifiers, c->modifier_count * sizeof(*modifiers));
 	c->loop = pw_thread_loop_new("screen-cast", NULL);

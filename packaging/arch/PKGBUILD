@@ -57,6 +57,7 @@ package() {
   install -Dm644 packaging/linux/60-rubylight-input.rules "$pkgdir/usr/lib/udev/rules.d/60-rubylight-input.rules"
   install -Dm644 packaging/linux/rubylight-modules.conf "$pkgdir/usr/lib/modules-load.d/rubylight.conf"
   install -Dm644 packaging/linux/rubylight.desktop "$pkgdir/usr/share/applications/rubylight.desktop"
+  install -Dm644 packaging/linux/rubylight-host.desktop "$pkgdir/usr/share/applications/rubylight-host.desktop"
   install -Dm644 NOTICE "$pkgdir/usr/share/licenses/rubylight/NOTICE"
   install -Dm644 docs/linux.md "$pkgdir/usr/share/doc/rubylight/linux.md"
 }

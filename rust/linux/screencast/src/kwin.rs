@@ -1,6 +1,7 @@
-//! KDE: KWin's own protocol. KWin offers it only to programs whose desktop entry asks for
-//! `zkde_screencast_unstable_v1`, which Rubylight's does, and asks nobody then.
-use crate::{Cast, Error, Options};
+//! KDE: KWin's own protocol, for its displays and for virtual ones it makes. KWin offers it
+//! only to programs whose installed desktop entry asks for `zkde_screencast_unstable_v1`, which
+//! Rubylight's does, and asks nobody then.
+use crate::{Cast, Error, Options, stream::wait};
 use std::{time::{Duration, Instant}};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, delegate_noop,
@@ -49,7 +50,7 @@ impl Dispatch<WlRegistry, ()> for State {
             return;
         };
         if interface == ZkdeScreencastUnstableV1::interface().name {
-            state.manager = Some(registry.bind(name, version.min(3), queue, ()));
+            state.manager = Some(registry.bind(name, version.min(4), queue, ()));
         } else if interface == WlOutput::interface().name {
             let output = registry.bind(name, version.min(4), queue, state.outputs.len());
             state.outputs.push((output, String::new()));
@@ -91,19 +92,71 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 }
 delegate_noop!(State: ignore ZkdeScreencastUnstableV1);
 
-pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
-    let lost = |error: &dyn std::fmt::Display| Error::Refused(error.to_string());
-    let connection = options.connection.clone().ok_or(Error::Unsupported)?;
-    let mut events = connection.new_event_queue();
-    let queue = events.handle();
-    connection.display().get_registry(&queue, ());
-    let mut state = State::default();
-    for _ in 0..2 {
-        events.roundtrip(&mut state).map_err(|e| lost(&e))?;
+/// How long KWin may take to start a stream.
+const PATIENCE: Duration = Duration::from_secs(5);
+
+struct Client {
+    connection: Connection,
+    events: EventQueue<State>,
+    state: State,
+    manager: ZkdeScreencastUnstableV1,
+}
+fn lost(error: impl std::fmt::Display) -> Error {
+    Error::Refused(error.to_string())
+}
+impl Client {
+    fn open(connection: Connection) -> Result<Self, Error> {
+        let mut events = connection.new_event_queue();
+        connection.display().get_registry(&events.handle(), ());
+        let mut state = State::default();
+        events.roundtrip(&mut state).map_err(lost)?;
+        let manager = state.manager.clone().ok_or(Error::Unsupported)?;
+        events.roundtrip(&mut state).map_err(lost)?;
+        Ok(Self {
+            connection,
+            events,
+            state,
+            manager,
+        })
     }
-    let manager = state.manager.clone().ok_or(Error::Unsupported)?;
+    /// Waits for the stream's node.
+    fn start(mut self, stream: ZkdeScreencastStreamUnstableV1) -> Result<(u32, Session), Error> {
+        let end = Instant::now() + PATIENCE;
+        let answer = loop {
+            if let Some(answer) = self.state.node.take() {
+                break answer;
+            }
+            self.events
+                .dispatch_pending(&mut self.state)
+                .map_err(lost)?;
+            if self.state.node.is_some() {
+                continue;
+            }
+            self.connection.flush().map_err(lost)?;
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                break Err("KWin started no stream".into());
+            }
+            if let Some(guard) = self.events.prepare_read() {
+                wait(guard.connection_fd(), left.as_millis().max(1) as i32);
+                // Nothing to read is no error; a lost connection shows in the next dispatch.
+                let _ = guard.read();
+            }
+        };
+        let session = Session {
+            stream,
+            connection: self.connection,
+            _events: self.events,
+        };
+        Ok((answer.map_err(Error::Refused)?, session))
+    }
+}
+
+pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
+    let client = Client::open(options.connection.clone().ok_or(Error::Unsupported)?)?;
     let wanted = options.output.as_deref();
-    let output = state
+    let output = client
+        .state
         .outputs
         .iter()
         .find(|(_, name)| wanted.is_none_or(|wanted| wanted == name))
@@ -114,26 +167,72 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
     } else {
         Pointer::Hidden
     };
-    let stream = manager.stream_output(&output, pointer.into(), &queue, ());
-    let end = Instant::now() + Duration::from_secs(5);
-    let node = loop {
-        events.roundtrip(&mut state).map_err(|e| lost(&e))?;
-        match state.node.take() {
-            Some(Ok(node)) => break node,
-            Some(Err(why)) => return Err(Error::Refused(why)),
-            None if Instant::now() >= end => {
-                return Err(Error::Refused("KWin started no stream".into()));
-            }
-            None => std::thread::sleep(Duration::from_millis(1)),
-        }
-    };
+    let queue = client.events.handle();
+    let stream = client
+        .manager
+        .stream_output(&output, pointer.into(), &queue, ());
+    let (node, session) = client.start(stream)?;
     Ok(Cast {
         remote: None,
         node,
-        _session: Box::new(Session {
-            stream,
-            connection,
-            _events: events,
-        }),
+        _session: Box::new(session),
     })
+}
+
+/// A display KWin makes without hardware. Dropping it takes it away.
+///
+/// It comes with a stream of its own, which nobody plays: that one never offers more than the
+/// 60 Hz the display starts with. A capture opens another by the display's name.
+pub struct VirtualOutput {
+    name: String,
+    _session: Session,
+}
+impl VirtualOutput {
+    /// Whether KWin lets this program have one.
+    pub fn available(connection: &Connection) -> bool {
+        Client::open(connection.clone()).is_ok_and(|client| client.manager.version() >= 2)
+    }
+    /// `name` is unique among the user's displays: KWin remembers a display's place by it.
+    pub fn create(
+        connection: &Connection,
+        name: &str,
+        description: &str,
+        size: (u32, u32),
+    ) -> Result<Self, Error> {
+        let client = Client::open(connection.clone())?;
+        let (width, height) = (size.0 as i32, size.1 as i32);
+        let queue = client.events.handle();
+        let pointer = Pointer::Hidden.into();
+        let stream = match client.manager.version() {
+            4.. => client.manager.stream_virtual_output_with_description(
+                name.into(),
+                description.into(),
+                width,
+                height,
+                1.,
+                pointer,
+                &queue,
+                (),
+            ),
+            2.. => client.manager.stream_virtual_output(
+                name.into(),
+                width,
+                height,
+                1.,
+                pointer,
+                &queue,
+                (),
+            ),
+            _ => return Err(Error::Unsupported),
+        };
+        let (_, session) = client.start(stream)?;
+        Ok(Self {
+            name: format!("Virtual-{name}"),
+            _session: session,
+        })
+    }
+    /// The connector's name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
 }

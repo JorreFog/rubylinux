@@ -11,7 +11,7 @@ pub mod windows;
 mod wlr;
 mod x11;
 
-pub use heads::{Change, Head, Mode, apply, heads, nearest};
+pub use heads::{Change, Head, Mode, add_mode, apply, heads, nearest};
 pub use wayland::connect;
 pub use {wayland_client, wayland_protocols, wayland_protocols_misc, wayland_protocols_wlr, x11rb};
 

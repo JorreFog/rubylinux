@@ -10,6 +10,7 @@ mod mutter;
 mod portal;
 mod stream;
 
+pub use kwin::VirtualOutput;
 pub use stream::{Error, Frame, PlaneLayout};
 use std::{
     os::fd::{BorrowedFd, OwnedFd},
@@ -26,6 +27,7 @@ pub struct Options {
     pub output: Option<String>,
     /// Draw the cursor into the picture.
     pub cursor: bool,
+    /// The most pictures the desktop may send. KWin sends each as it is drawn.
     pub refresh_mhz: u32,
     /// Take GPU buffers of these layouts. Shared memory when empty.
     pub modifiers: Vec<u64>,
@@ -87,7 +89,7 @@ impl Capture {
             Way::Portal => portal::cast(options),
         }?;
         let Cast { remote, node, _session } = cast;
-        let stream = stream::Stream::open(remote, node, options)?;
+        let stream = stream::Stream::open(remote, node, options, way == Way::Kwin)?;
         Ok(Self {
             stream,
             _cast: Cast {

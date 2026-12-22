@@ -3441,13 +3441,16 @@ name = "rubylight-linux-desktop"
 version = "8.0.1"
 dependencies = [
  "anyhow",
+ "bitflags",
  "libc",
  "serde_json",
  "tracing",
+ "wayland-backend",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
+ "wayland-scanner",
  "x11rb",
  "zbus",
 ]
@@ -3463,6 +3466,7 @@ dependencies = [
  "butterpollo-session",
  "libc",
  "rubylight-linux-desktop",
+ "rubylight-linux-screencast",
  "rubylight-linux-vdisplay",
  "rubylight-vdisplay-proto",
  "serde",
@@ -3551,6 +3555,7 @@ dependencies = [
  "cc",
  "libc",
  "pkg-config",
+ "rubylight-linux-desktop",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-plasma",

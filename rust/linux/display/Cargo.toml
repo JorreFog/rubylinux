@@ -21,6 +21,7 @@ rubylight-vdisplay-proto = { path = "../../drivers/rubylight-vdisplay-proto" }
 libc = "0.2"
 rubylight-linux-desktop = { path = "../desktop" }
 rubylight-linux-vdisplay = { path = "../vdisplay" }
+rubylight-linux-screencast = { path = "../screencast" }
 
 [dev-dependencies]
 tempfile = "3.23"
