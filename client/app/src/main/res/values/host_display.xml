@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_display_menu">PC display mode</string>
+    <string name="host_display_controls_virtual">Controlled by PC display mode: %1$s</string>
+    <string name="host_display_title">Display on %1$s</string>
+    <string name="host_display_default">Use PC setting</string>
+    <string name="host_display_exclusive">Exclusive — virtual display only (PC monitors off)</string>
+    <string name="host_display_extended_primary">Extend — make virtual display primary</string>
+    <string name="host_display_extended">Extend — keep PC display primary</string>
+    <string name="host_display_extended_isolated">Extended and separated — PC stays primary</string>
+    <string name="host_display_extended_primary_isolated">Extended and separated — virtual display primary</string>
+    <string name="host_display_physical">Physical display (no virtual display)</string>
+    <string name="host_display_save">Save display mode</string>
+    <string name="host_display_explanation">Pick a mode and tap Save display mode; changes apply on the next stream.\n\nUse PC setting follows the host’s configuration. Exclusive turns off physical monitors while streaming. Extend keeps physical monitors on; choose whether the virtual display or your PC monitor is primary (where games open). Separated modes place the virtual display out of cursor reach. Physical display streams your monitor directly.\n\nRequires host support; on other PCs, Virtual display controls this behavior.</string>
+    <string name="host_administration_menu">Open the PC’s web UI</string>
+    <string name="host_administration_help">Manage the PC’s apps, paired devices and streaming settings in its web UI. Sign in with the web UI’s own account; pairing does not sign you in. Remote access requires a reachable web UI port.\n\n%1$s</string>
+    <string name="host_administration_open">Open in browser</string>
+    <string name="host_administration_no_browser">No browser could open the PC’s web UI. Copy its address and open it on another device.</string>
+</resources>

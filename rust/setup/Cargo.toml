@@ -1,0 +1,40 @@
+[package]
+name = "butterpollo-setup"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Installs, upgrades and removes Rubylight, replacing Vibepollo in place"
+
+[[bin]]
+name = "butterpollo-setup"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.10"
+zip = { version = "4.6", default-features = false, features = ["deflate"] }
+windows = { version = "0.62.2", features = [
+ "Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_System_Services", "Win32_System_Registry",
+ "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Com",
+ "Win32_System_ApplicationInstallationAndServicing", "Win32_UI_Shell", "Win32_UI_Controls",
+ "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_NetworkManagement_IpHelper", "Win32_Networking_WinSock", "Win32_System_SystemInformation",
+ "Win32_System_Wmi", "Win32_System_Variant", "Win32_System_Ole", "Win32_Devices_DeviceAndDriverInstallation",
+ "Win32_Graphics_Dwm", "Win32_Graphics_Dxgi", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_System_RemoteDesktop"
+] }
+
+[dev-dependencies]
+butterpollo-crypto = { path = "../core/crypto" }
+butterpollo-config = { path = "../core/config" }
+butterpollo-session = { path = "../core/session" }
+# Already in the workspace (butterpollo-session); writes the setup dialog dump.
+png = "0.18"
+tempfile = "3.23"
+
+[build-dependencies]
+embed-resource = "3.0.12"
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_rate_change">Cambia bitrate / frequenza fotogrammi</string>
+    <string name="stream_rate_change_help">Il PC modifica lo stream in corso. Un valore lasciato invariato resta com’è.</string>
+    <string name="stream_rate_change_fps">Frequenza fotogrammi (fps)</string>
+    <string name="stream_rate_change_fps_invalid">Inserisci una frequenza fotogrammi da 10 a 500 fps</string>
+    <string name="stream_rate_change_nothing">Cambia prima il bitrate o la frequenza fotogrammi</string>
+    <string name="stream_rate_change_not_sent">Non è stato possibile inviare la modifica al PC.</string>
+    <string name="stream_rate_change_stream_ended">Lo stream è terminato prima dell’invio della modifica. Non è stato modificato nulla.</string>
+    <string name="stream_rate_change_bitrate_applied">Bitrate applicato: %1$.1f Mbps</string>
+    <string name="stream_rate_change_bitrate_clamped">Bitrate: %1$.1f Mbps, meno del richiesto. %2$s</string>
+    <string name="stream_rate_change_bitrate_refused">Bitrate non modificato, ancora %1$.1f Mbps. %2$s</string>
+    <string name="stream_rate_change_fps_applied">Frequenza fotogrammi: %1$s fps</string>
+    <string name="stream_rate_change_fps_clamped">Frequenza fotogrammi: %1$s fps, meno del richiesto. %2$s</string>
+    <string name="stream_rate_change_fps_refused">Frequenza fotogrammi non modificata, ancora %1$s fps. %2$s</string>
+    <string name="stream_rate_change_reason_invalid">Il PC non ha accettato il valore.</string>
+    <string name="stream_rate_change_reason_disabled">Il PC ha disattivato queste modifiche.</string>
+    <string name="stream_rate_change_reason_codec">Il formato video di questo stream non consente di modificarlo durante lo streaming.</string>
+    <string name="stream_rate_change_reason_host_limit">È il massimo consentito dal PC o da questo dispositivo.</string>
+    <string name="stream_rate_change_reason_encoder_limit">È il massimo che l’encoder del PC gestisce a questa risoluzione.</string>
+    <string name="stream_rate_change_reason_encoder_failed">L’encoder del PC non è riuscito a funzionare con questo valore, quindi lo stream è rimasto com’era.</string>
+    <string name="stream_rate_change_reason_superseded">Una modifica più recente lo ha sostituito.</string>
+    <string name="stream_rate_change_reason_other">Il PC non è riuscito ad applicarlo.</string>
+    <string name="stream_rate_change_auto_stopped">Bitrate basato sulle perdite interrotto per questo stream: il PC ha rifiutato una modifica. %1$s</string>
+    <string name="stream_rate_change_auto_not_sent">Bitrate basato sulle perdite interrotto per questo stream: non è stato possibile inviare una modifica al PC.</string>
+    <string name="stream_rate_change_no_answer">Il PC non ha risposto alla modifica.</string>
+    <string name="stream_rate_change_auto_no_answer">Bitrate basato sulle perdite interrotto per questo stream: il PC non ha risposto a una modifica.</string>
+    <string name="summary_rate_change_bitrate">Abbassa il bitrate appena si perdono fotogrammi e lo rialza quando la rete si libera, al posto di Bitrate adattivo. Richiede supporto del PC.</string>
+</resources>

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stream_hotkeys_title">Atajos de la transmisión</string>
+    <string name="stream_hotkeys_summary">Atajos locales de Nightjar durante la transmisión (como abrir el Centro de control). Cambia cualquiera que choque con un juego.</string>
+    <string name="stream_hotkey_change">Cambiar</string>
+    <string name="stream_hotkey_off">Desactivada</string>
+    <string name="stream_hotkey_reset">Restablecer</string>
+    <string name="stream_hotkey_record">Pulsa las nuevas teclas</string>
+    <string name="stream_hotkey_taken">Ya lo usa %1$s</string>
+    <string name="stream_hotkey_length">Usa de 2 a 4 teclas.</string>
+    <string name="stream_hotkey_modifier">Usa Ctrl, Alt o Shift, sin la tecla Windows.</string>
+    <string name="stream_hotkey_one_key">Usa una tecla además de Ctrl, Alt y Shift.</string>
+    <string name="stream_hotkey_reserved">Windows se reserva esta combinación.</string>
+    <string name="stream_hotkey_typing">Esta combinación sirve para escribir.</string>
+    <!-- Key names in a chord, as desktop Nightjar's tables say them (a desktop test compares them). -->
+    <string name="key_cap_ctrl">Ctrl</string>
+    <string name="key_cap_shift">Shift</string>
+    <string name="key_cap_enter">Intro</string>
+    <string name="key_cap_del">Supr</string>
+    <string name="stream_hotkey_unsupported">Tecla no compatible: %1$s</string>
+    <string name="stream_hotkey_repeated">Tecla repetida: %1$s</string>
+    <string name="stream_hotkey_action_quit">Desconectar</string>
+    <string name="stream_hotkey_action_capture">Liberar o capturar la entrada</string>
+    <string name="stream_hotkey_action_overlay">Superposición de rendimiento</string>
+    <string name="stream_hotkey_action_stream_menu">Centro de control</string>
+    <string name="stream_hotkey_action_cursor">Mostrar u ocultar el cursor</string>
+    <string name="stream_hotkey_action_mouse_mode">Cambiar el modo del ratón</string>
+    <string name="stream_hotkey_action_mouse_mode_lock">Bloquear o desbloquear el modo del ratón</string>
+    <string name="stream_hotkey_moved">%1$s ahora es %2$s</string>
+    <string name="stream_hotkeys_unavailable">Atajos de la transmisión no disponibles: %1$s</string>
+</resources>

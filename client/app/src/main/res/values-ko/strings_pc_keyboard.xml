@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="pc_keyboard_title">PC 키보드</string>
+    <string name="pc_keyboard_close">키보드 닫기</string>
+    <string name="pc_keyboard_layout_auto">자동</string>
+    <string name="pc_keyboard_layout_us">영어(미국)</string>
+    <string name="pc_keyboard_layout_de">독일어(QWERTZ)</string>
+    <string name="pc_keyboard_layout_title">키보드 레이아웃</string>
+    <string name="pc_keyboard_layout_summary">화면 PC 키보드에 표시되는 키 배열입니다. 입력 문자가 일치하도록 PC의 Windows 키보드 레이아웃에 맞추세요.</string>
+    <string name="pc_keyboard_size_title">키보드 크기</string>
+    <string name="pc_keyboard_opacity_title">키보드 불투명도</string>
+    <string name="pc_keyboard_layout_fr">프랑스어(AZERTY)</string>
+</resources>

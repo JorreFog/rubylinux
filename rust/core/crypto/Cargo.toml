@@ -1,0 +1,31 @@
+[package]
+name = "butterpollo-crypto"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aes = "0.8"
+anyhow.workspace = true
+hex = "0.4"
+pem = "4.0"
+rand = "0.8"
+rcgen = { version = "0.14", default-features = false, features = ["crypto", "ring", "pem"] }
+regex = "1.12"
+ring = "0.17"
+rsa = { version = "0.9", features = ["sha2", "pem"] }
+rubylight-wire = { path = "../../../client/protocol/wire" }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = { version = "0.10", features = ["oid"] }
+time = "0.3"
+x509-parser = "0.18"
+zeroize = "1.8"
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+tempfile = "3.23"
+
+[lints]
+workspace = true

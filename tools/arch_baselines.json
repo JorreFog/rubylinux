@@ -1,0 +1,27 @@
+{
+  "missing_headers": {
+    "rust": [],
+    "java_kt": []
+  },
+  "raw_config_read": {},
+  "rubylight_family_gating": {
+    "allowed": {
+      "client/app/src/main/java/com/limelight/nvstream/http/HostCapabilities.java": [
+        "b26e5aed0f5f4068",
+        "e66bd48b9cd6dc2c"
+      ],
+      "client/app/src/main/java/com/limelight/update/HostUpdateChecker.java": [
+        "1c24bddaccbec3d9",
+        "36f4b159c51ea973"
+      ],
+      "client/protocol/desktop-ui/src/host_page.rs": [
+        "5dba322ed4f60f1e"
+      ],
+      "client/protocol/policy/src/http/capabilities.rs": [
+        "27e639adfa982b11"
+      ]
+    },
+    "legacy": {}
+  },
+  "unannotated_cfg_unix": {}
+}

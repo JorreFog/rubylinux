@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="video_scaling_title">Tỷ lệ video</string>
+    <string-array name="video_scaling_modes">
+        <item>Vừa màn hình</item>
+        <item>Lấp đầy (cắt)</item>
+        <item>Kéo giãn</item>
+        <item>Điểm ảnh 1:1</item>
+        <item>Vừa vùng an toàn</item>
+    </string-array>
+    <string name="video_scaling_help">Vừa màn hình: hiển thị toàn bộ ảnh, có viền đen nếu khác tỷ lệ.\nLấp đầy (cắt): lấp đầy màn hình không méo hình, cắt phần dư.\nKéo giãn: kéo giãn để lấp đầy màn hình.\nĐiểm ảnh 1:1: hiển thị đúng điểm ảnh gốc của luồng (có viền nếu nhỏ hơn, cắt nếu lớn hơn).\nVừa vùng an toàn: như Vừa màn hình, nhưng tránh phần khuyết camera và góc bo tròn.\n\nVị trí video căn Vừa màn hình hoặc 1:1 lên trên cùng. Thu phóng hai ngón hoạt động ở mọi chế độ.</string>
+    <string name="title_video_alignment">Vị trí video</string>
+    <string name="summary_video_alignment">Đặt video Vừa khít hoặc 1:1 ở giữa hoặc căn theo cạnh trên màn hình.</string>
+    <string-array name="video_alignment_names">
+        <item>Giữa</item>
+        <item>Trên cùng</item>
+    </string-array>
+    <string name="picture_position_title">Vị trí hình</string>
+    <string name="picture_position_horizontal">Trái / phải</string>
+    <string name="picture_position_vertical">Lên / xuống</string>
+    <string name="picture_position_center">Căn giữa</string>
+    <string name="summary_picture_position">Dịch vị trí video để tránh cụm camera hoặc cạnh cong (lưu riêng từng màn hình). Giữ ở giữa trừ khi một phần hình bị che.</string>
+</resources>

@@ -1,0 +1,300 @@
+--- a/include/SDL3/SDL_gpu.h
++++ b/include/SDL3/SDL_gpu.h
+@@ -2594,6 +2594,50 @@
+ #define SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING     "SDL.gpu.device.driver_version"
+ #define SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING        "SDL.gpu.device.driver_info"
+ 
++/*
++ * Nightjar patch (Vulkan interop): the Vulkan backend also sets
++ *
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_INSTANCE_POINTER`: the VkInstance.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_PHYSICAL_DEVICE_POINTER`: the VkPhysicalDevice.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_POINTER`: the VkDevice.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_POINTER`: the one VkQueue SDL submits to.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_FAMILY_INDEX_NUMBER`: its family.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_LOCK_POINTER`: the SDL_Mutex SDL holds
++ *   around every use of that queue; lock it around your own submissions.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_VIDEO_DECODE_QUEUE_FAMILIES_NUMBER`: bit i
++ *   set when the device has one more queue (index 0) in family i, a video
++ *   decode family, that SDL itself never uses.
++ * - `SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_POINTER`,
++ *   `SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_FAMILY_INDEX_NUMBER` and
++ *   `SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_INDEX_NUMBER`: only when the
++ *   compute queue below was asked for; the queue (NULL and family -1 when
++ *   the device has none to spare), its family and its index there. SDL
++ *   itself never uses it.
++ *
++ * The device was created with the API version, features and extensions of
++ * the SDL_GPUVulkanOptions it was given. With
++ * `SDL_PROP_GPU_DEVICE_CREATE_VULKAN_VIDEO_DECODE_QUEUES_BOOLEAN` true at
++ * creation, it also gets those queues: one in each family other than SDL's
++ * whose flags include VK_QUEUE_VIDEO_DECODE_BIT_KHR. With
++ * `SDL_PROP_GPU_DEVICE_CREATE_VULKAN_COMPUTE_QUEUE_BOOLEAN` true, it also
++ * gets one compute queue: in the first family with compute but not graphics
++ * that has a queue left, else the next queue of the first compute family
++ * that has one left (a second queue of SDL's family), as Granite picks its
++ * async compute queue.
++ */
++#define SDL_PROP_GPU_DEVICE_VULKAN_INSTANCE_POINTER            "SDL.gpu.device.vulkan.instance"
++#define SDL_PROP_GPU_DEVICE_VULKAN_PHYSICAL_DEVICE_POINTER     "SDL.gpu.device.vulkan.physical_device"
++#define SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_POINTER              "SDL.gpu.device.vulkan.device"
++#define SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_POINTER               "SDL.gpu.device.vulkan.queue"
++#define SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_FAMILY_INDEX_NUMBER   "SDL.gpu.device.vulkan.queue_family_index"
++#define SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_LOCK_POINTER          "SDL.gpu.device.vulkan.queue_lock"
++#define SDL_PROP_GPU_DEVICE_VULKAN_VIDEO_DECODE_QUEUE_FAMILIES_NUMBER "SDL.gpu.device.vulkan.video_decode_queue_families"
++#define SDL_PROP_GPU_DEVICE_CREATE_VULKAN_VIDEO_DECODE_QUEUES_BOOLEAN "SDL.gpu.device.create.vulkan.video_decode_queues"
++#define SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_POINTER       "SDL.gpu.device.vulkan.compute_queue"
++#define SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_FAMILY_INDEX_NUMBER "SDL.gpu.device.vulkan.compute_queue_family_index"
++#define SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_INDEX_NUMBER  "SDL.gpu.device.vulkan.compute_queue_index"
++#define SDL_PROP_GPU_DEVICE_CREATE_VULKAN_COMPUTE_QUEUE_BOOLEAN "SDL.gpu.device.create.vulkan.compute_queue"
++
+ 
+ /* State Creation */
+ 
+@@ -2851,6 +2895,24 @@
+ #define SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_STENCIL_NUMBER  "SDL.gpu.texture.create.d3d12.clear.stencil"
+ #define SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING                 "SDL.gpu.texture.create.name"
+ 
++/*
++ * Nightjar patch (Vulkan interop): `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_NUMBER`
++ * wraps an existing VkImage of the device (a 2D color image with one level
++ * and layer, created with at least the usages the texture's usage implies
++ * plus TRANSFER_SRC and TRANSFER_DST) instead of creating one. SDL makes its
++ * views, never cycles, moves or frees the image, and does not transition it:
++ * whenever SDL uses it, it must be in the layout of the texture's default
++ * usage (SHADER_READ_ONLY_OPTIMAL for a sampler texture), and SDL leaves it
++ * there. The image must outlive the texture and every command that used it.
++ *
++ * Optional `SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_ASPECT_NUMBER` selects
++ * the VkImageAspectFlags (`VK_IMAGE_ASPECT_COLOR_BIT` or
++ * `VK_IMAGE_ASPECT_PLANE_0_BIT`..`PLANE_2_BIT`) used for its image views on
++ * a multi-planar VkImage; defaults to `VK_IMAGE_ASPECT_COLOR_BIT`.
++ */
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_NUMBER         "SDL.gpu.texture.create.vulkan.image"
++#define SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_ASPECT_NUMBER  "SDL.gpu.texture.create.vulkan.image_aspect"
++
+ /**
+  * Creates a buffer object to be used in graphics or compute workflows.
+  *
+--- a/src/gpu/vulkan/SDL_gpu_vulkan.c
++++ b/src/gpu/vulkan/SDL_gpu_vulkan.c
+@@ -615,6 +615,7 @@
+     VulkanTextureSubresource *subresources;
+ 
+     bool markedForDestroy; // so that defrag doesn't double-free
++    bool externalImage; // Nightjar patch: the app's VkImage, never freed or moved here
+     SDL_AtomicInt referenceCount;
+ };
+ 
+@@ -1105,6 +1106,8 @@
+     VkPhysicalDeviceVulkan13Features desiredVulkan13DeviceFeatures;
+ 
+     bool usesCustomVulkanOptions;
++    bool videoDecodeQueues; // Nightjar patch: SDL_PROP_GPU_DEVICE_CREATE_VULKAN_VIDEO_DECODE_QUEUES_BOOLEAN
++    bool computeQueue; // Nightjar patch: SDL_PROP_GPU_DEVICE_CREATE_VULKAN_COMPUTE_QUEUE_BOOLEAN
+ 
+     Uint32 additionalDeviceExtensionCount;
+     const char **additionalDeviceExtensionNames;
+@@ -1150,6 +1153,11 @@
+ 
+     Uint32 queueFamilyIndex;
+     VkQueue unifiedQueue;
++    Uint32 videoDecodeQueueFamilies; // Nightjar patch: families with one extra queue for the app
++    bool computeQueueAsked; // Nightjar patch: the app's compute queue (SDL_gpu.h)
++    Uint32 computeQueueFamily; // SDL_MAX_UINT32: none
++    Uint32 computeQueueIndex;
++    VkQueue computeQueue;
+ 
+     VulkanCommandBuffer **submittedCommandBuffers;
+     Uint32 submittedCommandBufferCount;
+@@ -3154,7 +3162,7 @@
+             NULL);
+     }
+ 
+-    if (texture->image) {
++    if (texture->image && !texture->externalImage) {
+         renderer->vkDestroyImage(
+             renderer->logicalDevice,
+             texture->image,
+@@ -5808,6 +5816,31 @@
+     imageCreateInfo.pQueueFamilyIndices = NULL;
+     imageCreateInfo.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+ 
++    // Nightjar patch: wrap the app's image (no memory of ours, so defrag never moves it).
++    if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_NUMBER)) {
++        if (createinfo->type != SDL_GPU_TEXTURETYPE_2D || layerCount != 1 || createinfo->num_levels != 1 ||
++            createinfo->sample_count != SDL_GPU_SAMPLECOUNT_1 || (texture->aspectFlags & ~VK_IMAGE_ASPECT_COLOR_BIT)) {
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            SET_STRING_ERROR_AND_RETURN("A wrapped Vulkan image must be a 2D color texture with one level, layer and sample", NULL);
++        }
++        texture->image = (VkImage)(uintptr_t)SDL_GetNumberProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_NUMBER, 0);
++        texture->externalImage = true;
++        if (texture->image == VK_NULL_HANDLE) {
++            VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++            SET_STRING_ERROR_AND_RETURN("The wrapped Vulkan image is null", NULL);
++        }
++        if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_ASPECT_NUMBER)) {
++            Sint64 aspectProp = SDL_GetNumberProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_VULKAN_IMAGE_ASPECT_NUMBER, 0);
++            if (aspectProp != VK_IMAGE_ASPECT_COLOR_BIT &&
++                aspectProp != VK_IMAGE_ASPECT_PLANE_0_BIT &&
++                aspectProp != VK_IMAGE_ASPECT_PLANE_1_BIT &&
++                aspectProp != VK_IMAGE_ASPECT_PLANE_2_BIT) {
++                VULKAN_INTERNAL_DestroyTexture(renderer, texture);
++                SET_STRING_ERROR_AND_RETURN("A wrapped Vulkan image aspect must be COLOR or PLANE_0..2", NULL);
++            }
++            texture->aspectFlags = (VkImageAspectFlags)aspectProp;
++        }
++    } else {
+     vulkanResult = renderer->vkCreateImage(
+         renderer->logicalDevice,
+         &imageCreateInfo,
+@@ -5835,6 +5868,7 @@
+     }
+ 
+     texture->usedRegion->vulkanTexture = texture; // lol
++    } // Nightjar patch: end of the image SDL creates
+ 
+     if (createinfo->usage & (SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)) {
+ 
+@@ -6952,7 +6986,7 @@
+         SDL_CopyProperties(createinfo->props, container->header.info.props);
+     }
+ 
+-    container->canBeCycled = true;
++    container->canBeCycled = !texture->externalImage; // Nightjar patch: one image only
+     container->activeTexture = texture;
+     container->textureCapacity = 1;
+     container->textureCount = 1;
+@@ -6971,7 +7005,8 @@
+     // Let's transition to the default barrier state, because for some reason Vulkan doesn't let us do that with initialLayout.
+     // Only do this after "container" is set, so the texture
+     // is fully initialized before any Submit that could trigger defrag.
+-    {
++    // Nightjar patch: a wrapped image is in that state already, and its contents stay.
++    if (!texture->externalImage) {
+         VulkanCommandBuffer *barrierCommandBuffer = (VulkanCommandBuffer *)VULKAN_AcquireCommandBuffer((SDL_GPURenderer *)renderer);
+         VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+             renderer,
+@@ -11896,6 +11931,8 @@
+ 
+ static void VULKAN_INTERNAL_AddOptInVulkanOptions(SDL_PropertiesID props, VulkanRenderer *renderer, VulkanFeatures *features)
+ {
++    features->videoDecodeQueues = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_VIDEO_DECODE_QUEUES_BOOLEAN, false);
++    features->computeQueue = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_COMPUTE_QUEUE_BOOLEAN, false);
+     if (SDL_HasProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER)) {
+         SDL_GPUVulkanOptions *options = (SDL_GPUVulkanOptions *)SDL_GetPointerProperty(props, SDL_PROP_GPU_DEVICE_CREATE_VULKAN_OPTIONS_POINTER, NULL);
+         if (options) {
+@@ -12500,6 +12537,9 @@
+ 
+     VkDeviceQueueCreateInfo queueCreateInfo;
+     float queuePriority = 1.0f;
++    VkDeviceQueueCreateInfo queueCreateInfos[33]; // Nightjar patch: SDL's queue, the decode queues and the compute one
++    Uint32 queueCreateInfoCount = 1;
++    float queuePriorities[2] = { 1.0f, 1.0f }; // Nightjar patch: a family with SDL's queue and the compute one
+ 
+     queueCreateInfo.sType =
+         VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+@@ -12553,8 +12593,64 @@
+         deviceCreateInfo.pNext = NULL;
+     }
+     deviceCreateInfo.flags = 0;
+-    deviceCreateInfo.queueCreateInfoCount = 1;
+-    deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;
++    // Nightjar patch: one more queue in each video decode family for the app, and its compute
++    // queue (SDL_gpu.h).
++    queueCreateInfos[0] = queueCreateInfo;
++    renderer->videoDecodeQueueFamilies = 0;
++    renderer->computeQueueAsked = features->computeQueue;
++    renderer->computeQueueFamily = SDL_MAX_UINT32;
++    renderer->computeQueueIndex = 0;
++    if (features->videoDecodeQueues || features->computeQueue) {
++        Uint32 familyCount = 0;
++        Uint32 used[32];
++        VkQueueFamilyProperties *families;
++        renderer->vkGetPhysicalDeviceQueueFamilyProperties(renderer->physicalDevice, &familyCount, NULL);
++        families = SDL_stack_alloc(VkQueueFamilyProperties, familyCount);
++        renderer->vkGetPhysicalDeviceQueueFamilyProperties(renderer->physicalDevice, &familyCount, families);
++        SDL_zeroa(used);
++        if (renderer->queueFamilyIndex < 32) {
++            used[renderer->queueFamilyIndex] = 1;
++        }
++        for (i = 0; features->videoDecodeQueues && i < familyCount && i < 32; i += 1) {
++            if (i != renderer->queueFamilyIndex && (families[i].queueFlags & VK_QUEUE_VIDEO_DECODE_BIT_KHR)) {
++                queueCreateInfos[queueCreateInfoCount] = queueCreateInfo;
++                queueCreateInfos[queueCreateInfoCount].queueFamilyIndex = i;
++                queueCreateInfoCount += 1;
++                renderer->videoDecodeQueueFamilies |= 1u << i;
++                used[i] = 1;
++            }
++        }
++        // The compute queue as Nightjar's stream/pyrowave_sdk/queue.rs `compute_queue` picks it:
++        // a family with compute but not graphics first, then any compute family.
++        if (features->computeQueue) {
++            Uint32 pass, k;
++            for (pass = 0; pass < 2 && renderer->computeQueueFamily == SDL_MAX_UINT32; pass += 1) {
++                for (i = 0; i < familyCount && i < 32; i += 1) {
++                    if ((families[i].queueFlags & VK_QUEUE_COMPUTE_BIT) &&
++                        (pass == 1 || !(families[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) &&
++                        families[i].queueCount > used[i]) {
++                        renderer->computeQueueFamily = i;
++                        renderer->computeQueueIndex = used[i];
++                        break;
++                    }
++                }
++            }
++            if (renderer->computeQueueFamily != SDL_MAX_UINT32) {
++                for (k = 0; k < queueCreateInfoCount && queueCreateInfos[k].queueFamilyIndex != renderer->computeQueueFamily; k += 1) {
++                }
++                if (k == queueCreateInfoCount) {
++                    queueCreateInfos[k] = queueCreateInfo;
++                    queueCreateInfos[k].queueFamilyIndex = renderer->computeQueueFamily;
++                    queueCreateInfoCount += 1;
++                }
++                queueCreateInfos[k].queueCount = renderer->computeQueueIndex + 1;
++                queueCreateInfos[k].pQueuePriorities = queuePriorities;
++            }
++        }
++        SDL_stack_free(families);
++    }
++    deviceCreateInfo.queueCreateInfoCount = queueCreateInfoCount;
++    deviceCreateInfo.pQueueCreateInfos = queueCreateInfos;
+     deviceCreateInfo.enabledLayerCount = 0;
+     deviceCreateInfo.ppEnabledLayerNames = NULL;
+ 
+@@ -12655,9 +12751,15 @@
+     renderer->vkGetDeviceQueue(
+         renderer->logicalDevice,
+         renderer->queueFamilyIndex,
+         0,
+         &renderer->unifiedQueue);
+ 
++    // Nightjar patch: the app's compute queue (SDL_gpu.h).
++    renderer->computeQueue = VK_NULL_HANDLE;
++    if (renderer->computeQueueFamily != SDL_MAX_UINT32) {
++        renderer->vkGetDeviceQueue(renderer->logicalDevice, renderer->computeQueueFamily, renderer->computeQueueIndex, &renderer->computeQueue);
++    }
++
+     return 1;
+ }
+ 
+@@ -12948,6 +13050,20 @@
+     renderer->descriptorSetLayoutFetchLock = SDL_CreateMutex();
+     renderer->windowLock = SDL_CreateMutex();
+ 
++    // Nightjar patch: the handles an app needs to share this device (SDL_gpu.h).
++    SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_INSTANCE_POINTER, (void *)renderer->instance);
++    SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_PHYSICAL_DEVICE_POINTER, (void *)renderer->physicalDevice);
++    SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_DEVICE_POINTER, (void *)renderer->logicalDevice);
++    SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_POINTER, (void *)renderer->unifiedQueue);
++    SDL_SetNumberProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_FAMILY_INDEX_NUMBER, renderer->queueFamilyIndex);
++    SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_QUEUE_LOCK_POINTER, renderer->submitLock);
++    SDL_SetNumberProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_VIDEO_DECODE_QUEUE_FAMILIES_NUMBER, renderer->videoDecodeQueueFamilies);
++    if (renderer->computeQueueAsked) {
++        SDL_SetPointerProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_POINTER, (void *)renderer->computeQueue);
++        SDL_SetNumberProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_FAMILY_INDEX_NUMBER, renderer->computeQueue ? (Sint64)renderer->computeQueueFamily : -1);
++        SDL_SetNumberProperty(renderer->props, SDL_PROP_GPU_DEVICE_VULKAN_COMPUTE_QUEUE_INDEX_NUMBER, renderer->computeQueueIndex);
++    }
++
+     /*
+      * Create submitted command buffer list
+      */

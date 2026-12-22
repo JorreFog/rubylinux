@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_adaptive_quality">Qualidade adaptativa</string>
+    <string name="summary_adaptive_quality">Reduz automaticamente a resolução ou os FPS durante congestionamento, decodificação lenta ou aquecimento, e depois recupera. Requer suporte do host; indisponível com PyroWave.</string>
+    <string name="title_adaptive_quality_min_resolution">Resolução mínima</string>
+    <string name="summary_adaptive_quality_min_resolution">Menor resolução a que a Qualidade adaptativa pode chegar.</string>
+    <string name="title_adaptive_quality_min_fps">Taxa de quadros mínima</string>
+    <string name="summary_adaptive_quality_min_fps">Menor taxa de quadros a que a Qualidade adaptativa pode chegar.</string>
+    <string name="quality_off">Desativado</string>
+    <string name="quality_motion">Preservar movimento</string>
+    <string name="quality_detail">Preservar detalhes</string>
+    <string name="quality_battery">Prolongar a bateria</string>
+    <string name="quality_use_settings">Usar configurações do app</string>
+    <string name="quality_about">Como funciona</string>
+    <string name="quality_stream_help">Salvo para este PC. Movimento reduz primeiro a resolução; Detalhes reduz primeiro os FPS. Bateria limita o trabalho aos poucos a no máximo 60 FPS e 1080 pixels no lado curto, dentro dos seus limites mínimos. Codec, HDR e a escolha de tela permanecem como negociados.</string>
+    <string name="quality_unavailable">Qualidade adaptativa está desativada: este PC ou dispositivo não pode alterar resolução e taxa de quadros durante a transmissão.</string>
+    <string name="quality_request_failed">Qualidade adaptativa parou: o PC não conseguiu aplicar a nova resolução. Escolha outro modo na Central de controle.</string>
+    <string name="quality_status">Qualidade adaptativa: %1$s · %2$d × %3$d · meta %4$d FPS</string>
+</resources>

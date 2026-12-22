@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="console_title">Start</string>
+    <string name="console_section_favourites">Favoriten</string>
+    <string name="console_section_continue">Weiterspielen</string>
+    <string name="console_section_library">Bibliothek</string>
+    <string name="console_section_hosts">PCs</string>
+    <string name="console_hint_options">Optionen</string>
+    <string name="console_hint_open">Öffnen</string>
+    <string name="console_hint_key_ok">OK</string>
+    <string name="console_hint_key_hold_ok">OK halten</string>
+    <string name="console_hint_line">%1$s %2$s    %3$s %4$s</string>
+    <string name="console_favourite_add">Zu Favoriten hinzufügen</string>
+    <string name="console_favourite_remove">Aus Favoriten entfernen</string>
+    <string name="console_favourite_description">Favorit</string>
+    <string name="console_badge_running">Läuft</string>
+    <string name="console_badge_suspended">Pausiert</string>
+    <string name="console_card_on_host">Auf %1$s</string>
+    <string name="console_card_on_hosts">Auf %1$d PCs</string>
+    <string name="console_host_games">Spiele: %1$d</string>
+    <string name="console_host_saved_games">Offline. Gespeicherte Spiele: %1$d</string>
+    <string name="console_host_offline">Offline</string>
+    <string name="console_host_no_library">Spiele noch nicht geladen</string>
+    <string name="console_empty_title">Noch keine PCs</string>
+    <string name="console_empty_body">Koppel Nightjar mit einem PC, um hier seine Spiele zu sehen.</string>
+    <string name="console_empty_open_hosts">Zu den PCs</string>
+    <string name="console_detail_profile">Stream-Einstellungen</string>
+    <string name="console_detail_replaces">%1$s läuft. Wenn du dieses Spiel startest, wird es beendet.</string>
+    <string name="console_profile_values">%1$d × %2$d, %3$d FPS, %4$s Mbps</string>
+    <string name="console_profile_main">Haupteinstellungen</string>
+    <!-- tv-redesign-4 -->
+    <string name="console_row_recent">Zuletzt gespielt</string>
+    <string name="console_row_other">Andere Apps</string>
+    <string name="console_row_unadded">Auf deinen PCs, nicht hinzugefügt</string>
+    <string name="console_chip_not_installed">Nicht installiert</string>
+    <string name="console_chip_not_added">Nicht hinzugefügt</string>
+    <string name="console_add_on_pc">Am PC hinzufügen</string>
+    <string name="console_adding">%1$s wird hinzugefügt …</string>
+    <string name="console_add_failed">%1$s konnte nicht hinzugefügt werden</string>
+    <string name="console_detail_not_installed">Nicht installiert auf %1$s</string>
+    <string name="console_detail_not_launchable">%1$s kann dieses Spiel nicht starten</string>
+    <string name="console_filter_all">Alle</string>
+    <string name="console_filter_installed">Installiert</string>
+    <string name="console_all_games_title">Alle Spiele</string>
+    <string name="console_all_games_empty">Mit diesem Filter gibt es keine Spiele.</string>
+    <plurals name="console_all_tile_title">
+        <item quantity="one">%1$d Spiel</item>
+        <item quantity="other">Alle %1$d Spiele</item>
+    </plurals>
+    <plurals name="console_all_tile_description">
+        <item quantity="one">%1$s: %2$d Spiel</item>
+        <item quantity="other">%1$s: alle %2$d Spiele</item>
+    </plurals>
+    <plurals name="console_filter_description">
+        <item quantity="one">%1$s, %2$d Spiel</item>
+        <item quantity="other">%1$s, %2$d Spiele</item>
+    </plurals>
+    <!-- tv-redesign-5 -->
+    <string name="console_detail_installed">Installiert</string>
+    <string name="console_wake_and_play">PC aufwecken und spielen</string>
+    <string name="console_wake_waiting">Warte darauf, dass %1$s aufwacht…</string>
+    <string name="console_wake_timeout">%1$s ist nicht rechtzeitig aufgewacht. Prüfe, ob Wake-on-LAN eingerichtet ist, und versuche es erneut.</string>
+    <string name="console_choose_pc">Auf welchem PC spielen?</string>
+    <string name="pc_status_online">Online</string>
+    <string name="pc_status_not_paired">Nicht gekoppelt</string>
+    <string name="pc_action_wake">Aufwecken</string>
+    <string name="console_filter_only_pc">Unter „Start“ nur diesen PC zeigen</string>
+    <string name="console_filter_all_pcs">Unter „Start“ alle PCs zeigen</string>
+    <string name="console_empty_wake_pc">Aufwecken</string>
+    <string name="console_pc_off_body">Prüfe, ob der PC wach und verbunden ist und die Streaming-App läuft.</string>
+    <string name="console_pc_off_title">PC nicht erreichbar</string>
+    <string name="console_host_cached_games">Gespeicherte Spiele: %1$d</string>
+</resources>

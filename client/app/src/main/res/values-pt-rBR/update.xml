@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="host_update_available">Atualização do Rubylight %1$s disponível</string>
+    <string name="host_update_stream_notice">O Rubylight %1$s está disponível. Atualize-o na aba Manutenção do Rubylight.</string>
+    <string name="update_stream_notice">O Nightjar %1$s está disponível. Abra as configurações do Nightjar para atualizar.</string>
+    <string name="title_check_updates">Verificar atualizações automaticamente</string>
+    <string name="summary_check_updates">Verifica atualizações automaticamente ao iniciar sem instalar nada sozinho.</string>
+    <string name="title_check_updates_now">Verificar atualizações agora</string>
+    <string name="summary_check_updates_now">Verifica imediatamente se há uma versão mais nova do Nightjar.</string>
+    <string name="update_up_to_date">Você já tem a versão mais recente</string>
+    <string name="update_check_failed">Não foi possível verificar atualizações</string>
+    <string name="update_available_title">Atualização disponível</string>
+    <string name="update_available_message">A versão %1$s está disponível. Você tem a %2$s.</string>
+    <string name="update_action_update">Atualizar</string>
+    <string name="update_action_later">Depois</string>
+    <string name="update_action_skip">Ignorar esta versão</string>
+    <string name="update_allow_title">Permitir instalações</string>
+    <string name="update_allow_message">O Android precisa da sua permissão para este app instalar atualizações. Ative-a, volte e toque em Atualizar novamente.</string>
+    <string name="update_allow_open">Abrir configurações</string>
+    <string name="update_downloading_title">Baixando a versão %1$s</string>
+    <string name="update_downloading">Iniciando o download…</string>
+    <string name="update_progress">%1$s de %2$s</string>
+    <string name="update_error_title">Falha na atualização</string>
+    <string name="update_error_no_apk">Esta versão não tem download para este dispositivo.</string>
+    <string name="update_error_no_checksums">Esta versão não tem arquivo de checksums, então o download não pode ser verificado. Nada foi instalado.</string>
+    <string name="update_error_checksum_missing">O arquivo de checksums não lista este download. Nada foi instalado.</string>
+    <string name="update_error_checksum_mismatch">O download não corresponde ao checksum e foi excluído. Nada foi instalado.</string>
+    <string name="update_error_download">O download falhou. Verifique sua conexão e tente novamente.</string>
+    <string name="update_error_install_start">Não foi possível iniciar a atualização.</string>
+    <string name="update_error_install">Não foi possível instalar a atualização: %1$s</string>
+    <string name="update_error_install_blocked">O Android não abriu a tela de instalação. Tente a atualização novamente.</string>
+    <string name="host_update_pill">Atualizar %1$s</string>
+    <string name="host_update_pill_a11y">Atualizar o aplicativo de transmissão em %1$s para %2$s</string>
+    <string name="host_update_stream_notice_in_app">O Rubylight %1$s está disponível. Atualize pela Central de controle ou pelo cartão do PC.</string>
+    <string name="host_update_stream_action">Atualizar host para %1$s</string>
+    <string name="host_update_stream_detail">Encerra a transmissão e reinicia o aplicativo de transmissão do PC</string>
+    <string name="host_update_stream_confirm">Isso encerra sua transmissão e reinicia o aplicativo de transmissão do PC para instalar a versão %1$s.</string>
+</resources>

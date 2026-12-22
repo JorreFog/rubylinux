@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_display">Дисплей і зображення</string>
+    <string name="settings_display_adaptive">Змінна частота оновлення</string>
+    <string name="settings_display_no_upscaling">Без масштабування</string>
+    <string name="settings_section_audio">Звук</string>
+    <string name="settings_section_streaming">Трансляція</string>
+    <string name="settings_section_streaming_summary">Оверлей, картинка в картинці та відновлення мережі</string>
+    <string name="settings_category_refresh">Частота оновлення</string>
+    <string name="settings_category_image">Зображення</string>
+    <string name="settings_category_pc_display">Дисплей ПК</string>
+    <string name="settings_category_usb">USB</string>
+    <string name="settings_category_keyboard">Клавіатура</string>
+    <string name="settings_category_diagnostics">Діагностика</string>
+    <string name="settings_needs_host_support">Потрібна підтримка ПК</string>
+    <string name="settings_help_summary">Посібник із налаштування, інструкції зі сполучення та типові рішення.</string>
+    <string name="settings_latency_benchmark_summary">Перевірити локальну затримку декодування та відображення відео на цьому пристрої без під’єднання до ПК.</string>
+    <string name="upscaling_hdr_short">Не використовується з HDR</string>
+    <string name="upscaling_pyrowave_short">PyroWave використовує SGSR</string>
+    <string name="settings_touch_mode_help">Трекпад: перетягуйте для руху курсора, торкніться для клацання.\nТрекпад (жести тачпада): додає перетягування подвійним дотиком, прокручування двома пальцями та інерцію.\nПряме керування мишею: клацає там, де ви торкаєтеся.\nМультитач: надсилає нативне сенсорне введення (без підтримки переходить на «Пряме керування мишею»).\nЛокальний курсор: малює локальний вказівник, що стежить за пальцем; торкніться для клацання.\nСенсор вимкнено: ігнорує дотики під час гри з контролером.</string>
+    <string name="resolution_screen">Розмір екрана (%1$s)</string>
+    <string name="resolution_screen_cutout">Розмір екрана без вирізу камери (%1$s)</string>
+    <string name="resolution_screen_portrait">Розмір екрана, портретна (%1$s)</string>
+    <string name="resolution_screen_cutout_portrait">Розмір екрана, портретна, без вирізу камери (%1$s)</string>
+    <string name="fps_screen">Частота оновлення екрана (%1$d FPS)</string>
+    <string name="resolution_screen_percent">%1$s розміру екрана (%2$s)</string>
+</resources>
