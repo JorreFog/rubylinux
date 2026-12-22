@@ -14,6 +14,7 @@
 #include <linux/fs.h>
 #include <linux/jhash.h>
 #include <linux/module.h>
+#include <linux/nospec.h>
 #include <linux/poll.h>
 #include <linux/slab.h>
 #include <linux/sync_file.h>
@@ -305,6 +306,9 @@ static void display_unplug(struct rvd_display *display)
 	if (!display->plugged)
 		return;
 	display->plugged = false;
+	/* grace_expired() may be the caller; then it is not pending any more. */
+	if (!display->owned && cancel_delayed_work(&display->grace))
+		rvd_display_put(display);
 	display->user->displays--;
 	display->user = NULL;
 
@@ -465,13 +469,12 @@ void rvd_unplug_all(struct rvd_device *rvd)
 	for (u32 i = 0; i < RVD_SLOTS; i++) {
 		struct rvd_display *display = rvd->slots[i].display;
 
-		if (!display)
-			continue;
-		if (!display->owned && cancel_delayed_work(&display->grace))
-			rvd_display_put(display);
-		display_unplug(display);
+		if (display)
+			display_unplug(display);
 	}
 	mutex_unlock(&rvd->lock);
+	/* An expiry that waited for the lock */
+	flush_workqueue(rvd->grace);
 }
 
 /* What userspace sends */
@@ -642,7 +645,7 @@ static long dispatch(const struct rvd_ioctl *table, unsigned int entries, void *
 
 	if (_IOC_TYPE(cmd) != RVD_IOC_MAGIC || _IOC_NR(cmd) >= entries)
 		return -ENOTTY;
-	ioctl = &table[_IOC_NR(cmd)];
+	ioctl = &table[array_index_nospec(_IOC_NR(cmd), entries)];
 	if (!ioctl->func || _IOC_DIR(cmd) != _IOC_DIR(ioctl->cmd))
 		return -ENOTTY;
 	ksize = _IOC_SIZE(ioctl->cmd);
@@ -1383,7 +1386,8 @@ static int display_release(struct inode *inode, struct file *file)
 	if (display->plugged && display->grace_ms) {
 		display->grace_end_ns = ktime_get_ns() + display->grace_ms * NSEC_PER_MSEC;
 		kref_get(&display->ref);
-		schedule_delayed_work(&display->grace, msecs_to_jiffies(display->grace_ms));
+		queue_delayed_work(rvd->grace, &display->grace,
+				   msecs_to_jiffies(display->grace_ms));
 	} else if (display->plugged) {
 		display_unplug(display);
 		unplug = true;
@@ -1565,7 +1569,7 @@ static int ioctl_create(void *context, void *arg, struct rvd_fds *fds)
 	struct rvd_device *rvd = context;
 	struct rvd_create *io = arg;
 	struct rvd_display *display, *old;
-	struct rvd_slot *slot, *left = NULL;
+	struct rvd_slot *slot, *left = NULL, *picked = NULL;
 	u64 now = ktime_get_ns();
 	bool hotplug = true;
 	struct rvd_user *user;
@@ -1634,6 +1638,7 @@ static int ioctl_create(void *context, void *arg, struct rvd_fds *fds)
 			ret = PTR_ERR(slot);
 			goto err_unlock;
 		}
+		picked = slot;
 		display->slot = slot;
 		display->id = ++rvd->next_id;
 		display->generation = ++rvd->next_generation;
@@ -1674,6 +1679,9 @@ err_unlock:
 	mutex_unlock(&rvd->lock);
 	if (left)
 		rvd_hotplug(left);
+	/* The slot may have been cleared for this display. */
+	if (picked && picked != left)
+		rvd_hotplug(picked);
 	rvd_display_put(display);
 	return ret;
 }

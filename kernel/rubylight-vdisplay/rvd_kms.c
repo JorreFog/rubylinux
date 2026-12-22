@@ -1066,6 +1066,23 @@ static bool handover_early(struct rvd_slot *slot, struct drm_atomic_commit *stat
 	       dma_fence_is_signaled(cursor->fence);
 }
 
+/* If a flip never completed, its vblank must not find a freed framebuffer. */
+static void forget_old_fbs(struct drm_atomic_commit *state)
+{
+	struct drm_plane_state *old;
+	struct drm_plane *plane;
+	int i;
+
+	spin_lock_irq(&state->dev->event_lock);
+	for_each_old_plane_in_state(state, plane, old, i) {
+		struct rvd_flip *flip = &plane_to_slot(plane)->flip;
+
+		if (old->fb && flip->old_fb == to_rvd_fb(old->fb))
+			flip->old_fb = NULL;
+	}
+	spin_unlock_irq(&state->dev->event_lock);
+}
+
 static void commit_tail(struct drm_atomic_commit *state)
 {
 	struct drm_device *dev = state->dev;
@@ -1087,6 +1104,7 @@ static void commit_tail(struct drm_atomic_commit *state)
 
 	drm_atomic_helper_commit_hw_done(state);
 	drm_atomic_helper_wait_for_flip_done(dev, state);
+	forget_old_fbs(state);
 	drm_atomic_helper_cleanup_planes(dev, state);
 	drm_atomic_helper_commit_cleanup_done(state);
 	drm_atomic_commit_put(state);

@@ -159,19 +159,18 @@ void rvd_vblank_init(struct rvd_slot *slot)
 	slot->vblank.vrr_ns = NSEC_PER_SEC / 20;
 }
 
+/* Move the grid onto the anchor's, to its last vblank up to now. */
 static void align(struct rvd_vblank *v, u64 now)
 {
-	u32 n;
+	u64 period = v->period >> 32;
 
 	v->grid_ns = v->anchor_ns;
 	v->grid_frac = 0;
-	if (v->grid_ns > now) {
-		u64 back = div64_u64(v->grid_ns - now, v->period >> 32) + 1;
-
-		v->grid_ns -= back * (v->period >> 32);
-	}
-	n = grid_elapsed(v, now);
-	grid_advance(v, n);
+	if (v->grid_ns > now)
+		v->grid_ns -= (div64_u64(v->grid_ns - now, period) + 1) * period;
+	/* One step covers 2^32 periods, 49 days at 1000 Hz. */
+	while (now - v->grid_ns > period)
+		grid_advance(v, max(grid_elapsed(v, now), 1U));
 }
 
 /* The CRTC was switched on. Vblanks start with the first drm_crtc_vblank_get(). */

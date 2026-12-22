@@ -157,6 +157,12 @@ static int rvd_probe(struct platform_device *pdev)
 	ret = drmm_add_action_or_reset(&rvd->drm, release_workqueue, rvd->commits);
 	if (ret)
 		return ret;
+	rvd->grace = alloc_workqueue("rubylight-grace", WQ_UNBOUND, 0);
+	if (!rvd->grace)
+		return -ENOMEM;
+	ret = drmm_add_action_or_reset(&rvd->drm, release_workqueue, rvd->grace);
+	if (ret)
+		return ret;
 	ret = rvd_kms_init(rvd);
 	if (ret)
 		return ret;

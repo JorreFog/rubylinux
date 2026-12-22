@@ -308,6 +308,7 @@ struct rvd_device {
 	atomic64_t next_fb;
 	struct list_head users;
 	struct workqueue_struct *commits;
+	struct workqueue_struct *grace;
 	struct rvd_slot slots[RVD_SLOTS];
 };
 
