@@ -12,8 +12,10 @@ holder=$!
 sleep 1
 for spec in "$@"; do
 	test=${spec%@*}
-	args=()
+	# QEMU's 9p does not survive a suspend, which would lose the results.
+	args=(--run-subtest '*,!*suspend*')
 	[ "$test" = "$spec" ] || args=(--run-subtest "${spec#*@}")
+	"$dir/$test" --list-subtests > /dev/null 2>&1 || args=()
 	log=/tmp/igt/$(echo "$spec" | tr -c 'a-zA-Z0-9_\n' _).log
 	timeout ${IGT_TIMEOUT:-120} "$dir/$test" "${args[@]}" > "$log" 2>&1
 	status=$?

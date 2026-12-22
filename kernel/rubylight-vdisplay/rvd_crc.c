@@ -178,11 +178,27 @@ free:
 	return ret;
 }
 
+/* DRM keeps 128 entries for a reader. */
+#define MAX_FILL	32
+
 static void job_put(struct rvd_crc_job *job)
 {
 	rvd_frame_put(job->frame);
 	rvd_image_put(job->image);
 	memset(job, 0, sizeof(*job));
+}
+
+static bool same_picture(const struct rvd_crc_job *a, const struct rvd_crc_job *b)
+{
+	return a->frame == b->frame && a->image == b->image && a->cursor_x == b->cursor_x &&
+	       a->cursor_y == b->cursor_y;
+}
+
+static void add_entry(struct rvd_slot *slot, u32 count)
+{
+	u32 none = 0;
+
+	drm_crtc_add_crc_entry(&slot->crtc, true, count, slot->crc.valid ? &slot->crc.value : &none);
 }
 
 static void crc_work(struct work_struct *work)
@@ -200,33 +216,54 @@ static void crc_work(struct work_struct *work)
 	if (!job.frame)
 		return;
 
-	if (!crc->valid || job.frame != crc->last.frame || job.image != crc->last.image ||
-	    job.cursor_x != crc->last.cursor_x || job.cursor_y != crc->last.cursor_y)
+	/* The timer ran late: until this job's vblank the last picture was shown. */
+	if (crc->last.frame && !job.gap && job.first - crc->last.count <= MAX_FILL)
+		while (++crc->last.count != job.first)
+			add_entry(slot, crc->last.count);
+
+	if (!crc->valid || !same_picture(&job, &crc->last))
 		crc->valid = !compute(&job, &crc->value);
 	swap(crc->last, job);
 	job_put(&job);
-	drm_crtc_add_crc_entry(&slot->crtc, true, crc->last.count,
-			       crc->valid ? &crc->value : &(u32){ 0 });
+	if (crc->last.count - crc->last.first >= MAX_FILL)
+		crc->last.first = crc->last.count;
+	for (u32 count = crc->last.first; count != crc->last.count + 1; count++)
+		add_entry(slot, count);
 }
 
 /* From the vblank timer: note what is on the screen now. */
 void rvd_crc_vblank(struct rvd_slot *slot, u32 count)
 {
 	struct rvd_crc *crc = &slot->crc;
+	struct rvd_crc_job now = {};
 	unsigned long flags;
 
 	if (!READ_ONCE(crc->enabled))
 		return;
 	spin_lock_irqsave(&slot->lock, flags);
-	if (crc->enabled && !crc->queued && slot->scan.frame) {
-		crc->queued = true;
-		crc->pending.frame = rvd_frame_get(slot->scan.frame);
-		if (slot->scan.cursor_visible && slot->scan.image)
-			crc->pending.image = rvd_image_get(slot->scan.image);
-		crc->pending.cursor_x = slot->scan.cursor_x;
-		crc->pending.cursor_y = slot->scan.cursor_y;
-		crc->pending.count = count;
-		queue_work(slot->rvd->commits, &crc->work);
+	if (crc->enabled && slot->scan.frame) {
+		now.frame = slot->scan.frame;
+		if (slot->scan.cursor_visible)
+			now.image = slot->scan.image;
+		now.cursor_x = slot->scan.cursor_x;
+		now.cursor_y = slot->scan.cursor_y;
+		now.first = count;
+		now.count = count;
+		now.gap = crc->lost;
+		if (!crc->queued) {
+			rvd_frame_get(now.frame);
+			if (now.image)
+				rvd_image_get(now.image);
+			crc->pending = now;
+			crc->queued = true;
+			crc->lost = false;
+			queue_work(slot->rvd->commits, &crc->work);
+		} else if (!crc->lost && same_picture(&now, &crc->pending)) {
+			crc->pending.count = count;
+		} else {
+			/* More pictures than the work can keep up with; this one goes unreported. */
+			crc->lost = true;
+		}
 	}
 	spin_unlock_irqrestore(&slot->lock, flags);
 }
@@ -241,6 +278,7 @@ static void crc_stop(struct rvd_slot *slot)
 	spin_unlock_irqrestore(&slot->lock, flags);
 	cancel_work_sync(&crc->work);
 	crc->queued = false;
+	crc->lost = false;
 	job_put(&crc->pending);
 	job_put(&crc->last);
 	crc->valid = false;

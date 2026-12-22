@@ -188,14 +188,15 @@ struct rvd_crc_job {
 	struct rvd_frame *frame;
 	struct rvd_image *image;	/* NULL: no cursor */
 	s32 cursor_x, cursor_y;
-	u64 cursor_serial;
-	u32 count;			/* vblank */
+	u32 first, count;		/* shown from this vblank to that one */
+	bool gap;			/* another picture before it was never computed */
 };
 
 struct rvd_crc {
 	struct work_struct work;
 	bool enabled;
 	bool queued;
+	bool lost;			/* a picture came while pending was taken */
 	struct rvd_crc_job pending;
 	/* the work's */
 	struct rvd_crc_job last;
