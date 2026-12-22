@@ -35,6 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     drop(first);
     let (mut count, mut last, mut repeats, mut missed) = (0u32, 0u32, 0u32, 0u32);
+    let (mut fresh, mut last_seen) = (0u32, 0u32);
     let (mut ages, mut lags) = (Vec::new(), Vec::new());
     let end = Instant::now() + Duration::from_secs_f64(seconds);
     while let Some(frame) = capture.next(Some(end))? {
@@ -56,7 +57,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     missed += sequence - last - 1;
                 }
                 last = sequence;
-                ages.push(monotonic_ns().saturating_sub(stamp) as f64 / 1e6);
+                let age = (monotonic_ns() as f64 - stamp as f64) / 1e6;
+                if std::env::var_os("RL_RAW").is_some() {
+                    println!("{sequence} {age:.2}");
+                }
+                // Something may lie over the stamp for a moment, such as a viewer's hint.
+                if (-1.0..60_000.0).contains(&age) {
+                    ages.push(age);
+                }
+                fresh += u32::from(sequence != last_seen);
+                last_seen = sequence;
             }
         }
         std::thread::sleep(Duration::from_millis(hold));
@@ -78,8 +88,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     report("age of the picture when it arrives", &mut ages);
     report("arrival after the compositor's time", &mut lags);
     println!(
-        "{:.1} pictures/s, {repeats} repeated, {missed} missed",
-        f64::from(count) / seconds
+        "{:.1} pictures/s, {:.1} new, {repeats} repeated, {missed} missed",
+        f64::from(count) / seconds,
+        f64::from(fresh) / seconds
     );
     Ok(())
 }
