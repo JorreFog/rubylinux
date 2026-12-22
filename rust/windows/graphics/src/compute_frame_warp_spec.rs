@@ -1,6 +1,9 @@
 //! Frame Warp compute shader constants, HUD buffer layout and root signature.
 
+#[cfg(windows)]
 use super::super::*;
+#[cfg(not(windows))]
+use anyhow::Result;
 use crate::capture::Pixel;
 
 /// The largest thumbnail: `butterpollo_media_policy::frame_warp::THUMBNAIL_WIDTH`
@@ -173,6 +176,7 @@ pub struct MaskReadout {
 }
 
 /// Constants (b4), the capture's view (t0) and the words (u8).
+#[cfg(windows)]
 pub(super) fn root_signature(device: &ID3D12Device) -> Result<ID3D12RootSignature> {
     // SAFETY: `srv` and `parameters` outlive the serialize call that reads them, and the slice
     // covers exactly the blob's GetBufferSize bytes while `blob` is alive.

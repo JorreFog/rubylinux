@@ -10,6 +10,7 @@
 //! open is an error, never a switch to another one.
 #![cfg(target_os = "linux")]
 
+pub mod audio;
 mod ffi;
 #[cfg(test)]
 mod tests;

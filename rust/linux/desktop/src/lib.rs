@@ -4,6 +4,7 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod wayland;
+pub mod windows;
 mod x11;
 
 pub use wayland::connect;
