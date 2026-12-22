@@ -1,0 +1,648 @@
+//! Nightjar's own microphone echo canceller (`com.limelight.binding.audio.EchoCanceller`):
+//! WebRTC's AEC3 through sonora, a pure-Rust port of WebRTC's audio processing
+//! (BSD-3-Clause, Copyright the WebRTC project authors and the sonora contributors,
+//! https://github.com/dignifiedquire/sonora), fed with the stream's sound as the renderer hands
+//! it to the output.
+//!
+//! Android's AcousticEchoCanceler only hears what the device routes into its echo reference,
+//! and on some phones that leaves the stream's game-usage output out (issue 56). This one
+//! hears exactly what Nightjar plays, on whichever output path.
+//!
+//! The renderer's thread only queues a mono copy ([`Canceller::reference`]). The microphone's
+//! thread hands the queued sound to AEC3 before each of its frames ([`Canceller::process`]), so
+//! render and capture reach AEC3 interleaved and from one thread.
+
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicI64, Ordering};
+
+use jni::JNIEnv;
+use jni::objects::{JClass, JShortArray};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jint, jintArray, jlong};
+use sonora::config::{EchoCanceller, HighPassFilter, MaxProcessingRate, Pipeline};
+use sonora::{AudioProcessing, Config, StreamConfig};
+
+use crate::slab::{Slab, lock};
+
+/// The rate of the stream's sound and of the microphone.
+pub const RATE: usize = 48_000;
+/// AEC3's frame, 10 ms.
+pub const FRAME: usize = RATE / 100;
+/// Sound queued beyond this means the microphone stopped reading (muted, reopening): the
+/// oldest is dropped, it can never be in a frame read later.
+const MAX_QUEUED: usize = RATE / 5;
+/// From a sound's hand-off to the output to its echo in a read frame, beyond the output's own
+/// queue: the device's buffers on both sides. AEC3 finds the delay itself; this only starts it near.
+const DEVICE_DELAY_MS: i32 = 20;
+
+struct Reference {
+    queued: VecDeque<i16>,
+    /// The output's queue ahead of the newest sound, in ms.
+    output_ms: i32,
+    /// Whether the renderer handed over any sound (passthrough plays none it can hear).
+    heard: bool,
+}
+
+struct Processing {
+    apm: AudioProcessing,
+    render: Vec<i16>,
+    scratch: Vec<i16>,
+}
+
+pub struct Canceller {
+    processing: Mutex<Processing>,
+    reference: Mutex<Reference>,
+}
+
+impl Default for Canceller {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Canceller {
+    pub fn new() -> Self {
+        let config = Config {
+            // The voice keeps its full band; 32 kHz would cut it at 16 kHz.
+            pipeline: Pipeline {
+                maximum_internal_processing_rate: MaxProcessingRate::Rate48kHz,
+                ..Default::default()
+            },
+            high_pass_filter: Some(HighPassFilter::default()),
+            echo_canceller: Some(EchoCanceller::default()),
+            ..Default::default()
+        };
+        let stream = StreamConfig::new(RATE as u32, 1);
+        let apm = AudioProcessing::builder()
+            .config(config)
+            .capture_config(stream)
+            .render_config(stream)
+            .build();
+        Self {
+            processing: Mutex::new(Processing {
+                apm,
+                render: Vec::with_capacity(MAX_QUEUED),
+                scratch: vec![0; FRAME],
+            }),
+            reference: Mutex::new(Reference {
+                queued: VecDeque::with_capacity(MAX_QUEUED + FRAME * 8),
+                output_ms: 0,
+                heard: false,
+            }),
+        }
+    }
+
+    /// What the renderer just handed to the output: `pcm` interleaved with `channels` channels,
+    /// `output_ms` of the output's queue ahead of it. Kept as mono until the microphone reads.
+    pub fn reference(&self, pcm: &[i16], channels: usize, output_ms: i32) {
+        if channels == 0 {
+            return;
+        }
+        let total_frames = pcm.len() / channels;
+        if total_frames == 0 {
+            lock(&self.reference).output_ms = output_ms.max(0);
+            return;
+        }
+        // Any prefix beyond MAX_QUEUED would be drained immediately; skip downmixing it.
+        let keep_frames = total_frames.min(MAX_QUEUED);
+        let skip_frames = total_frames - keep_frames;
+        let active_pcm = &pcm[skip_frames * channels..(skip_frames + keep_frames) * channels];
+
+        if channels == 1 {
+            let mut reference = lock(&self.reference);
+            if keep_frames == MAX_QUEUED {
+                reference.queued.clear();
+            }
+            reference.queued.extend(active_pcm);
+            let excess = reference.queued.len().saturating_sub(MAX_QUEUED);
+            if excess > 0 {
+                reference.queued.drain(..excess);
+            }
+            reference.output_ms = output_ms.max(0);
+            reference.heard = true;
+            return;
+        }
+
+        // Downmix outside the reference mutex in stack chunks (960 frames = 20 ms @ 48 kHz)
+        // using constant-divisor specializations to avoid runtime integer division.
+        const CHUNK_FRAMES: usize = 960;
+        let mut stack = [0i16; CHUNK_FRAMES];
+        let mut remaining = active_pcm;
+        let mut first_chunk = true;
+        while !remaining.is_empty() {
+            let chunk_frames = (remaining.len() / channels).min(CHUNK_FRAMES);
+            let chunk_samples = chunk_frames * channels;
+            let (head, tail) = remaining.split_at(chunk_samples);
+            remaining = tail;
+            let mono = &mut stack[..chunk_frames];
+            downmix_to_mono(head, channels, mono);
+
+            let mut reference = lock(&self.reference);
+            if first_chunk && keep_frames == MAX_QUEUED {
+                reference.queued.clear();
+            }
+            first_chunk = false;
+            reference.queued.extend(&*mono);
+            let excess = reference.queued.len().saturating_sub(MAX_QUEUED);
+            if excess > 0 {
+                reference.queued.drain(..excess);
+            }
+            reference.output_ms = output_ms.max(0);
+            reference.heard = true;
+        }
+    }
+
+    /// Drops the queued sound: the microphone starts reading again after a pause, and what
+    /// played meanwhile is in none of its frames.
+    pub fn restart(&self) {
+        lock(&self.reference).queued.clear();
+    }
+
+    /// Takes the stream's sound out of one microphone frame in place. `pcm` is whole 10 ms
+    /// frames; anything else is left untouched and returns false.
+    pub fn process(&self, pcm: &mut [i16]) -> bool {
+        if pcm.is_empty() || !pcm.len().is_multiple_of(FRAME) {
+            return false;
+        }
+        let mut processing = lock(&self.processing);
+        let Processing {
+            apm,
+            render,
+            scratch,
+        } = &mut *processing;
+        let output_ms = {
+            let mut reference = lock(&self.reference);
+            let whole = reference.queued.len() / FRAME * FRAME;
+            render.clear();
+            render.extend(reference.queued.drain(..whole));
+            reference.output_ms
+        };
+        for frame in render.as_chunks::<FRAME>().0 {
+            // Only the analysis matters; the render output is not played.
+            let _ = apm.process_render_i16(frame, scratch);
+        }
+        // Clamped to AEC3's 0-500 ms; a clamp is no error here.
+        let _ = apm.set_stream_delay_ms(output_ms + DEVICE_DELAY_MS);
+        for frame in pcm.as_chunks_mut::<FRAME>().0 {
+            if apm.process_capture_i16(frame, scratch).is_err() {
+                return false;
+            }
+            frame.copy_from_slice(scratch);
+        }
+        true
+    }
+
+    /// AEC3's echo return loss enhancement in dB and its delay estimate in ms, once it has them,
+    /// and whether the renderer handed over any sound at all.
+    pub fn stats(&self) -> (Option<f64>, Option<i32>, bool) {
+        let heard = lock(&self.reference).heard;
+        let processing = lock(&self.processing);
+        let stats = processing.apm.statistics();
+        (stats.echo_return_loss_enhancement, stats.delay_ms, heard)
+    }
+}
+
+fn downmix_to_mono(pcm: &[i16], channels: usize, out: &mut [i16]) {
+    match channels {
+        2 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<2>().0) {
+                *dst = ((i32::from(frame[0]) + i32::from(frame[1])) / 2) as i16;
+            }
+        }
+        6 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<6>().0) {
+                let sum = i32::from(frame[0])
+                    + i32::from(frame[1])
+                    + i32::from(frame[2])
+                    + i32::from(frame[3])
+                    + i32::from(frame[4])
+                    + i32::from(frame[5]);
+                *dst = (sum / 6) as i16;
+            }
+        }
+        8 => {
+            for (dst, frame) in out.iter_mut().zip(pcm.as_chunks::<8>().0) {
+                let sum = i32::from(frame[0])
+                    + i32::from(frame[1])
+                    + i32::from(frame[2])
+                    + i32::from(frame[3])
+                    + i32::from(frame[4])
+                    + i32::from(frame[5])
+                    + i32::from(frame[6])
+                    + i32::from(frame[7]);
+                *dst = (sum / 8) as i16;
+            }
+        }
+        _ => {
+            let ch = channels as i32;
+            for (dst, frame) in out.iter_mut().zip(pcm.chunks_exact(channels)) {
+                let sum: i32 = frame.iter().map(|&s| i32::from(s)).sum();
+                *dst = (sum / ch) as i16;
+            }
+        }
+    }
+}
+
+static CANCELLERS: Slab<Canceller> = Slab::new();
+static ACTIVE_CANCELLER: AtomicI64 = AtomicI64::new(0);
+
+/// Feeds decoded host playback directly into the active canceller without copying through Java.
+pub(crate) fn tap_reference(pcm: &[i16], channels: usize, sample_rate: u32, output_ms: i32) {
+    if sample_rate != RATE as u32 || channels == 0 || pcm.is_empty() {
+        return;
+    }
+    let handle = ACTIVE_CANCELLER.load(Ordering::Acquire);
+    if handle <= 0 {
+        return;
+    }
+    if let Some(canceller) = CANCELLERS.get(handle) {
+        canceller.reference(pcm, channels, output_ms);
+    }
+}
+
+thread_local! {
+    static SCRATCH: RefCell<Vec<i16>> = const { RefCell::new(Vec::new()) };
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoCreate(
+    _: JNIEnv,
+    _: JClass,
+) -> jlong {
+    let handle = CANCELLERS.insert(Canceller::new());
+    if handle > 0 {
+        ACTIVE_CANCELLER.store(handle, Ordering::Release);
+    }
+    handle
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoReference(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    pcm: JShortArray,
+    length: jint,
+    channels: jint,
+    output_ms: jint,
+) {
+    let Some(canceller) = CANCELLERS.get(handle) else {
+        return;
+    };
+    if length <= 0
+        || channels <= 0
+        || !crate::bridge::array_len(&env, &pcm).is_some_and(|n| n >= length as usize)
+    {
+        return;
+    }
+    SCRATCH.with(|cell| {
+        let Ok(mut samples) = cell.try_borrow_mut() else {
+            return;
+        };
+        samples.resize(length as usize, 0);
+        if crate::bridge::read_shorts_unchecked(&env, &pcm, samples.as_mut_slice()) {
+            canceller.reference(samples.as_slice(), channels as usize, output_ms);
+        }
+    });
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoProcess(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+    pcm: JShortArray,
+    samples: jint,
+) -> jboolean {
+    let Some(canceller) = CANCELLERS.get(handle) else {
+        return JNI_FALSE;
+    };
+    if samples <= 0 || !crate::bridge::array_len(&env, &pcm).is_some_and(|n| n >= samples as usize)
+    {
+        return JNI_FALSE;
+    }
+    SCRATCH.with(|cell| {
+        let Ok(mut frame) = cell.try_borrow_mut() else {
+            return JNI_FALSE;
+        };
+        frame.resize(samples as usize, 0);
+        let done = crate::bridge::read_shorts_unchecked(&env, &pcm, frame.as_mut_slice())
+            && canceller.process(frame.as_mut_slice())
+            && crate::bridge::write_shorts_unchecked(&env, &pcm, frame.as_slice());
+        if done { JNI_TRUE } else { JNI_FALSE }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoRestart(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) {
+    if let Some(canceller) = CANCELLERS.get(handle) {
+        canceller.restart();
+    }
+}
+
+/// `{ERLE in tenths of a dB, delay in ms}`, -1 for what AEC3 has not estimated yet.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoStats(
+    env: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) -> jintArray {
+    let (erle, delay, heard) = CANCELLERS
+        .get(handle)
+        .map_or((None, None, false), |c| c.stats());
+    // {ERLE measured, ERLE in tenths of a dB (negative when it added echo), delay or -1, heard}.
+    let erle = erle.filter(|value| value.is_finite());
+    let values = [
+        jint::from(erle.is_some()),
+        erle.map_or(0, |value| (value * 10.0).round() as jint),
+        delay.unwrap_or(-1),
+        jint::from(heard),
+    ];
+    crate::bridge::new_int_array(&env, &values)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_limelight_nvstream_jni_NightjarJni_echoDestroy(
+    _: JNIEnv,
+    _: JClass,
+    handle: jlong,
+) {
+    let _ = ACTIVE_CANCELLER.compare_exchange(handle, 0, Ordering::AcqRel, Ordering::Acquire);
+    CANCELLERS.remove(handle);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A deterministic noise generator: broadband like music, repeatable.
+    struct Noise(u64);
+    impl Noise {
+        fn next(&mut self) -> f64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((self.0 >> 33) as f64 / (1u64 << 31) as f64) * 2.0 - 1.0
+        }
+    }
+
+    fn energy(pcm: &[i16]) -> f64 {
+        pcm.iter()
+            .map(|&s| f64::from(s) * f64::from(s))
+            .sum::<f64>()
+            / pcm.len().max(1) as f64
+    }
+
+    fn db(ratio: f64) -> f64 {
+        10.0 * ratio.log10()
+    }
+
+    /// Runs `seconds` of stereo game sound through the reference and its echo (delayed by
+    /// `delay_ms` behind the hand-off, scaled by `gain`) plus `near` through the microphone,
+    /// in 20 ms microphone frames with the renderer's 10 ms writes between them. Returns the
+    /// microphone's input and output over the last second.
+    fn run(
+        seconds: usize,
+        delay_ms: usize,
+        gain: f64,
+        near: &dyn Fn(usize) -> f64,
+    ) -> (Vec<i16>, Vec<i16>) {
+        run_stalled(seconds, delay_ms, gain, near, (0, 0))
+    }
+
+    /// [`run`] with the renderer stalling: for `stall.1` of every `stall.0` microphone frames
+    /// its writes wait and then arrive at once, while the output's queue keeps the echo going.
+    fn run_stalled(
+        seconds: usize,
+        delay_ms: usize,
+        gain: f64,
+        near: &dyn Fn(usize) -> f64,
+        stall: (usize, usize),
+    ) -> (Vec<i16>, Vec<i16>) {
+        let canceller = Canceller::new();
+        let mut noise = Noise(56);
+        let total = seconds * RATE;
+        let game: Vec<i16> = (0..total).map(|_| (noise.next() * 6000.0) as i16).collect();
+        let delay = delay_ms * RATE / 1000;
+        let mic_frame = 2 * FRAME;
+        let (mut input, mut output) = (Vec::new(), Vec::new());
+        let mut waiting: Vec<Vec<i16>> = Vec::new();
+        for (index, start) in (0..total).step_by(mic_frame).enumerate() {
+            for half in [start, start + FRAME] {
+                waiting.push(
+                    game[half..half + FRAME]
+                        .iter()
+                        .flat_map(|&s| [s, s])
+                        .collect(),
+                );
+            }
+            if stall.0 == 0 || index % stall.0 >= stall.1 {
+                for stereo in waiting.drain(..) {
+                    canceller.reference(&stereo, 2, 40);
+                }
+            }
+            let mut frame: Vec<i16> = (start..start + mic_frame)
+                .map(|i| {
+                    let echo = if i >= delay {
+                        f64::from(game[i - delay]) * gain
+                    } else {
+                        0.0
+                    };
+                    (echo + near(i)).clamp(-32767.0, 32767.0) as i16
+                })
+                .collect();
+            let before = frame.clone();
+            assert!(canceller.process(&mut frame));
+            if start + mic_frame > total - RATE {
+                input.extend(before);
+                output.extend(frame);
+            }
+        }
+        (input, output)
+    }
+
+    #[test]
+    fn the_streams_sound_comes_out_of_the_microphone() {
+        // A loud echo 70 ms behind the hand-off, as a phone speaker next to its microphone.
+        let (input, output) = run(6, 70, 0.8, &|_| 0.0);
+        let removed = db(energy(&input) / energy(&output).max(1.0));
+        assert!(removed > 20.0, "only {removed:.1} dB of echo removed");
+    }
+
+    #[test]
+    fn a_renderer_that_stalls_still_has_its_sound_removed() {
+        // The network holds the stream's sound for 60 ms every second, then delivers it at once.
+        let (input, output) = run_stalled(6, 70, 0.8, &|_| 0.0, (50, 3));
+        let removed = db(energy(&input) / energy(&output).max(1.0));
+        assert!(removed > 20.0, "only {removed:.1} dB of echo removed");
+    }
+
+    #[test]
+    fn a_voice_with_nothing_playing_passes() {
+        let canceller = Canceller::new();
+        let tone =
+            |i: usize| (2.0 * std::f64::consts::PI * 300.0 * i as f64 / RATE as f64).sin() * 8000.0;
+        let mut kept = Vec::new();
+        let mut sent = Vec::new();
+        for start in (0..3 * RATE).step_by(2 * FRAME) {
+            let mut frame: Vec<i16> = (start..start + 2 * FRAME).map(|i| tone(i) as i16).collect();
+            let before = frame.clone();
+            assert!(canceller.process(&mut frame));
+            if start >= 2 * RATE {
+                sent.extend(before);
+                kept.extend(frame);
+            }
+        }
+        let change = db(energy(&kept) / energy(&sent));
+        assert!(change.abs() < 1.0, "the voice changed by {change:.1} dB");
+    }
+
+    #[test]
+    fn a_voice_over_the_echo_survives() {
+        let voice =
+            |i: usize| (2.0 * std::f64::consts::PI * 440.0 * i as f64 / RATE as f64).sin() * 6000.0;
+        let (_, output) = run(6, 70, 0.8, &|i| voice(i));
+        let voice_only: Vec<i16> = (5 * RATE..6 * RATE).map(|i| voice(i) as i16).collect();
+        let kept = db(energy(&output) / energy(&voice_only));
+        // Double talk: AEC3 suppresses some voice while the echo is loud, but never most of it.
+        assert!(kept > -10.0, "the voice dropped by {:.1} dB", -kept);
+    }
+
+    #[test]
+    fn a_microphone_that_stopped_reading_keeps_only_recent_sound() {
+        let canceller = Canceller::new();
+        assert!(!canceller.stats().2, "nothing handed over yet");
+        // A mono ramp: the newest MAX_QUEUED samples stay, the oldest go.
+        let second: Vec<i16> = (0..RATE).map(|i| (i % 30000) as i16).collect();
+        canceller.reference(&second, 1, 0);
+        {
+            let reference = canceller.reference.lock().unwrap();
+            assert_eq!(reference.queued.len(), MAX_QUEUED);
+            assert_eq!(reference.queued.front(), Some(&second[RATE - MAX_QUEUED]));
+            assert_eq!(reference.queued.back(), second.last());
+        }
+        assert!(canceller.stats().2);
+        canceller.restart();
+        assert!(canceller.reference.lock().unwrap().queued.is_empty());
+    }
+
+    #[test]
+    fn frames_that_are_not_whole_10_ms_are_left_alone() {
+        let canceller = Canceller::new();
+        let mut frame = vec![123i16; FRAME + 1];
+        assert!(!canceller.process(&mut frame));
+        assert!(frame.iter().all(|&s| s == 123));
+        assert!(!canceller.process(&mut []));
+    }
+
+    #[test]
+    fn the_reference_is_the_average_of_the_channels() {
+        let canceller = Canceller::new();
+        canceller.reference(&[100, 300, -50, -150, 7], 2, 12);
+        let reference = canceller.reference.lock().unwrap();
+        assert_eq!(
+            reference.queued.iter().copied().collect::<Vec<_>>(),
+            vec![200, -100]
+        );
+        assert_eq!(reference.output_ms, 12);
+    }
+
+    #[test]
+    fn downmix_specializations_match_scalar_division_across_channel_counts() {
+        for channels in [1usize, 2, 4, 6, 8, 12] {
+            let frames = 240;
+            let pcm: Vec<i16> = (0..frames * channels)
+                .map(|i| ((i as i32 * 997) % 65_535 - 32_767) as i16)
+                .collect();
+            let canceller = Canceller::new();
+            canceller.reference(&pcm, channels, 15);
+            let actual: Vec<i16> = canceller
+                .reference
+                .lock()
+                .unwrap()
+                .queued
+                .iter()
+                .copied()
+                .collect();
+            let expected: Vec<i16> = pcm
+                .chunks_exact(channels)
+                .map(|f| (f.iter().map(|&s| i32::from(s)).sum::<i32>() / channels as i32) as i16)
+                .collect();
+            assert_eq!(actual, expected, "channels={channels}");
+        }
+    }
+
+    #[test]
+    fn slab_handles_create_lookup_remove_and_reject_invalid_handles() {
+        let handle = CANCELLERS.insert(Canceller::new());
+        assert!(handle > 0);
+        assert!(CANCELLERS.get(handle).is_some());
+        assert!(CANCELLERS.remove(handle));
+        assert!(!CANCELLERS.remove(handle));
+        assert!(CANCELLERS.get(handle).is_none());
+        assert!(CANCELLERS.get(0).is_none());
+        assert!(CANCELLERS.get(-1).is_none());
+        assert!(!CANCELLERS.remove(0));
+        assert!(!CANCELLERS.remove(-1));
+    }
+
+    #[test]
+    fn active_canceller_tap_reference_feeds_canceller_without_jni_and_honors_lifecycle() {
+        let h1 = CANCELLERS.insert(Canceller::new());
+        assert!(h1 > 0);
+        ACTIVE_CANCELLER.store(h1, Ordering::Release);
+
+        // Mismatched sample rate or zero channels must be ignored harmlessly.
+        tap_reference(&[1000, -1000], 2, 44_100, 10);
+        tap_reference(&[1000, -1000], 0, RATE as u32, 10);
+
+        // Feeding 10ms at 48kHz stereo populates the canceller's reference queue directly.
+        let stereo_frame = vec![4000i16; FRAME * 2];
+        tap_reference(&stereo_frame, 2, RATE as u32, 12);
+        {
+            let c = CANCELLERS.get(h1).expect("active canceller");
+            let r = lock(&c.reference);
+            assert_eq!(r.queued.len(), FRAME);
+        }
+
+        // Removing an older handle must never clobber a newer active canceller.
+        let h2 = CANCELLERS.insert(Canceller::new());
+        ACTIVE_CANCELLER.store(h2, Ordering::Release);
+        let _ = ACTIVE_CANCELLER.compare_exchange(h1, 0, Ordering::AcqRel, Ordering::Acquire);
+        CANCELLERS.remove(h1);
+        assert_eq!(ACTIVE_CANCELLER.load(Ordering::Acquire), h2);
+
+        let _ = ACTIVE_CANCELLER.compare_exchange(h2, 0, Ordering::AcqRel, Ordering::Acquire);
+        CANCELLERS.remove(h2);
+        assert_eq!(ACTIVE_CANCELLER.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn poisoned_mutexes_recover_without_panicking() {
+        let canceller = std::sync::Arc::new(Canceller::new());
+        let poison_ref = std::sync::Arc::clone(&canceller);
+        let _ = std::thread::spawn(move || {
+            let _guard = poison_ref.reference.lock().unwrap();
+            panic!("simulated reference panic");
+        })
+        .join();
+        let poison_proc = std::sync::Arc::clone(&canceller);
+        let _ = std::thread::spawn(move || {
+            let _guard = poison_proc.processing.lock().unwrap();
+            panic!("simulated processing panic");
+        })
+        .join();
+
+        canceller.reference(&[100, 300], 2, 10);
+        assert!(canceller.stats().2);
+        let mut frame = vec![0i16; FRAME];
+        assert!(canceller.process(&mut frame));
+        canceller.restart();
+    }
+}

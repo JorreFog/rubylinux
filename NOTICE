@@ -1,0 +1,788 @@
+©2018 Valve Corporation. Steam and the Steam logo are trademarks and/or
+registered trademarks of Valve Corporation in the U.S. and/or other countries. All
+rights reserved.
+
+PyroWave
+
+Windows builds with PyroWave support ship libpyrowave-shared-1.dll, built from
+https://github.com/Themaister/pyrowave together with the parts of Granite
+(https://github.com/Themaister/Granite) and volk (https://github.com/zeux/volk) it
+links. All three are MIT licensed; their license texts are installed under
+licenses/pyrowave next to the application. The SDK is built with the patches in
+rust/codec-patches/pyrowave, two of them adapted from Punktfunk
+(https://git.unom.io/unom/punktfunk, Copyright (c) 2026 unom - Enrico Bühler,
+MIT OR Apache-2.0, used under MIT); the MIT notice is in rust/THIRD_PARTY.md.
+Patch 0006 (incremental-distortion rate allocation and band-weighted detail
+preservation) is ported from Nonary/Vibepollo (GPLv3), and Nightjar's decoder
+empty-detail-band skip optimization (0006-decoder-skip-empty-detail-bands.patch)
+is ported from Nonary/moonlight-qt (GPLv3). The negotiated capture-timing video
+header extension, capture-clock probes (0x5510/0x5511), <HostPlatform> serverinfo
+field, and client-selected Dolby AC-3 / E-AC-3 quality negotiation follow
+Nonary/Vibepollo, Nonary/vibeshine (PR #430), and Nonary/moonlight-qt (GPLv3).
+
+PyroWave Android renderer
+
+Nightjar's Android PyroWave renderer is adapted from
+joemossjr16/artemis-android-pyrowave (https://github.com/joemossjr16/artemis-android-pyrowave)
+at commit 387d3a5c, GPL-3.0: client/app/src/main/jni/pyrowave-renderer/pyrowave_device.cpp,
+pyrowave_hdr_timing.cpp, pyrowave_pipeline.cpp, pyrowave_present.cpp, pyrowave_probe.cpp,
+pyrowave_renderer.cpp and pyrowave_warp.cpp, pyrowave_renderer_internal.h and
+pyrowave_vulkan.h in the same folder, and PyroWaveDecoderRenderer.java
+(client/app/src/main/java/com/limelight/binding/video/PyroWaveDecoderRenderer.java).
+The shipped notice is in client/app/src/main/assets/pyrowave_notices.txt.
+
+Moonlight-X Vulkan renderer
+
+Nightjar's Vulkan renderer for MediaCodec streams is adapted from
+MoreOrLessSoftware/moonlight-android (https://github.com/MoreOrLessSoftware/moonlight-android)
+at commit 3e6665e7d192ac5e7f639f8f8172cda04701924e, GPL-3.0: the renderer files in
+client/app/src/main/jni/vulkan (including frame_pacer and present_scheduler) and
+VulkanRendererBridge.java (client/app/src/main/java/com/limelight/binding/video/VulkanRendererBridge.java),
+as client/app/src/main/jni/vulkan/SOURCE records. The shipped notice is in
+client/app/src/main/assets/pyrowave_notices.txt.
+
+KosmicKrisp and the Vulkan loader (Nightjar for macOS)
+
+Nightjar for macOS on Apple silicon bundles libvulkan_kosmickrisp.dylib, the
+KosmicKrisp Vulkan-on-Metal driver from Mesa 26.2.7 by LunarG and the Mesa
+contributors (MIT; https://archive.mesa3d.org/mesa-26.2.7.tar.xz), built by
+client/protocol/desktop-media/macos-vulkan.sh. It statically links SPIRV-Tools
+vulkan-sdk-1.4.357.0 (Apache-2.0; https://github.com/KhronosGroup/SPIRV-Tools), built
+against SPIRV-Headers vulkan-sdk-1.4.357.0 (Khronos MIT-style license;
+https://github.com/KhronosGroup/SPIRV-Headers). It also bundles libvulkan.1.dylib, the
+Khronos Vulkan loader vulkan-sdk-1.4.357.0 (Apache-2.0;
+https://github.com/KhronosGroup/Vulkan-Loader), and libpyrowave-shared.dylib, the
+PyroWave SDK with Granite and volk (MIT), with a build patch to Granite's
+util/timer.cpp so it builds on macOS (client/scripts/pyrowave-macos). The license texts
+are installed in Nightjar.app/Contents/Resources/Licenses and kept in
+third-party/licenses.
+
+FFmpeg
+
+Windows builds ship avcodec-62.dll and avutil-60.dll from FFmpeg 8.1.3
+(https://ffmpeg.org), built by rust/tools/build_ffmpeg.sh with nothing but the AC3
+and E-AC3 codecs. FFmpeg is licensed under the GNU Lesser General Public License 2.1
+or later. The host loads both libraries at run time and runs without them, so they
+can be replaced by another build of the same FFmpeg version. Their license text and
+build-info.txt (source checksum, configure line, compiler) are installed under
+licenses/ffmpeg next to the application. Source:
+https://ffmpeg.org/releases/ffmpeg-8.1.3.tar.xz.
+
+Foundation Sunshine
+
+The AMD encoder's opt-in treatment of the low-latency mode, the input queue size
+and the AV1 encoding latency mode (rust/core/media-policy/src/encoder_policy.rs), and the
+reasoning behind it, are derived from Foundation Sunshine: AlkaidLab/foundation-sunshine
+commit 3340d28 ("feat(amf): align AMD aggressive defaults with FFmpeg amfenc",
+AlkaidLab/foundation-sunshine#666) by qiin2333. The statistical video FEC driven by the
+client's loss reports (rust/core/media-policy/src/statistical_fec.rs) is ported from its
+src/streaming/fec.cpp and docs/dynamic-fec.zh-CN.md, and the split of the video budget
+between encoder and FEC (Session::encoder_bitrate in rust/core/session/src/session.rs) follows
+its src/video.cpp, both at commit 880f1ef. Both projects are licensed under GPLv3.
+
+The HDR10+ (SMPTE ST 2094-40) and HDR Vivid (CUVA 005.1) metadata writers, their
+statistics and scene-cut thresholds, and the HEVC SEI and AV1 metadata OBU splice
+(rust/core/media-policy/src/hdr_dynamic.rs) are ported in part from Foundation Sunshine commit
+880f1ef: video_hdr_metadata.h, video_hdr_metadata.cpp and video_hdr_bitstream.cpp.
+The GPU luminance statistics those writers take, the hdr_stats_cs compute shader
+(rust/windows/abi/src/shaders/color.hlsl) and its dispatch and readback
+(rust/windows/graphics/src/compute_hdr_stats.rs), follow Foundation Sunshine's
+hdr_luminance_analysis_cs.hlsl from the same commit. The HLG encoding curve, hlg in
+rust/windows/abi/src/shaders/color.hlsl, follows scRGBTo2100HLG, DisplayLinearToHLGScene
+and LinearToHLG in that commit's src_assets/windows/assets/shaders/directx/include/common.hlsl.
+
+HDR desktops streamed as SDR are converted with ITU-R BT.2446-1 Method B: method_b and
+limit_sdr_gamut in rust/windows/abi/src/shaders/color.hlsl, their CPU reference in
+rust/windows/graphics/src/color.rs and its test points are ported from MethodBScRgbToSdr
+and LimitSdrGamut (src_assets/windows/assets/shaders/directx/include/convert_linear_base.hlsl)
+and tests/unit/platform/windows/test_hdr_encoding.cpp in Foundation Sunshine commit 9d761ba
+(pull request 1387).
+
+The NVIDIA encoder's frame budget guard and its per-preset encode-time calibration
+(src/nvenc/frame_budget.cpp), its VBR rate control and bounds, the fixed split-encode
+strip counts and the slice-mode rule that keeps split encoding available, the codec
+check and spatial AQ by default (rust/core/media-policy/src/nvenc.rs, rust/windows/graphics/src/nvenc.rs)
+follow Foundation Sunshine's src/nvenc/. Its native YUV 4:4:4 path for NVENC (commit
+79423092eda6ccd011e58d04236c8f16e02765c5, src/nvenc/common_impl/ and the
+convert_yuv444_* shaders) was compared with LizardByte Sunshine's, where that path
+originates and from which Rubylight's is ported (see LizardByte Sunshine below).
+On 2026-12-21, RamazanKara's Rubylight (https://github.com/RamazanKara/Rubylight)
+restored the AMF and NVENC controls and adapted the NVENC rate control code to
+retain the configured VBR peak when the stream bitrate changes.
+
+The optional NVENC high refresh mode in rust/core/media-policy/src/nvenc.rs
+follows resolve_two_pass in AlkaidLab/foundation-sunshine, src/nvenc/frame_budget.cpp
+(commit 9a4542b42084c325a37f0565f40cf4bdc80f88e0, Foundation Sunshine authors, GPL-3.0).
+
+Per-app stream-menu commands (the app key menu-cmd with name, cmd and elevated,
+rust/core/input-policy/src/menu_commands.rs) follow Foundation Sunshine's menu commands
+(src/process.cpp, src/nvhttp/apps.cpp); the undo is Rubylight's.
+Settings backup and restore from the console and the tray
+(rust/core/session/src/settings_backup.rs, rust/host/stream/src/settings_backup.rs) follow
+Foundation Sunshine v2025.1011.143611's tray export, import and restore (pull
+request 248); the archive format and its checks are Rubylight's.
+
+The physical monitor privacy curtain (`WDA_EXCLUDEFROMCAPTURE` blank screen / poster overlay,
+rust/core/session/src/privacy_curtain.rs and rust/windows/display/src/privacy_curtain.rs) and
+one-click USB/IP Repair Doctor (rust/core/session/src/usbip_doctor.rs and
+rust/windows/io/src/usbip_doctor.rs) are independent Rust implementations inspired by
+AlkaidLab/foundation-sunshine (#1580, v2026.1125); stream-scoped Steam Big Picture
+(rust/core/session/src/steam_big_picture.rs) is inspired by Nonary/Vibepollo 2.23.1 and
+Nonary/vibeshine 2.22.0.
+AMD Direct Capture (capture = amd, rust/windows/graphics/src/capture/amd_direct.rs) follows
+its src/platform/windows/display_amd.cpp and the AFMF capture fixes in commits
+02d41dc (#151) and 804ad30 (#175): waiting for each present, the frame rate and the
+duplicated output.
+
+The virtual mouse with its choice of Automatic, Virtual mouse and Injection
+(mouse_mode, rust/core/input-policy/src/input_policy.rs; rust/core/input-policy/src/virtual_hid.rs and
+rust/windows/io/src/input/virtual_hid.rs and rust/windows/io/src/input/virtual_hid/) follows Foundation Sunshine's virtual mouse,
+which is a driver of its own; Rubylight's runs natively through its first-party UMDF2 VHF
+driver (with NKRO keyboard and Consumer Control HID descriptor layouts adapted from
+Nonary/libvirtualgamepad, MIT) and falls back cleanly to its USB/IP virtual device or
+SendInput. The touchpad input packets 0x55000009 and 0x5500000A and their feature flags
+(client/protocol/wire/src/input.rs) are Foundation Sunshine's, as Moonlight V+ sends them.
+Live bidirectional image and OS clipboard file sync (KIND_REF = 3, KIND_FILES = 4,
+KIND_FILE_CHUNK_REQ = 5, token-grouped compound text+image bursts, pixel-hash echo
+suppression, and Linux Wayland data-control) follows AlkaidLab/foundation-sunshine (#633,
+#1385) and qiin2333/moonlight-qt (#75, #211, #214, #306, #317, #335), both GPLv3.
+
+The per-application design of the NVIDIA image enhancements, the single pre-encode
+slot that RTX HDR takes first, and the scaled bilinear downsample proxy and
+matched-sample residual resolve pass through which RTX Video enhancement treats
+FP16 HDR and scaled SDR pictures (rust/core/media-policy/src/nvidia_enhance.rs,
+rust/host/stream/src/nvidia_enhance.rs, rust/windows/graphics/src/rtx_video.rs and
+rust/windows/abi/src/shaders/rtx_video.hlsl) follow Foundation Sunshine's
+src/platform/windows/image_enhancement/, including dlss_nr/hdr_filter.cpp. The NVIDIA component's design (rust/core/media-policy/src/nvidia_component.rs,
+rust/host/stream/src/nvidia_component.rs and rust/windows/graphics/src/nvidia_enhance.rs: NVIDIA's files
+trusted by digests in the host and kept apart from the adapter's build, fixed file roles
+in a fixed folder, a check before each load, installed only at the user's request)
+follows its docs/native_sideload_components.md, and the NGX adapter's set-up in rust/truehdr-runtime (NGX's
+data and feature paths, the device's multithread protection, the scratch-memory check
+and the 400 to 2000 nit peak) follows its
+src/platform/windows/image_enhancement/rtx_hdr/adapter/src/truehdr_adapter.cpp.
+Forcing NVIDIA's global Vertical sync on while a stream shows the virtual display
+(nvidia_virtual_display_vsync, rust/host/stream/src/radeon_session/release.rs) follows its
+nvenc_vdd_force_vsync (AlkaidLab/foundation-sunshine PR #1155, commit 04d9188, GPL-3.0).
+Copyright (c) Foundation Sunshine authors, GPL-3.0.
+
+mac-precision-touchpad
+
+The virtual precision touchpad's report layout (PrecisionTouchpad in
+rust/core/input-policy/src/virtual_hid/touchpad.rs) and the certification blob Windows
+asks precision touchpads for (PTP_CERTIFICATION_BLOB in
+rust/core/input-policy/src/virtual_hid/descriptors.rs) follow imbushuo's
+mac-precision-touchpad, AmtPtpDeviceSpiKm/Hid.h
+(https://github.com/imbushuo/mac-precision-touchpad). Copyright 2018 Bingxing Wang,
+MIT License; full text in third-party/licenses/mac-precision-touchpad-LICENSE.txt.
+
+LizardByte Sunshine
+
+The NVIDIA encoder's native YUV 4:4:4 path is ported from LizardByte Sunshine
+(https://github.com/LizardByte/Sunshine) commit
+ec2676b60bb8220a1807fc761bc2157e5e6dba63: the input formats, 8-bit AYUV written
+through an R8G8B8A8_UINT view and 10-bit as three R16_UINT planes stacked in one
+texture and copied through CUDA (src/nvenc/nvenc_utils.cpp, nvenc_d3d11_native.cpp,
+nvenc_d3d11_on_cuda.cpp, src/platform/windows/display_vram.cpp; rust/core/media-policy/src/nvenc.rs,
+rust/windows/graphics/src/gpu_color.rs), the conversion shaders' output layout
+(src_assets/windows/assets/shaders/directx/include/convert_yuv444_ps_base.hlsl and
+convert_yuv444_planar_vs.hlsl; yuv444_* in rust/windows/abi/src/shaders/color.hlsl), and
+the YUV 4:4:4 capability check (validate_encoder_capabilities in src/nvenc/nvenc_base.cpp;
+rust/windows/graphics/src/nvenc/config.rs). The dscp_tagging switch, on by default, that turns off the
+DSCP marks on video and audio (rust/core/media-policy/src/stream_policy.rs) follows LizardByte
+Sunshine pull request 6067. Copyright (c) LizardByte and the Sunshine contributors, GPL-3.0.
+
+The Dolby Vision profile 8.1 RPU writer (rust/core/media-policy/src/dovi.rs) follows the syntax,
+default values and L1 limits of the dolby_vision crate 3.4.0 of dovi_tool
+(https://github.com/quietvoid/dovi_tool, tag libdovi-3.4.0), Copyright (c) 2026
+quietvoid, MIT. The MIT terms are included in rust/THIRD_PARTY.md.
+
+Intel Video Processing Library
+
+The Quick Sync bindings use Intel's Video Processing Library headers in
+rust/windows/abi/include/vpl (https://github.com/intel/libvpl), Copyright
+(c) 2020 Intel Corporation, MIT. See third-party/licenses/libvpl-LICENSE.txt.
+
+Annex
+
+The Windows child desktop (rust/windows/io/src/workstation/desktop.rs,
+used by rust/probes/src/workstation/connect.rs)
+adapts the ActiveX session viewer from Rubylight's earlier port of Annex
+(https://github.com/mattxslv/annex), Copyright (c) 2026 mattxslv, with ocr1n's
+launcher rework (mattxslv/annex#2). The MIT terms are in
+third-party/licenses/annex-LICENSE.txt.
+
+Nucleus Co-op
+
+Background streaming and co-op (rust/core/session/src/nucleus/, rust/windows/io/src/nucleus/)
+launch games through Nucleus Co-op (https://github.com/SplitScreen-Me/splitscreenme-nucleus)
+by SplitScreen.Me, GPL-3.0 licensed, which includes ProtoInput by Ilyaki, MIT
+licensed. Rubylight neither bundles nor downloads them: the user downloads
+Nucleus Co-op 2.4.2 from its GitHub release and chooses its folder, whose
+NucleusCoop.exe the host checks by size and SHA-256. Game handlers come from Nucleus Co-op's
+handler hub and are the user's own content.
+
+InputPlumber and SDL
+
+The virtual Steam Deck controller (rust/core/input-policy/src/steam_deck.rs) uses the Steam Deck's
+HID report descriptors and the feature-report replies Steam expects as captured by
+InputPlumber (https://github.com/ShadowBlip/InputPlumber, GPLv3), and the input
+report layout and button bits from SDL's SDL_hidapi_steamdeck.c and
+controller_structs.h (https://github.com/libsdl-org/SDL, zlib license).
+
+VIIPER, Solstice and SDL (Switch 2 Pro Controller)
+
+The virtual Switch 2 Pro Controller (rust/core/input-policy/src/switch2.rs) follows libVIIPER's
+device/ns2pro by Alia5 (https://github.com/Alia5/VIIPER, GPL-3.0, commit 20aa112) for
+its USB descriptors, input reports and bulk command replies, Solstice by Luiz Filipe
+Bandeira and contributors (https://github.com/eqnx-emu/Solstice, GPL-3.0) for its
+button and motion mapping, and SDL 3's SDL_hidapi_switch2.c
+(https://github.com/libsdl-org/SDL, zlib license, Copyright (C) 1997-2026 Sam
+Lantinga) for the axis scales, stick calibration, the initialisation SDL sends, HD
+rumble and motion timestamps.
+
+SDL (Android controller reports)
+
+Nightjar Android's DualSense and Switch Pro report layouts are adapted from SDL:
+DualSenseReport.java (client/app/src/main/java/com/limelight/binding/input/driver/DualSenseReport.java)
+from SDL_hidapi_ps5.c, and SwitchProReport.java
+(client/app/src/main/java/com/limelight/binding/input/driver/SwitchProReport.java) from
+SDL_hidapi_switch.c (https://github.com/libsdl-org/SDL, zlib license, Copyright (C) 1997-2026
+Sam Lantinga). Their in-file notices keep the SDL terms.
+
+DS4Windows and Foundation Sunshine (DSU motion server)
+
+The DSU (cemuhook) motion server (rust/core/input-policy/src/dsu.rs, rust/host/stream/src/dsu.rs) follows
+the protocol of DS4Windows' UdpServer.cs (https://github.com/schmaldeo/DS4Windows,
+GPL-3.0, Jays2Kings, Ryochan7, schmaldeo and contributors). Its settings
+(enable_dsu_server, dsu_server_port) and default port 26760 are Foundation Sunshine's
+(https://github.com/AlkaidLab/foundation-sunshine, GPL-3.0).
+
+moonlight-common-c
+
+Nightjar's client connectivity test (client/protocol/client/src/connectivity.rs) is
+ported from the LiTestClientConnectivity of moonlight-common-c
+(https://github.com/moonlight-stream/moonlight-common-c, GPL-3.0, Cameron Gutman and
+contributors): the ports and their flags, a TCP connect or UDP echo for each port, and
+a test server that has to answer on the reference port first. The connection stage
+names and the port flags a failed stage implicates (client/app/src/main/java/com/
+limelight/nvstream/jni/PortFlags.java) are those of its LiGetStageName,
+LiGetPortFlagsFromStage, LiGetPortFlagsFromTerminationErrorCode and LiStringifyPortFlags,
+as Moonlight Android (https://github.com/moonlight-stream/moonlight-android, GPL-3.0,
+Cameron Gutman and contributors) shows them. Nightjar's receive path, control stream
+and their tests in client/protocol/client were ported from the same library, which
+Nightjar's Android app carried until its Rust engine replaced it.
+
+Artemis
+
+Nightjar's touchpad gestures for a physical touchpad and the Trackpad (touchpad
+gestures) touch mode (client/app/src/main/java/com/limelight/binding/input/touch/
+TrackpadContext.java): tap to click, two-finger scroll, tap-and-drag and flick
+momentum are ported from Artemis (https://github.com/ClassicOldSong/moonlight-android)
+by ClassicOldSong, GPL-3.0, by Umberto Marotta (nightjar#91).
+
+Artemis and the derflacco fork (decoder setup and MediaTek keys)
+
+Nightjar's decoder low-latency setup (client/app/src/main/java/com/limelight/binding/
+video/MediaCodecHelper.java) and its vendor key tables (VendorLowLatencyKeys.java) follow
+Artemis (https://github.com/ClassicOldSong/moonlight-android) by ClassicOldSong and
+contributors, GPL-3.0, and derflacco's fork of it (https://github.com/derflacco/
+moonlight-android, GPL-3.0), whose "Artemide" releases are built from its branch
+Artemide_Experimental_Async: the MediaTek low-latency preset set by decoder name (the
+MediaTek flags first entered Artemis in alonsojr1980's commits b84a9ec1 and f836c8d6), the
+operating rate without the real-time priority, reference frame invalidation on MediaTek
+and the Tegra keys. The MediaTek key list of Nightjar's preset follows the first configure
+try of that branch at its commit 32e38f0e (its commit 359f83c3 removed the four frame skip
+and drop keys), with boost and clock level 1: it leaves out the ultra-low-latency key,
+which the fork keeps behind a setting, and the real-time priority, and adds Nightjar's own
+low-latency.mode.value. The shorter queues on the first configure try are also Moonlight
+V+'s (see below); the full preset's values on the second try (preload 1, 4 ms waits, queue
+depth 3) are those of the branch's own earlier preset (its commit 8dc03f3f); the fork's
+branch moonlight-noir sends the same three values.
+The TV display compatibility dot (client/app/src/main/java/com/limelight/ui/
+CompositorHeartbeat.java, with its test CompositorHeartbeatTest.java) is ported from the
+fork's app/src/main/java/com/limelight/ui/CompositorHeartbeat.java and its test, branch
+Artemide_Experimental_Async, commit 784b4eca.
+
+The base CPU work and rest intervals for Balanced, Strong and Sustained and the
+battery temperature limits in client/app/src/main/java/com/limelight/binding/video/
+DecoderCpuWarmup.java follow derflacco's app/src/main/java/com/limelight/perf/
+CpuWarmUp.java, branch Artemide_Experimental_Async, commit bfdadbb8 (GPL-3.0).
+
+Nightjar's opt-in Fast V-Sync cooperative pacing helper (client/app/src/main/java/
+com/limelight/binding/video/NanoPacer.java), opt-in Immediate frame release
+(releaseOutputBuffer with timestamp 0L, GPU Raw mode), and opt-in MediaTek Boost
+preset keys (media.low-latency.enable, vendor.low-latency.enable, ultra-low-latency,
+KEY_PRIORITY=0, and try 1 vdec-lowlatency) are adapted from derflacco's fork
+(https://github.com/derflacco/moonlight-android, branch Artemide_Experimental_Async,
+NanoPacer.java commit 6796bc6c and MediaCodecHelper.java/MediaCodecDecoderRenderer.java
+commit bfdadbb8, GPL-3.0). Modified for Rubylight/Nightjar by RamazanKara
+(https://github.com/RamazanKara/Rubylight, GPL-3.0-only) on 2026-12-21 to add stop
+signaling, direct BufferInfo forwarding, format-change propagation, strict 1:1 rate
+matching, bounded drain/wait/spin, static rate tables, and propagated codec errors.
+
+Moonlight iOS/tvOS (Apple TV controller selection)
+
+Nightjar's Apple TV controller filter (client/protocol/desktop-media/src/gamepad.rs)
+follows the extended-gamepad rule in Limelight/Input/ControllerSupport.m by Cameron
+Gutman, Copyright (c) 2014 Moonlight Stream (https://github.com/moonlight-stream/moonlight-ios,
+GPL-3.0). Nightjar implements the check using SDL's controller mappings.
+
+jvanderv42's Nightjar fork (gyroscope mapping)
+
+Nightjar's per-controller gyroscope mapping, the Flydigi Apex 4 and Vader 4 Pro preset
+and the in-stream motion readings are ported from jvanderv42's Nightjar fork
+(https://github.com/jvanderv42/nightjar, GPL-3.0) at commit d0e14cf25:
+client/app/src/main/java/com/limelight/binding/input/GyroAxisTransformer.java,
+GyroMappingPreferences.java and GyroDiagnosticOverlay.java,
+client/app/src/main/java/com/limelight/preferences/GyroProfileEditor.java, their hooks
+in binding/input/ControllerHandler.java and Game.java, and their tests. The desktop
+client's gyroscope axes and sensitivity (client/protocol/desktop-media/src/gamepad.rs,
+client/protocol/desktop-ui/src/ui/pages.rs) follow the same design.
+
+jtsorlinis's automatic mouse mode for Nonary's moonlight-qt fork
+
+The state machine of Nightjar's automatic mouse mode (Policy in
+client/protocol/policy/src/cursor_mode.rs, with its tests in cursor_mode/tests.rs) is ported
+from jtsorlinis's pull request 30 to Nonary's moonlight-qt fork
+(https://github.com/Nonary/moonlight-qt/pull/30, GPL-3.0) at commit 2a88ba569:
+app/streaming/input/cursormodepolicy.h and tests/input/tst_cursormodepolicy.cpp, with the
+same thresholds. Its echo suppression and the rest of automatic mouse mode are Nightjar's
+own.
+
+Moonlight V+
+
+Nightjar's soft keyboard for the host's text fields
+(client/app/src/main/java/com/limelight/ui/HostKeyboard.java) follows Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus, GPL-3.0) at commit 5840bab3: it opens
+only for focus that follows the user's own input, does not reopen a keyboard the user
+closed for the same field, and moves the stream up over the keyboard with V+'s viewport
+offset (RemoteTextContextPolicy.kt, ImeAvoidanceSession.kt) instead of resizing the
+window. Nightjar Android's stylus auto-handwriting isolation and temporary InputConnection
+lifecycle (StreamView.java, GameHostTextInput.java; PR #863), Android 16.1+ physical
+keyboard capture across main and external displays (PhysicalKeyboardCapture.java; PR #866),
+Nintendo Joy-Con Left+Right combining and Linux BTN_DPAD_* scan-code fallback
+(JoyConPairing.java, JoyConMapping.java, JoyConControllerSupport.java), password-encrypted
+full-client backup and SAF folder sync workflow (backup/BackupCrypto.java,
+ClientBackupManager.java, BackupSyncActivity.java), configurable Android home-screen PC
+widgets (widget/PcWidgetProvider.java, WidgetConfigurationActivity.java), and embedded
+TLS-pinned host web console viewer (HostWebUiActivity.java, hardened to fail-closed X.509
+SHA-256 pinning) are adapted from or inspired by Moonlight V+ (commit 5840bab3, GPL-3.0).
+
+Composite DualSense haptics
+
+The Rust composite DualSense implementation was adapted for Rubylight on
+2026-10-13 from Nonary/Vibepollo commit 8b3ea1c4a41c383752475ffa551168a16b024d48
+(GPL-3.0-or-later), and USB reports/calibration from Nonary/libvirtualgamepad
+commit 9edbce11ad71e9455867c356c8368a6b39fa2242 (MIT, Copyright 2026 Chase Payne).
+Its rumble stop on an unflagged zero-motor output report follows Vibepollo commit
+7a5bb9cabc02b8baf177ad135489b35a8da1ce7e (Nonary/vibeshine, GPL-3.0), ported on
+2026-11-09.
+Composite descriptors use HIDMaestro's MIT profile, Copyright 2026 HIDMaestro
+Contributors. Original notices remain in rust/core/input-policy/src/dualsense/descriptors.rs;
+the complete MIT terms are also included in rust/THIRD_PARTY.md.
+
+Steam Controller (2026)
+
+The virtual Steam Controller is jlobue10's profile in libvirtualgamepad v0.1.0-beta.10
+(https://github.com/Nonary/libvirtualgamepad, MIT), which Rubylight ships as signed in
+Vibepollo 2.0.6. How the host maps a client onto it (rust/core/input-policy/src/steam_pad.rs and the
+Steam Controller paths in rust/windows/io/src/input/gamepads.rs: the explicit-click flag,
+split trackpads, haptic and settings forwarding, firmware attributes) follows
+Nonary/Vibepollo 2.0.6's docs/steam_controller.md (GPL-3.0). The wire format is the one
+rubylight_protocol::steam_controller already credits. Nightjar's direct HID protocol decoder and drivers for the physical Steam Controller (2026)
+(client/protocol/policy/src/sc26_hid.rs, client/protocol/desktop-media/src/steam_controller_2026.rs
+and client/protocol/desktop-media/src/steam_controller_2026/,
+client/app/src/main/java/com/limelight/binding/input/driver/SteamController2026Driver.java,
+SteamControllerBleDriver.java, and SteamControllerBleManager.java) follow the HID input, battery,
+feature, and haptic report layouts documented in libvirtualgamepad
+(include/libvirtualgamepad/sc26_usb.h, MIT) and Vibepollo's docs/steam_controller.md (GPL-3.0).
+Their Bluetooth LE support (PID 0x1303 HID-over-GATT enumeration on desktop, Valve vendor GATT
+service 100f6c32-1735-4313-b402-38567131e5f3 on Android, 0x45/0x47 state reports, ID-less BLE
+output framing, 1 s lizard/watchdog keep-alive, and reserved host settings filtering) follows
+jlobue10/moonlight-android (SteamControllerBle.java and SteamControllerBleManager.java, GPL-3.0),
+jlobue10/moonlight-qt (steamcontrollerprotocol.h and steamcontrollerlink.cpp, GPL-3.0), Linux
+hid-steam (GPL-2.0+), SDL's SDL_hidapi_steam_triton.c (zlib), and SteamController-Android (MIT).
+
+DualShock 4 on ViGEmBus
+
+The DualShock 4 on ViGEmBus (rust/windows/io/src/input/vigem/ds4.rs: the report and its
+button, stick, motion, touch and battery conversions, the 100 ms keepalive, the stale
+gyro, the motion re-request and lightbar forwarding without repeats; Back as a touchpad
+click in rust/windows/io/src/input/gamepads.rs) was ported for Rubylight on 2026-11-14 from
+Nonary/Vibepollo commit 5e6ed8594184212d429bb093d7fd47904c9a6fa6
+src/platform/windows/input.cpp (GPL-3.0), which carries LizardByte Sunshine's DualShock 4
+emulation (GPL-3.0). Rubylight drives ViGEmBus through its own port of ViGEmClient's
+protocol, credited in rust/THIRD_PARTY.md.
+
+PlayStation controller speaker
+
+The speaker PCM message 0x5602 and the 20-byte speaker binding (input packet 0x55000009)
+follow Nonary's wire format and rules, read on 2026-11-26 from src/ControllerSpeakerPcm.h of
+Nonary/moonlight-common-c (merge 8101f711 of pull request 2) and src/controller_speaker_pcm.h
+and docs/controller_speaker_pcm.md of Nonary/vibeshine (merge c90dadd2 of pull request 337),
+both GPL-3.0-or-later: client/protocol/core/src/ps_speaker_pcm.rs,
+rust/core/input-policy/src/ps_speaker.rs and client/protocol/client/src/control/ps_speaker.rs
+are Rubylight's own Rust implementation of it.
+Nightjar desktop's DualSense speaker and haptics over Bluetooth
+(client/protocol/desktop-media/src/dualsense_bt_audio.rs: report 0x36's layout, the
+512-to-480 frame resampling and the Opus settings) was ported on 2026-11-26 from Nonary's
+moonlight-qt fork (https://github.com/Nonary/moonlight-qt, GPL-3.0-or-later, Chase Payne),
+app/streaming/input/dualsensebtaudio.h at commit b72d0c205ac0ecf8ddcb126b36c9324f9e8f77c3,
+whose protocol research is mrFunkill's decky-dualsense-wired (research/FINDINGS.md). Its
+checksum is the standard CRC-32, written independently. Its macOS Bluetooth HID transport
+(feature-report 0x05 warm-up, Bluetooth HID enumeration fallback and bounded input draining)
+and the Universal macOS .dmg packaging script (client/protocol/desktop/package-macos-universal.py)
+draw on Moonlight V+ PC (https://github.com/qiin2333/moonlight-qt, GPL-3.0, PRs #250, #316,
+#326 and #334). Used here under GPL-3.0.
+
+NVIDIA driver settings
+
+The driver settings keys of NVIDIA's Low Latency Mode and Smooth Motion in
+rust/windows/graphics/src/nvidia_settings.rs, which NVIDIA's NvApiDriverSettings.h does not list,
+are the ones Nonary/Vibepollo (GPL-3.0) writes for them.
+
+NVIDIA RTX Video SDK
+
+Only Rubylight's NVIDIA component (rust/build.ps1 -Nvidia; unsigned, attached to each
+release as rubylight-nvidia-component-<version>.zip and downloaded only when the user
+asks for it on the console) includes NVIDIA RTX Video SDK 1.1.0 components for RTX HDR
+and RTX Video enhancement:
+
+- nvngx_truehdr.dll
+- nvngx_vsr.dll
+
+They are redistributed unmodified, only beside Rubylight's adapter, under the NVIDIA
+RTX Video SDK License, included in the same archive as NVIDIA_RTX_Video_SDK_License.pdf.
+Rubylight's adapter (rust/truehdr-runtime, butterpollo_truehdr.dll) links NVIDIA's NGX
+import library and is the only Rubylight code that does. The signed Rubylight host and
+installer contain none of these components.
+
+NVIDIA, NVIDIA RTX, GeForce RTX, and related marks are trademarks and/or registered
+trademarks of NVIDIA Corporation in the United States and other countries.
+
+usbip-win2
+
+Windows packages bundle the original usbip-win2 0.9.8.1 installer for optional
+Steam Deck and DualSense USB audio and haptics support. Copyright (c) 2021-2026
+Vadym Hrynchyshyn. BSD 2-Clause; the full notice is included in
+licenses/usbip-win2.txt and drivers/usbip/LICENSE.txt.
+https://github.com/vadimgrn/usbip-win2/tree/v.0.9.8.1
+
+Rubylight virtual display driver
+
+The Rubylight virtual display driver (rust/drivers/rubylight-vdisplay), its protocol
+crate (rust/drivers/rubylight-vdisplay-proto), and the host's idd-push capture are
+based on punktfunk's pf-vdisplay driver and pf-driver-proto by Enrico Bühler (unom),
+https://git.unom.io/unom/punktfunk (mirror https://github.com/unom/punktfunk), MIT OR
+Apache-2.0, Copyright (c) 2026 unom - Enrico Bühler. The driver vendors
+microsoft/windows-drivers-rs 0.5.1 (Copyright (c) Microsoft Corporation, MIT OR
+Apache-2.0). License texts are in rust/drivers/rubylight-vdisplay/LICENSE-MIT and
+LICENSE-APACHE and in rust/THIRD_PARTY.md.
+
+Punktfunk (Rubylight 7.4 transport, crypto and recovery ports)
+
+Rubylight 7.4's transport, crypto and recovery parity work (docs/designs/30-r71-parity.md)
+ports or adapts parts of Punktfunk by Enrico Bühler (unom),
+https://github.com/punktfunk/punktfunk (upstream https://git.unom.io/unom/punktfunk),
+version 0.48.0 at commit f197660. Copyright (c) 2026 unom - Enrico Bühler. Punktfunk is
+licensed MIT OR Apache-2.0; Rubylight uses it under the MIT License, and the ported code
+is distributed as part of Rubylight under GPL-3.0-only. Both license texts are kept in
+third-party/licenses/punktfunk-LICENSE-MIT.txt and punktfunk-LICENSE-APACHE.txt, and the
+MIT notice is also in rust/THIRD_PARTY.md. Every ported or adapted file names Punktfunk in
+its header comment. The landed parts, by Punktfunk source and the Rubylight files they
+land in:
+
+- GF(2^16) video FEC (crates/core/punktfunk-core/src/fec/gf16.rs and fec/mod.rs):
+  client/protocol/core/src/fec_gf16.rs, client/protocol/client/src/fec_gf16.rs and
+  rust/core/media-policy/src/fec_gf16.rs. The GF(2^16) arithmetic is the
+  reed-solomon-simd crate 3.1 (MIT, Anders Trier Olesen; a port of Christopher A.
+  Taylor's Leopard-RS, BSD-3-Clause), a dependency recorded in rust-dependencies.json.
+  Punktfunk's vendored fec-rs (BSD-2-Clause, Hans Gaiser) is not used.
+- Lossless 16/24-bit PCM and loss-gated audio redundancy
+  (crates/core/punktfunk-core/src/audio/pcm.rs and audio/recovery.rs):
+  client/protocol/core/src/audio_ext.rs and rust/core/media-policy/src/audio_passthrough.rs.
+- Certificate-bound SPAKE2 PIN pairing and the ChaCha20-Poly1305 session cipher
+  (crates/core/punktfunk-core/src/quic/pake.rs, quic/pairing.rs and crypto.rs):
+  rust/core/crypto/src/spake2.rs, rust/core/crypto/src/aead_media.rs,
+  client/protocol/wire/src/spake2.rs and client/protocol/wire/src/aead_media.rs, over
+  the spake2 (MIT OR Apache-2.0) and chacha20poly1305 (Apache-2.0 OR MIT) crates.
+- The deterministic bitrate and pacing simulator (crates/core/punktfunk-core/src/abr/sim/):
+  rust/core/media-policy/src/abr_sim/.
+- Post-loss recovery gating and client-acknowledged long-term references
+  (crates/core/punktfunk-core/src/reanchor.rs, crates/client/punktfunk-ffi/src/reanchor.rs
+  and the acknowledged-reference model of crates/host/pf-encode-core):
+  client/protocol/policy/src/reanchor_gate.rs and rust/core/media-policy/src/ltr.rs.
+
+rusty_enet and ENet
+
+The host's control connection uses rusty_enet 0.4.0 (https://github.com/jabuwu/rusty_enet),
+ENet 1.3.18 by Lee Salzman (https://github.com/lsalzman/enet) transpiled to Rust,
+Copyright (c) 2002-2020 Lee Salzman, MIT. A copy changed by Rubylight and Nightjar is vendored in
+client/protocol/vendor/rusty_enet; its Cargo.toml lists the changes and its LICENSE holds the full
+notice.
+
+Spleen font
+
+The couch menu embeds bitmaps converted from Spleen 2.2.0 (8x16 and 16x32) by
+Frederic Cambus, Copyright (c) 2018-2026 Frederic Cambus. BSD 2-Clause; the full
+notice, source URL and SHA-256 are in
+rust/core/input-policy/src/couch_menu/font/LICENSE-spleen.txt.
+https://github.com/fcambus/spleen
+
+SADIE II HRTF data
+
+Headphone surround uses head-related impulse responses from the SADIE II database,
+Copyright 2018, University of York (AudioLab, Department of Electronic Engineering),
+licensed under the Apache License, Version 2.0 (https://zenodo.org/records/10886409,
+subject D1, Neumann KU100, 48 kHz). Armstrong, Thresh, Murphy and Kearney, "A Perceptual
+Evaluation of Individual and Non-Individual HRTFs: A Case Study of the SADIE II
+Database", Applied Sciences 8(11):2029, 2018. Changes made by Rubylight: nine horizontal
+directions selected, diffuse-field equalized, converted to minimum phase with their
+measured arrival times, left and right symmetrized, common onset trimmed and truncated
+to 256 taps (rust/tools/hrir/generate.py). The license text is in rust/THIRD_PARTY.md
+and rust/core/media-policy/src/audio_dsp/LICENSE-SADIE-II.txt.
+
+Moonlight V+
+
+Several Nightjar decoder and input behaviours follow Moonlight V+
+(https://github.com/qiin2333/moonlight-vplus) by qiin2333 and contributors, GPL-3.0:
+the declared-only Snapdragon decoder keys and the shorter MediaTek queues on the
+first configure try (VendorLowLatencyKeys.java), leaving out the HEVC low-latency
+flags on Amlogic decoders (MediaCodecHelper.java), growing the decoder input buffer
+instead of ending the stream (MediaCodecDecoderRenderer.java), the controller gyroscope liveness check (GyroLivenessTracker.java, ControllerHandler.java),
+the GL renderer probe's EGL config chooser that accepts any window config (PcView.java), and
+the Start-hold radial quick wheel, draggable customizable performance HUD, and hardware stick
+calibration concepts (StartRadialWheelState.java, RadialQuickWheelView.java,
+PerformanceHudConfig.java, OverlayDragMath.java, GamepadStickCalibration.java,
+StickCalibrationActivity.java), all under client/app/src/main/java/com/limelight.
+PresentJitter.java (client/app/src/main/java/com/limelight/binding/video/PresentJitter.java,
+from V+'s JitterMonitor), BitrateSlider.java
+(client/app/src/main/java/com/limelight/ui/BitrateSlider.java, from V+'s
+BitrateCardController.kt) and HdrBrightness.java
+(client/app/src/main/java/com/limelight/utils/HdrBrightness.java, from HdrBrightness.kt)
+with its Rust counterpart luminance.rs (client/protocol/policy/src/http/luminance.rs)
+are likewise ported from Moonlight V+ (GPL-3.0).
+
+Clipboard sync (control message 0x5508) uses Moonlight V+'s frame and behaviour
+(moonlight-common-c PR #5 in the V+ fork, ClipboardSyncManager.kt, MoonBridge.java;
+GPL-3.0), so a V+ client syncs with the host unchanged: the frame and its echo tokens
+in client/protocol/core/src/clipboard_sync.rs, the rules in
+client/protocol/client/src/control/clipboard_sync.rs, the host's side in
+rust/host/stream/src/stream/clipboard_sync.rs and rust/host/stream/src/stream/clipboard_sync/, and Nightjar's in
+client/app/src/main/java/com/limelight/utils/ClipboardSync.java and
+client/protocol/desktop-media/src/stream/clipboard_sync.rs.
+
+Nightjar desktop's AI enhancement on Windows follows Moonlight V+ PC
+(https://github.com/qiin2333/moonlight-qt, GPL-3.0, d3d11va.cpp and amfsession.cpp):
+the per-vendor probe, the NVIDIA and Intel video processor extensions, RTX Video HDR,
+the AMF HQ Scaler session and its sharpness, in
+client/protocol/desktop-media/src/stream/enhance.rs and amf_scaler.rs.
+Its drawing of D3D11VA pictures from the decoder's own textures, with the decoder
+textures made shader-readable on Intel GPUs as V+ does, follows the same d3d11va.cpp;
+the HDR tone map following HDR10+ metadata or the measured frame peak follows V+'s
+plvk.cpp and libplacebo's peak detection defaults (client/protocol/desktop-media/src/stream/direct.rs).
+Nightjar's button hints that follow the connected controller (Xbox letters, PlayStation
+symbols, Switch labels) are ported from the same project's
+app/streaming/input/gamepadglyphs.h and SdlGamepadKeyNavigation::detectUiStyle: the styles
+and their labels in client/protocol/policy/src/input_glyphs.rs, which Android reaches through
+client/protocol/android/src/policy_ui_70.rs and
+client/app/src/main/java/com/limelight/ui/InputSource.java, and the desktop's drawing of them
+in client/protocol/desktop-ui/src/glyphs.rs.
+Nightjar desktop's stream menu extras (client/protocol/desktop-media/src/stream/menu_extras.rs),
+Linux USB forwarding (client/protocol/desktop-media/src/usb_linux.rs), DMA-BUF presentation
+(client/protocol/desktop-media/src/dmabuf.rs), Windows crash dumps
+(client/protocol/desktop/src/crash_dump.rs) and its update check
+(client/protocol/desktop/src/update_check.rs) are likewise ported from Moonlight V+ PC
+(https://github.com/qiin2333/moonlight-qt, GPL-3.0).
+Its Vulkan video decoding on Linux is ported from moonlight-qt's plvk.cpp
+(https://github.com/moonlight-stream/moonlight-qt, GPL-3.0, Cameron Gutman and
+contributors) as Moonlight V+ ships it: FFmpeg's Vulkan device context filled from the
+renderer's own Vulkan device, its queue locks and the frame locks around the presenter's
+copy (client/protocol/desktop-media/src/vulkan_video.rs).
+Its drawing straight to the display on Linux follows moonlight-qt v6.2.0's DRM renderer
+(app/streaming/video/ffmpeg-renderers/drm.cpp, same project and licence): sharing SDL's
+KMSDRM descriptor, choosing the video plane and its zpos under the overlay, and the
+connector and plane properties for HDR metadata, colorimetry, max bpc, YCbCr encoding and
+range (client/protocol/desktop-media/src/kms/ and stream/kms_scanout.rs).
+Its Native resolution on macOS is the display's own resolution as moonlight-qt finds it
+(app/streaming/streamutils.cpp, StreamUtils::getNativeDesktopMode, commit 67dbfddb2, same
+project and licence): CoreGraphics' modes of the display and the one IOKit flags native,
+whatever scaled mode the desktop runs (client/protocol/desktop-media/src/mac_display.rs).
+Its Settings screen predicts the display mode Windows' Fullscreen takes as SDL 3's
+SDL_GetClosestFullscreenDisplayMode chooses it (src/video/SDL_video.c, SDL 3.4.20,
+https://github.com/libsdl-org/SDL, zlib license, Copyright (C) 1997-2026 Sam Lantinga):
+the smallest mode that holds the stream, the closest aspect ratio, then the closest
+refresh with the slower one on a tie (client/protocol/desktop-ui/src/ui/settings/choices.rs,
+closest_fullscreen_mode, which quotes SDL's notice). zlib License; full text in
+third-party/licenses/SDL-LICENSE.txt.
+From Nonary's moonlight-qt fork (https://github.com/Nonary/moonlight-qt, GPL-3.0) at commit
+19758e5e6, on Windows: the measurement switch NIGHTJAR_VRR_SYNC=blank
+(client/protocol/desktop-media/src/stream/present/{pacer,vrr}.rs, `latch`, `planned_latch`,
+`present_adaptive`, `flip_statistics`; stream/render/pacing.rs, `blank_present`) is ported from its
+D3D11 flip protection (app/streaming/video/ffmpeg-renderers/d3d11presentpolicy.h,
+d3d11va.cpp, pacer/vrr/vrrtimingcontroller.cpp), with its test cases
+(tests/vrr/tst_dxgipresent.cpp); and on macOS what is read from NSScreen and the tests for a
+variable refresh range (client/protocol/desktop-media/src/mac_display.rs) are ported from
+app/streaming/macdisplaytiming.{h,mm}.
+Also from Nonary's moonlight-qt fork (https://github.com/Nonary/moonlight-qt, GPL-3.0, commits
+0523e8a37fe5, 505f4a75450c, 409a0d7bfdbc, aba1c92c66fe, 3f1bd7e5eb86, 58a4dd309f2f, and
+6a6a3c630f35), on Linux / SteamOS: Flatpak Steam Input virtual gamepad identity exposure
+(`xdg-data/Steam/config/virtualgamepadinfo.txt:ro`), the host Gamescope WSI Vulkan layer probe,
+implicit layer manifest, and launcher wrapper with SteamOS 3.10+ libstdc++ compatibility and
+LD_PRELOAD restoration (client/protocol/desktop/packaging/linux/flatpak/, including
+probe-gamescope-wsi.c, and client/protocol/desktop/src/startup.rs), Steam Performance
+Overlay (MangoApp) VRR advisory
+detection (client/protocol/desktop-media/src/stream/steamos_vrr/overlay_warning.rs), and the
+opt-in BenQ GR10 dock HDMI VRR recovery state machine
+(client/protocol/desktop-media/src/stream/steamos_vrr/gr10_recovery.rs).
+Nightjar's SteamOS Decky Loader companion plugin (client/decky/) uses Punktfunk
+(https://git.unom.io/unom/punktfunk, clients/decky, Copyright (c) 2026 unom - Enrico Bühler,
+MIT OR Apache-2.0) as an architectural reference for Decky v1 packaging and Quick Access Panel
+structure.
+The FFmpeg that Nightjar desktop ships on Windows carries Moonlight's FFmpeg patch for
+D3D11VA, D3D12VA and DXVA2 decoding of HEVC Range Extension profiles (HEVC 4:4:4), by
+Cameron Gutman, from https://github.com/moonlight-stream/moonlight-qt-deps
+(patches/ffmpeg_dxva_hevc_rext.patch), adapted to FFmpeg 9.0
+(client/protocol/desktop-media/ffmpeg-patches/windows/). It is part of FFmpeg (LGPL-2.1 or
+later) and ships with FFmpeg's licence and source note.
+On macOS, Nightjar's FFmpeg carries a one-line change to libavcodec/videotoolbox.c that
+asks VideoToolbox for Metal-compatible instead of OpenGL-compatible pixel buffers
+(client/protocol/desktop-media/ffmpeg-patches/macos/), suggested by bit24 in Nightjar issue 141;
+Moonlight's moonlight-deps carries a similar change (patches/ffmpeg_metal_vt.patch). It is
+part of FFmpeg (LGPL-2.1 or later) and ships with FFmpeg's licence in the app.
+
+sonora and WebRTC audio processing
+
+Nightjar's microphone echo canceller on Android (client/protocol/android/src/echo.rs) runs
+WebRTC's AEC3 through sonora 0.2.0 (https://github.com/dignifiedquire/sonora), a Rust port
+of WebRTC audio processing. Copyright (c) 2011, The WebRTC Project Authors; Copyright (c)
+2016, Arun Raghavan and contributors; Copyright (c) 2026, dignifiedquire. BSD 3-Clause; the
+full notice ships in the app as client/app/src/main/assets/NOTICE-SONORA.txt. Nightjar
+desktop's microphone noise suppression and automatic gain
+(client/protocol/desktop-media/src/stream/mic_dsp.rs) run through the same sonora port.
+
+cros-codecs
+
+Nightjar desktop's native bitstream layer (client/protocol/desktop-media/src/native_decode/)
+parses H.264, HEVC and AV1 parameter sets and slice/frame headers through cros-codecs 0.0.6
+(https://github.com/google/crosvm/tree/main/media/libcros_codecs), the ChromeOS/CrosVM
+stateless codec parsers, used with default features only (no VA-API/V4L2 backend).
+Copyright 2022 The ChromiumOS Authors. BSD 3-Clause; the full notice ships with the crate
+(its LICENSE file) and is recorded in rust/THIRD_PARTY.md.
+
+rav1d
+
+Nightjar desktop's last-resort software AV1 decoder (client/protocol/desktop-media/src/media/sw_av1.rs)
+runs rav1d 1.1.0 (https://github.com/memorysafety/rav1d), a pure-Rust port of dav1d behind
+dav1d's C ABI, pinned in client/protocol/desktop-media/Cargo.toml and used only when FFmpeg
+has no AV1 software decoder to open. Copyright (c) 2018-2019, VideoLAN and dav1d authors;
+Copyright (c) 2023-2024, VideoLAN, dav1d authors, and Internet Security Research Group.
+BSD 2-Clause; the full license text is third-party/licenses/rav1d-COPYING.txt.
+
+libde265
+
+Nightjar desktop's last-resort software HEVC decoder (client/protocol/desktop-media/src/media/sw_hevc.rs)
+runs libde265 (https://github.com/strukturag/libde265), used only when FFmpeg has no HEVC
+software decoder to open. The shipped packages link the pinned 1.1.3 release statically,
+built into their FFmpeg prefix by client/protocol/desktop-media/ffmpeg-decode-only.sh,
+macos-deps.sh, ios-deps.sh and ffmpeg-deps-linux.sh (the Windows and Linux packages also
+ship its licence as licenses-libde265/); development builds take a system libde265 through
+pkg-config (MSYS2's mingw-w64-ucrt-x86_64-libde265 on Windows) or build.rs's vendored
+fallback of the same pinned release (URL and SHA-256 in build.rs). Copyright (c) 2013-2014
+struktur AG, Dirk Farin <farin@struktur.de>, and the libde265 contributors. LGPL-3.0-or-later;
+the full license text is third-party/licenses/libde265-COPYING.txt. Static linking: the
+corresponding source is the pinned release tarball named above, and the Nightjar executable
+linking it can be relinked against a modified libde265 by rebuilding with that build in the
+prefix (or NIGHTJAR_LIBDE265_DIR), as licenses-libde265/SOURCE.txt in the packages says.
+
+openh264
+
+Nightjar desktop's last-resort software H.264 decoder (client/protocol/desktop-media/src/media/sw_h264.rs)
+runs the openh264 crate 0.9.10 (https://github.com/ralfbiedert/openh264-rust), pinned in
+client/protocol/desktop-media/Cargo.toml and used only when FFmpeg has no H.264 software
+decoder to open. Its default `source` feature compiles the bundled Cisco OpenH264 from source
+(https://github.com/cisco/openh264, commit 1bca62311e447fd9c39fc93de2c4b96cd5ce971c in
+openh264-sys2 0.9.10's upstream/VERSION) with cc — plus nasm assembly when `nasm` is on PATH,
+plain C++ without or on the Intel iOS Simulator — and never Cisco's prebuilt binary (the crate's `libloading` feature stays
+off). Copyright (c) 2013, Cisco Systems (the OpenH264 core library); the Rust wrapper is
+Copyright (c) Ralf Biedert. Both BSD 2-Clause; the full license texts are
+third-party/licenses/openh264-COPYING.txt.
+
+Snapdragon Game Super Resolution 1 (SGSR 1)
+
+Nightjar's SGSR 1 upscaler adapts the mobile RGBA shader of Qualcomm's Snapdragon Game Super
+Resolution 1 (https://github.com/SnapdragonGameStudios/snapdragon-gsr, commit d926f074,
+sgsr/v1/include/glsl/sgsr1_shader_mobile.frag). Copyright (c) 2025, Qualcomm Innovation Center,
+Inc.; Copyright (c) 2023, Qualcomm Innovation Center, Inc. BSD-3-Clause; the full notice ships
+in the app as client/app/src/main/assets/NOTICE-SGSR1.txt. It ships in:
+- Android MediaCodec path: client/app/src/main/assets/shaders/sgsr.frag;
+- Android PyroWave renderer: client/app/src/main/jni/pyrowave-renderer/shaders/sgsr.frag and its
+  SPIR-V in shaders_spv.h;
+- desktop: client/protocol/desktop-media/src/upscale.hlsl, src/upscale.spv and src/metal/upscale.metal.
+
+Bundled components
+
+These components ship with their license texts beside them:
+
+- libadrenotools (BSD 2-Clause, Copyright (c) 2021 Billy Laws;
+  https://github.com/bylaws/libadrenotools at 8fae8ce254dfc1344527e05301e43f37dea2df80):
+  text in client/app/src/main/assets/pyrowave_notices.txt.
+- AMD FSR 1 (MIT, Copyright (c) 2021 Advanced Micro Devices, Inc.): text in
+  client/app/src/main/assets/NOTICE-FSR1.txt.
+- Figtree font (SIL Open Font License 1.1, Copyright 2022 The Figtree Project Authors):
+  text in client/app/src/main/assets/Figtree-OFL.txt.
+- dav1d (BSD-2-Clause), linked by the desktop FFmpeg builds: its COPYING is copied into
+  desktop packages as licenses-dav1d/COPYING by
+  client/protocol/desktop-media/ffmpeg-decode-only.sh, and as licenses/dav1d/COPYING by
+  client/protocol/desktop-media/macos-deps.sh.
+
+libvirtualgamepad (rubylight-vgamepad and rubylight-vgamepad-proto)
+
+Rubylight's first-party UMDF2 VHF virtual gamepad driver and its shared protocol/profile
+library adapt Nonary/libvirtualgamepad (https://github.com/Nonary/libvirtualgamepad, commit
+93dc007, MIT License, Copyright (c) 2026 Chase Payne; Steam Controller 2026 profile from
+jlobue10 in PR #6), with MIT notices in third-party/licenses/libvirtualgamepad-LICENSE.txt
+and rust/drivers/rubylight-vgamepad/LICENSE-MIT:
+- Protocol, wire ABI and GUID/slot/lifecycle state machine (from include/libvirtualgamepad/protocol.h
+  and driver/src/driver.cpp): rust/drivers/rubylight-vgamepad-proto/src/protocol.rs and
+  rust/drivers/rubylight-vgamepad-proto/src/lifecycle.rs.
+- Input report pacing pump and Steam Controller haptic/settings rings (from
+  driver/src/report_pump.{h,cpp} and driver/src/steam_haptic_queue.h):
+  rust/drivers/rubylight-vgamepad-proto/src/report_pump.rs and steam_haptic_queue.rs.
+- HID/PID profiles, descriptors, reports, motion/touch/battery encoding and force-feedback engine
+  (from driver/src/{profile,xbox_one,xbox_series,dualshock4,dualsense,switch_pro,steam_controller,
+  pid_ff}.{h,cpp} and include/libvirtualgamepad/{ds4_usb,ds5_usb,sc26_usb}.h):
+  rust/drivers/rubylight-vgamepad-proto/src/profiles/{mod,generic,xbox_one,xbox_series,dualshock4,
+  dualsense,switch_pro,steam_controller,pid_ff,vhid_input}.rs.
+- Steam Controller feature/input encoding, VHF and input lifecycle and the protocol
+  feedback/request wire structs (from include/libvirtualgamepad/sc26_usb.h and
+  driver/src/steam_controller.{h,cpp}, driver/src/driver.cpp and
+  include/libvirtualgamepad/protocol.h):
+  rust/drivers/rubylight-vgamepad-proto/src/profiles/steam_controller/{features,input}.rs,
+  rust/drivers/rubylight-vgamepad-proto/src/lifecycle/{vhf,input}.rs and
+  rust/drivers/rubylight-vgamepad-proto/src/protocol/{feedback,requests}.rs.
+- UMDF 2 VHF source driver entrypoint, PnP/Power callbacks, local I/O target, Configuration
+  Manager child check, PID periodic timer, SC26 high-resolution keepalive worker and INF
+  (from driver/src/driver.cpp and driver/VibeshineVhfGamepad.inf.in):
+  rust/drivers/rubylight-vgamepad/driver/src/{lib,wdf,vhf,keepalive,device,entry}.rs and
+  rust/drivers/rubylight-vgamepad/rubylight_vgamepad.inx.
+
+Android Audio-to-Haptics, Razer Kishi Sensa HD Waveform Haptics, and In-Stream Microphone Switcher
+
+Nightjar Android's client-side audio-to-haptics engine (client/protocol/policy/src/audio_haptics.rs,
+client/protocol/android/src/audio_haptics.rs, AudioHapticsEngine.java, AudioHapticsSheet.java) is an
+independent Rust/Java DSP and lock-free SPSC PCM tap implementation whose scene-mode UX (Game /
+Music / Auto-detect) and output-target routing (Device / Controller / Both) draw architectural
+inspiration from AlkaidLab/moonlight-audio-haptics (Apache-2.0) and qiin2333/moonlight-vplus
+(AudioVibrationService.kt, GPL-3.0).
+
+Nightjar Android's passive USB waveform haptics descriptor registry, output-only Razer Kishi V2 /
+Ultra Sensa HD HID-PCM sink, 4 kHz anti-aliased packet encoder, and opt-in waveform-to-rumble
+fallback (client/app/src/main/java/com/limelight/binding/input/haptics/) follow the architecture of
+qiin2333/moonlight-vplus (docs/controller-waveform-haptics.md, HapticBackendRegistry.kt,
+KishiPcmEncoder.kt, KishiUsbHapticsSink.kt, AuthoredPcmFallback.kt, GPL-3.0), using Razer Kishi
+HID-PCM wire-format facts originally documented by Geocld/PeaSyo (AGPL-3.0; wire-format facts only,
+no code copied). Nightjar Android's in-stream microphone input switcher and opt-in classic
+Bluetooth headset capture UX (MicRoute.java, MicrophoneCapture.java, MicInputSheet.java) draw
+inspiration from qiin2333/moonlight-vplus (#727, GPL-3.0).

@@ -1,0 +1,13 @@
+{
+  "source": "GameRecoveryTest.usedUpAutomaticReconnectingKeepsTheDialogWithItsReconnectButton",
+  "rust": "recovery::StreamRecoveryPolicy",
+  "java": "com.limelight.policy.RecoveryPolicyTrace",
+  "new": [5, 100],
+  "calls": [
+    {"call": "transient_termination", "args": [-1], "expect": true},
+    {"call": "transport_termination", "args": [-1], "expect": true},
+    {"call": "allows_attempt", "args": [100, 100], "expect": false},
+    {"call": "next_delay", "args": [100, 100], "expect": -1},
+    {"call": "attempts", "args": [], "expect": 5}
+  ]
+}

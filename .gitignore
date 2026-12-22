@@ -1,0 +1,27 @@
+# Cargo build output
+/target/
+
+# Console dependencies and build output
+node_modules/
+rust/web/dist/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+
+# Editors and local tooling
+.idea/
+.vscode/
+.cache/
+.claude/
+.DS_Store
+
+# GitHub Pages build output (site/build.py)
+/_site/
+
+# WebRTC e2e: the browser client is fetched at its pin, never vendored
+/rust/tests/fixtures/webrtc-web/
+
+# Local scratch drafts (APKs, PNGs, prototype dependencies)
+/drafts/

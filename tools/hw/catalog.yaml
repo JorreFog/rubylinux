@@ -1,0 +1,1067 @@
+# Hardware test cases. tools/hw/run.ps1 -Batch <device> runs every ready case
+# of one device in a row after its precondition checks and collects the
+# results into C:\src\butterpollo-release\hw\<date>\<device>\<id>\ with a
+# summary.md. Prove what you can with unit, fake-device and interop tests
+# first; a case here is only for what needs the hardware.
+#
+# Fields:
+#   id             unique, used with -Only
+#   device         desktop (this PC) | laptop (ramaz@192.168.4.12) | laptop-host
+#                  (the laptop runs the test host; the case names its client,
+#                  tools\hw\laptop-host.ps1) | nuc (ssh nuc) | retroid (adb)
+#                  | user (the user runs it: steps, never run)
+#   title          one line
+#   command        PowerShell, run from the repository root on this PC (remote
+#                  devices through ssh). {{name}} takes vars below, -Var name=value,
+#                  {{out}} (the case's output dir) or {{repo}} (the checkout).
+#   preconditions  checked on this PC before the case, in this order:
+#                    idle            serverinfo session counts 0 (or no host), no
+#                                    input for 10 minutes, no fullscreen app
+#                    isolated-ports  nothing listens on 48123 or 48518-48544
+#                    system          the ButterpolloReleaseElevated task exists
+#                                    (rust/release/elevation.ps1) for SYSTEM steps
+#                    gpu-lock        C:\src\butterpollo-release\GPU-LOCK is free;
+#                                    the batch holds it until it ends,
+#                                    except through a manages_locks case
+#   pass           what passing means. The verdict is the exit code (0 passes,
+#                  3 is an AMD encoder hang and stops the batch); with
+#                  verdict: review an exit 0 is not a pass but a person reads
+#                  the output against `pass` (any other exit still fails).
+#   pass_regex     optional: the output must also match it
+#   output         where the command writes its results
+#   collect        optional: more paths or globs copied into the case dir
+#                  (screenshots, overlay stats, logs outside {{out}})
+#   status         ready (default) or pending: no runnable command yet, or it
+#                  needs a branch that is not on main. Batches skip pending
+#                  cases; -Only <id> runs one anyway.
+#   note           optional
+#   manages_locks  optional, true: the command takes GPU-LOCK itself (check.ps1),
+#                  so the batch gives its GPU-LOCK back before the case and
+#                  waits to take it again before the next gpu-lock case
+vars:
+  python: python
+  release: local
+  package: C:\src\butterpollo-release\{{release}}\release\butterpollo-rust-release
+  fixtures: C:\src\butterpollo-release\fixtures
+  laptop: ramaz@192.168.4.12
+
+cases:
+  - id: e2e-hevc
+    device: desktop
+    title: Packaged host streams HEVC to the independent moonlight-common-c receiver (12 s)
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --seconds 12'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed; exit 3 is an encoder hang
+    output: '{{out}}\e2e-*\result.json'
+
+  - id: e2e-av1-1440p120
+    device: desktop
+    title: AV1 at 2560x1440, 120 FPS through the packaged host (12 s)
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec av1 --mode 2560x1440x120 --seconds 12'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed
+    output: '{{out}}\e2e-*\result.json'
+
+  - id: e2e-hevc-1080p60-wgc
+    device: desktop
+    title: 'Issue #144: HEVC 1080p60 WGC with timing record (30 s, 5 s warmup skipped)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 1920x1080x60 --bitrate 40000 --hw-decoder d3d11va --config capture=wgc --seconds 30 --skip-first 5 --name hevc-1080p60-wgc --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed
+    output: '{{out}}\e2e-hevc-1080p60-wgc\result.json'
+
+  - id: e2e-av1-1080p60-wgc
+    device: desktop
+    title: 'Issue #144: AV1 1080p60 WGC with timing record (30 s, 5 s warmup skipped)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec av1 --mode 1920x1080x60 --bitrate 40000 --hw-decoder d3d11va --config capture=wgc --seconds 30 --skip-first 5 --name av1-1080p60-wgc --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed
+    output: '{{out}}\e2e-av1-1080p60-wgc\result.json'
+
+  - id: e2e-hevc-1440p120-wgc
+    device: desktop
+    title: 'Issue #144: HEVC 1440p120 WGC with timing record (30 s, 5 s warmup skipped)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --bitrate 80000 --hw-decoder d3d11va --config capture=wgc --seconds 30 --skip-first 5 --name hevc-1440p120-wgc --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed
+    output: '{{out}}\e2e-hevc-1440p120-wgc\result.json'
+
+  - id: e2e-av1-1440p120-wgc
+    device: desktop
+    title: 'Issue #144: AV1 1440p120 WGC with timing record (30 s, 5 s warmup skipped)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec av1 --mode 2560x1440x120 --bitrate 80000 --hw-decoder d3d11va --config capture=wgc --seconds 30 --skip-first 5 --name av1-1440p120-wgc --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed
+    output: '{{out}}\e2e-av1-1440p120-wgc\result.json'
+
+  - id: e2e-hevc-1440p144
+    device: desktop
+    title: HEVC at 2560x1440, 144 FPS with timing record through the packaged host (12 s)
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x144 --bitrate 80000 --hw-decoder d3d11va --seconds 12 --name hevc-1440p144 --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed (or skipped when the captured display refreshes below 144 Hz)
+    output: '{{out}}\e2e-*\result.json'
+
+  - id: e2e-av1-1440p144
+    device: desktop
+    title: AV1 at 2560x1440, 144 FPS with timing record through the packaged host (12 s)
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec av1 --mode 2560x1440x144 --bitrate 80000 --hw-decoder d3d11va --seconds 12 --name av1-1440p144 --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed (or skipped when the captured display refreshes below 144 Hz)
+    output: '{{out}}\e2e-*\result.json'
+
+  - id: e2e-pyrowave-950m
+    device: desktop
+    title: 'Issue #211: PyroWave at 1000 Mbps (>900 Mbps) with per-pixel noise and timing record (20 s)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-pyrowave-client.exe --codec pyrowave --mode 1920x1080x60 --bitrate 1000000 --noise-height 1080 --config pacing_max_bitrate_kbps=0 --seconds 20 --name pyrowave-950m --record'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed, host-to-network under 10 ms, 0 freezes
+    output: '{{out}}\e2e-pyrowave-950m\result.json'
+
+  - id: e2e-hevc-poc-rollover
+    device: desktop
+    title: 'Issue #213: Long-session HEVC 1440p120 past 30,000-frame POC rollover (300 s, >=36,000 frames)'
+    command: |
+      & {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --bitrate 80000 --hw-decoder d3d11va --seconds 300 --name hevc-poc-rollover --record
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      $log = '{{out}}\e2e-hevc-poc-rollover\config\logs\butterpollo.log'
+      if (-not (Select-String -LiteralPath $log -SimpleMatch 'forcing HEVC keyframe rollover before 2^15 picture order count' -Quiet)) {
+        Write-Error 'HEVC POC rollover log line missing after 300 s at 120 FPS'
+        exit 1
+      }
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0, result.json passed, >=36,000 frames decoded with 0 freezes and POC rollover logged
+    output: '{{out}}\e2e-hevc-poc-rollover\result.json'
+
+  - id: vdd-hevc-1080p60-idd-push
+    device: desktop
+    title: 'VDD A/B: HEVC 1080p60 over idd-push with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1080-idd'
+      $dst = '{{out}}\e2e-vdd-hevc-1080p60-idd-push'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 1920x1080x60 --bitrate 40000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, isolated butterpollo.log and idd-push capture matched
+    output: '{{out}}\e2e-vdd-hevc-1080p60-idd-push\result.json'
+
+  - id: vdd-hevc-1080p60-wgc
+    device: desktop
+    title: 'VDD A/B: HEVC 1080p60 over wgc with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1080-wgc'
+      $dst = '{{out}}\e2e-vdd-hevc-1080p60-wgc'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 1920x1080x60 --bitrate 40000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=wgc
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, isolated butterpollo.log and wgc capture matched
+    output: '{{out}}\e2e-vdd-hevc-1080p60-wgc\result.json'
+
+  - id: vdd-hevc-1440p120-idd-push
+    device: desktop
+    title: 'VDD A/B: HEVC 1440p120 over idd-push with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1440-120-idd'
+      $dst = '{{out}}\e2e-vdd-hevc-1440p120-idd-push'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --bitrate 80000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, isolated butterpollo.log and idd-push capture matched
+    output: '{{out}}\e2e-vdd-hevc-1440p120-idd-push\result.json'
+
+  - id: vdd-hevc-1440p120-wgc
+    device: desktop
+    title: 'VDD A/B: HEVC 1440p120 over wgc with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1440-120-wgc'
+      $dst = '{{out}}\e2e-vdd-hevc-1440p120-wgc'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --bitrate 80000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=wgc
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, isolated butterpollo.log and wgc capture matched
+    output: '{{out}}\e2e-vdd-hevc-1440p120-wgc\result.json'
+
+  - id: vdd-hevc-1440p144-idd-push
+    device: desktop
+    title: 'VDD 144 Hz: HEVC 1440p144 over idd-push with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1440-144-idd'
+      $dst = '{{out}}\e2e-vdd-hevc-1440p144-idd-push'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x144 --bitrate 80000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, 144 FPS steady without RTSS overshoot
+    output: '{{out}}\e2e-vdd-hevc-1440p144-idd-push\result.json'
+
+  - id: vdd-hevc-1440p144-wgc
+    device: desktop
+    title: 'VDD 144 Hz: HEVC 1440p144 over wgc with isolated per-case log and frames.csv (20 s)'
+    command: |
+      $w = "C:\tests\v$(Get-Random)"
+      $n = '1440-144-wgc'
+      $dst = '{{out}}\e2e-vdd-hevc-1440p144-wgc'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x144 --bitrate 80000 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=wgc
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+        if (Test-Path "$src\record") { Copy-Item -Recurse "$src\record" "$dst\record" -Force }
+      }
+      exit $code
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: exit 0, result.json passed, 144 FPS steady without RTSS overshoot
+    output: '{{out}}\e2e-vdd-hevc-1440p144-wgc\result.json'
+
+  - id: release-check
+    device: desktop
+    title: rust/release/check.ps1 on the published release (download, streams, protocol, SYSTEM self-test, install)
+    command: 'pwsh -NoProfile -File rust\release\check.ps1 v{{release}} -NoUpload; exit $LASTEXITCODE'
+    # check.ps1 takes GPU-LOCK per stream itself (and BUILD-LOCK for its builds).
+    manages_locks: true
+    preconditions: [idle, isolated-ports, system]
+    pass: exit 0 and VALIDATION.json all passed; installs over the running host, so only with the host idle
+    output: C:\src\butterpollo-release\{{release}}\VALIDATION.json and e2e-*\result.json
+    collect:
+      - C:\src\butterpollo-release\{{release}}\VALIDATION.json
+      - C:\src\butterpollo-release\{{release}}\e2e-*\result.json
+
+  - id: soak-short
+    device: desktop
+    title: Isolated stream, reconnect and fault checks, short mode (25 s cases)
+    command: 'pwsh -NoProfile -File rust\release\soak.ps1 -Mode short -Package {{package}} -Client {{fixtures}}\moonlight-client.exe -GpuLoad {{fixtures}}\gpu_load.exe -Work {{out}}; exit $LASTEXITCODE'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0 (PASS or LIMITED); soak.py skips the remaining cases after an encoder hang
+    output: '{{out}}\<UTC time>\result.json'
+
+  - id: soak-30min
+    device: desktop
+    title: 30-minute release candidate soak, HEVC 2560x1440 at 120 FPS on one stream
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --seconds 1800 --name soak-30min'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: exit 0 after 1800 s, no hang; the stream timings stay flat over the run
+    output: '{{out}}\e2e-soak-30min\result.json'
+
+  - id: browser-e2e
+    device: desktop
+    title: Browser streaming end to end from the web console (WebRTC)
+    command: 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\src\butterpollo-release\train\handoff\b1-e2e.ps1 -Name hw-browser'
+    preconditions: [idle, gpu-lock]
+    pass: prints EXITCODE 0 (the script itself exits 0, or 9 when its idle check fails)
+    pass_regex: '(?m)^EXITCODE 0\s*$'
+    output: C:\tests\webrtc\runs\hw-browser, screenshot C:\src\rl-b1-stream.png
+    collect:
+      - C:\tests\webrtc\runs\hw-browser
+      - C:\src\rl-b1-stream.png
+    note: paths in b1-e2e.ps1 are fixed to the B1 worktree and the 3.0.0-rc.2 package
+
+  - id: browser-e2e-off
+    device: desktop
+    title: Web console screenshots with browser streaming turned off
+    command: 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\src\butterpollo-release\train\handoff\b1-e2e.ps1 -Mode off'
+    preconditions: [idle]
+    pass: prints EXITCODE 0
+    pass_regex: '(?m)^EXITCODE 0\s*$'
+    output: C:\src\rl-b1-stream*.png
+    collect:
+      - C:\src\rl-b1-stream*.png
+
+  - id: issue56-exclusive-layout
+    device: desktop
+    title: 'Issue #56: exclusive layout stream plus a Windows layout recall on an isolated host'
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: the stream starts on the exclusive layout, the physical displays come back after the stream, and after a Windows layout recall (Win+P Extend) the host recovers normally with no stuck virtual display
+    output: '{{out}}'
+    status: pending
+    note: isolated host (butterpollo.exe --config-dir C:\tests\i56 --port 48123 --bind 127.0.0.1, virtual_display_layout = exclusive, virtual display as SYSTEM through rust/release/elevated.ps1); then ask the 9070 XT reporter to confirm on #56
+
+  - id: virtual-hdr-calibration
+    device: desktop
+    title: Windows HDR Calibration carried to the virtual display of an HDR stream (virtual_display_hdr_calibration)
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, system, gpu-lock]
+    pass: with a calibration on the physical HDR display, the host log names the profile and display and the virtual display carries that profile during the stream and its previous one after it; with no calibration, the log warns once and the stream runs
+    output: '{{out}}'
+    status: pending
+    note: this PC has no calibration yet (run the Windows HDR Calibration app on the HDR display first, as the user). Isolated host as SYSTEM through rust/release/elevated.ps1 (--config-dir C:\tests\hdrcal --port 48123 --bind 127.0.0.1, virtual_display_hdr_calibration = true, virtual_display_layout = extended), one short HDR stream; read the association before, during and after with ColorProfileGetDisplayList. It checks that the SYSTEM host reads the user's calibration while impersonating them
+
+  - id: sleep-evidence
+    device: nuc
+    title: Sleep PC from a client, then wake this PC from the NUC (Wake-on-LAN)
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle]
+    pass: the System log shows Kernel-Power 42 (sleep) then 107 (resume) and the NUC's magic packet woke it; the host serves serverinfo again after resume
+    output: '{{out}}\sleep-evidence.txt (wevtutil qe System for Kernel-Power 42/107/1, powercfg /lastwake)'
+    status: pending
+    note: needs a reboot-safe window (nothing in flight); the laptop has Modern Standby only and cannot be the sleeper
+
+  - id: pc-power-update
+    device: laptop
+    title: Restart PC, Shut down PC and Update the PC's host from Nightjar against the laptop's host (never this PC)
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: []
+    pass: with the grant off both are refused with "Restart and shut down PC is off for this device."; with it on, the laptop restarts (System log User32 1074, planned), comes back and serves serverinfo; Update installs the next release and Nightjar shows it back on the new version; tap-to-answer median of three for restart and update
+    output: '{{out}}\pc-power.txt (wevtutil qe System /q:"*[System[EventID=1074]]", timings)'
+    status: pending
+    note: Experimental until run. Laptop host 3.3.0 from the GitHub release, Retroid client under RETROID-LOCK with a debug build under its own applicationId suffix. Shutdown needs someone to power the laptop on again; wake-from-off over Ethernet is untested here (the laptop has no wired wake target)
+
+  - id: couch-audio-71
+    device: desktop
+    title: Couch audio 7.1 tone test (headphone surround on and off, night mode on and off)
+    command: |
+      $t = 'C:\tests\audio-h2\tools'
+      $arms = @(
+        @("$t\h2-arm8.ps1", '-Name', 'surround-on8', '-Pattern', 'sweep', '-Config', 'audio_headphone_surround=on'),
+        @("$t\h2-arm8.ps1", '-Name', 'surround-off8', '-Pattern', 'sweep'),
+        @("$t\h2-arm.ps1", '-Name', 'night-on', '-Pattern', 'levels', '-Config', 'audio_night_mode=on'),
+        @("$t\h2-arm.ps1", '-Name', 'night-off', '-Pattern', 'levels'))
+      foreach ($arm in $arms) {
+        $script, $rest = $arm
+        & $script @rest
+        if ($LASTEXITCODE -eq 3) { exit 3 }
+      }
+      $d = '{{repo}}\rust\core\media-policy\src\audio_dsp'
+      foreach ($arm in 'surround-on8', 'surround-off8') {
+        & {{python}} "$t\tone_analysis.py" sweep "C:\tests\audio-h2\e2e-$arm" "$d\hrir_sadie2_ku100_48k.bin" "$d\hrir_sadie2_ku100_48k.json"
+      }
+      foreach ($arm in 'night-on', 'night-off') { & {{python}} "$t\tone_analysis.py" levels "C:\tests\audio-h2\e2e-$arm" }
+    preconditions: [idle, isolated-ports, gpu-lock]
+    verdict: review
+    pass: surround-on8 log has "headphone surround active (8 to 2)", channels 8 mask 0x63f, every row heard and ok (ILD within 2 dB, ITD within 2 samples); latency median within 1 ms of surround-off8; night-on range_db clearly below night-off (about 34 dB). Expected e2e failures "receiver interoperability failed" and "the captured audio tone was silent or interrupted" only
+    output: C:\tests\audio-h2\e2e-{surround-on8,surround-off8,night-on,night-off}
+    collect:
+      - C:\tests\audio-h2\e2e-surround-on8\result.json
+      - C:\tests\audio-h2\e2e-surround-off8\result.json
+      - C:\tests\audio-h2\e2e-night-on\result.json
+      - C:\tests\audio-h2\e2e-night-off\result.json
+      - C:\tests\audio-h2\e2e-surround-on8\config\logs\butterpollo.log
+    status: pending
+    note: needs the audio-h2 branch (audio_dsp and webrtc_tone in C:\src\rl-target-audio); run with -Var repo=<audio-h2 worktree>
+
+  - id: audio-bench
+    device: desktop
+    title: Audio bench rerun on a quiet PC
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, gpu-lock]
+    pass: the bench numbers match the audio-h2 branch's claims within their noise
+    output: '{{out}}'
+    status: pending
+    note: no bench command is written down yet (HANDOFF-rubylight.md mentions only "the audio bench rerun on a quiet PC")
+
+  - id: encoder-focus-amf-quality
+    device: desktop
+    title: Encoder focus, amf_quality --focus static for 60 s
+    command: 'cargo +1.98.1-x86_64-pc-windows-gnu run --release -p butterpollo-probes --features dev-probes --bin amf_quality -- --codec hevc --width 1920 --height 1080 --fps 120 --bitrate 20000 --frames 7200 --focus static --out {{out}}\amf_quality.json; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: exit 0, focus_maps > 0 and the first map under the cap in the amf_quality JSON line and the "encoder focus check:" log
+    output: '{{out}}\amf_quality.json'
+    status: pending
+    note: --focus exists only on the encoder-focus branch; run from that worktree with -Var repo=<worktree>
+
+  - id: encoder-focus-ab
+    device: desktop
+    title: Encoder focus A/B, 10 minutes of ABBA legs through focus_ab
+    command: '& {{python}} rust\release\focus_ab.py --package {{package}} --client {{fixtures}}\moonlight-client.exe --minutes 10 --work {{out}}'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    pass: B (focus on) no worse than A on latency and frame pacing, better on the focused region quality; keep only if better (revert otherwise)
+    output: '{{out}}\result.json'
+    status: pending
+    note: focus_ab.py does not exist yet (docs/encoder-focus-design.md); align it with the config key first
+
+  - id: r1-throttle-ab
+    device: desktop
+    title: R1 throttle A/B, reconnects with and without the change, ABBA legs on an isolated host
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    verdict: review
+    pass: B no worse than A on reconnect to first frame, picture age p99 and the 5 s stream timings lines over at least 4 legs of 10 reconnects; keep B only if better, revert otherwise
+    output: '{{out}}'
+    status: pending
+    note: the handoffs (HANDOFF-unified.md 1.1 item 7, HANDOFF-rubylight.md follow-ups) name only "R1 throttle A/B". The nearest R1 is issue 24's "R1 reconnect GPU scheduling" (rust/PERFORMANCE_WORK.md), which has no switch to A/B; define the arms and a toggle, then script it on the e2e.py reconnect path
+
+  - id: couch-menu-stream
+    device: user
+    title: Couch menu, a real stream with the menu open
+    command: 'stream Desktop from a phone, open the couch menu with its chord and hold, use each entry, close it'
+    preconditions: [idle]
+    pass: the menu opens and closes without a stall; the stream timings lines around it stay at their normal values
+    output: the host log's stream timings lines (read after the user's run)
+    status: pending
+    note: the WIP is on the couch-menu branch (a9e2fb927); run last in its batch
+
+  - id: audio-passthrough-tv
+    device: user
+    title: Audio passthrough to the TCL C6K and its receiver or soundbar (AC3, E-AC3, PCM)
+    command: 'Nightjar Android on the TV, Settings > Audio: Audio passthrough on; stream Desktop at 5.1 with a 5.1 test clip on the PC, then again with the soundbar or receiver on HDMI ARC and on the TV speakers'
+    preconditions: [idle]
+    pass: the receiver or soundbar shows Dolby Digital or Dolby Digital Plus (or the TV its Dolby badge), every channel plays from its speaker, no drop-outs over 5 minutes; the TV speakers alone get PCM or Opus with the message saying why
+    output: 'Nightjar''s "Audio output: ... passthrough" log line and the host log around the stream (read after the user''s run)'
+    status: pending
+    note: Experimental until this passes; see user-tests.md audio-passthrough-tv. Lip sync against Opus is the format's 32 ms frames plus the sink's own decode buffer
+
+  - id: audio-passthrough-desktop-pcm
+    device: desktop
+    title: Nightjar desktop with Audio passthrough on streams PCM from an isolated host (45 s)
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    verdict: review
+    pass: 'host log "audio passthrough codec=\"PCM\" channels=2 packet_ms=5", client log "nightjar: audio: PCM passthrough, 2 channels, 5 ms packets" and "Received first audio packet", the overlay''s Audio line shows a buffer and no underruns or dropped packets, no ERROR lines, no AMF call over 2 s'
+    output: '{{out}}'
+    status: pending
+    note: 'Passed 2026-10-27 on rl-pass 81cd50383 (release host and nightjar.exe from that tree, host on 127.0.0.1:48123 with the Steam Streaming Speakers sink and a tone, NIGHTJAR_AUTOSTREAM, settings.json audio_passthrough and overlay on): PCM stereo 5 ms packets on both ends, overlay "stereo, 25 ms buffered", 5120x1440 HEVC at 77-218 fps, encode mean 5.5-6.1 ms, no errors. Scripts in C:\src\butterpollo-release\unified\scratch\pass3 (run_desktop.ps1, profile.py, pin.py); script it here once rl-pass is on main. 5.1 and 7.1 PCM not run'
+
+  - id: audio-passthrough-retroid
+    device: retroid
+    title: Nightjar Android with Audio passthrough on, on a device whose output plays no passthrough format
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, gpu-lock]
+    verdict: review
+    pass: 'Nightjar logs "Audio passthrough: the audio output plays no passthrough format with 2 channels; this stream plays Opus" and shows that message, the host log has no "audio passthrough" line (Opus), audio plays; or, if the output plays one unmixed, "Audio output: <codec> passthrough" and the host''s "audio passthrough codec=..." agree and audio plays'
+    output: '{{out}}'
+    status: pending
+    note: 'Not run: on 2026-10-27 the Retroid answered ping at 192.168.4.107 but had no adb (no USB, no open TCP port). Needs the host bound to the PC''s LAN address on a test port and a firewall allow for the staged exe; steps in C:\src\butterpollo-release\unified\hw-queue.md (E3 passthrough)'
+
+  - id: keyboard-follows-text-fields-phone
+    device: user
+    title: Phone keyboard follows the host's text fields (Fold7, Nightjar)
+    command: 'stream Desktop from the Fold7, tap a text field, a number field and a password field in host apps, type "Grüße 👍" and backspace twice, tap outside; attach a hardware keyboard; turn the setting off'
+    preconditions: [idle]
+    pass: the soft keyboard opens with the field's type (digits for a number field, no suggestions for a password) and hides on leaving it; the host shows "Grüße"; nothing opens with a hardware keyboard or with Keyboard follows text fields off; the host log shows a Raise notice per field and a Lower after
+    output: the host log's text input lines (read after the user's run)
+    status: pending
+    note: steps in unified\user-tests.md (keyboard-follows-text-fields-fold7); the device needs the Keyboard permission
+
+  - id: keyboard-layout-stock-moonlight-german
+    device: user
+    title: German layout game with keys a stock Moonlight client does not normalize
+    command: 'set keyboard_layout = 00000407 and always_send_scancodes on the host, stream from stock Moonlight with a German keyboard, type ü, ö, ä, ß, z, y, # and < in a game that reads scan codes and in Notepad'
+    preconditions: [idle]
+    pass: each key gives the character printed on the German keyboard in the game and in Notepad; the host log names layout 00000407 from the setting; the user's input languages (Get-WinUserLanguageList, HKCU\Keyboard Layout\Preload) are the same before and after
+    output: the host log's keyboard layout lines (read after the user's run)
+    status: pending
+    note: stock Moonlight never sends the layout report (0x553E), so the host setting stands in for it
+
+  - id: hlg-gpu-tests
+    device: desktop
+    title: HLG and Dolby Vision 8.4 GPU tests (shader against the CPU reference, hdr_stats 1000-nit end, AMF bitstream)
+    command: '$env:BUTTERPOLLO_TEST_FFPROBE = (Get-Command ffprobe).Source; cargo +1.98.1-x86_64-pc-windows-gnu test -p butterpollo-win-graphics --lib --locked -- --ignored hlg overlay_matches_the_reference *> {{out}}\hlg-gpu.log; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: exit 0; gpu_hlg_matches_the_cpu_reference_in_every_converter, hlg_stream_statistics_end_at_the_1000_nit_grading, hlg_and_dolby_vision_8_4_reach_the_bitstream (arib-std-b67, bt2020, NAL 62 only on HEVC 8.4) and the overlay reference test pass
+    pass_regex: 'test result: ok\. [1-9]'
+    output: '{{out}}\hlg-gpu.log'
+    status: pending
+    note: from rl-env.ps1 in the rl-dv worktree (-Var repo=C:\src\rl-dv) until it is on main; also run hdr10_metadata_and_range_reach_the_bitstream to see PQ still reports smpte2084
+
+  - id: hlg-stream
+    device: desktop
+    title: HLG and Dolby Vision 8.4 streams, HEVC hdrFormat 2 and 8, AV1 hdrFormat 2 (60 s each)
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, gpu-lock]
+    verdict: review
+    pass: host log "HDR dynamic metadata on" with hlg=true, hdr10_plus=false, vivid=true on HEVC and dolby_vision=true on 8; the AV1 stream has no dynamic metadata and arib-std-b67; 5 s stream timings no worse than a PQ stream of the same size; packed 4:4:4 with hdrFormat 2 warns and streams HDR10
+    output: '{{out}}'
+    status: pending
+    note: steps in C:\src\butterpollo-release\unified\hw-queue.md "HLG and Dolby Vision 8.4 (rl-dv)" step 2 (--config-dir C:\tests\hdr --port 48123 --bind 127.0.0.1, hdr_hlg = true, hdr_dolby_vision = true, an HDR desktop)
+
+  - id: hlg-tcl-c6k
+    device: user
+    title: Dolby Vision on the TCL C6K through Nightjar while the host offers HLG and 8.4
+    command: 'Nightjar on the TV, HEVC HDR: stream with Dolby Vision on, then off'
+    preconditions: [idle]
+    pass: the TV's HDR badge reads Dolby Vision, then HDR10; no washed-out or clipped picture. Nightjar asks a screen with HDR10 for 8.1, never HLG or 8.4, so those come from hlg-stream
+    output: the host log's HDR dynamic metadata and stream timings lines (read after the user's run)
+    status: pending
+    note: steps in C:\src\butterpollo-release\unified\user-tests.md "tcl-c6k-hlg-dolby-vision"
+
+  - id: smoke-laptop
+    device: laptop
+    title: Real-client smoke from the laptop (Moonlight-qt, AV1 and HEVC, 1968x2184 HDR 120 fps, 30 s each)
+    command: |
+      ssh {{laptop}} "New-Item -ItemType Directory -Force C:\tests\hw | Out-Null"
+      scp rust\release\smoke.ps1 "{{laptop}}:C:/tests/hw/smoke.ps1"
+      if ($LASTEXITCODE) { exit 1 }
+      $probe = Start-Process pwsh -ArgumentList '-NoProfile', '-File', 'tools/hw/probe-on-new-display.ps1', '-Minutes', '5', '-Out', '{{out}}' -PassThru -WindowStyle Hidden
+      ssh {{laptop}} "pwsh -NoProfile -File C:\tests\hw\smoke.ps1 -Out C:\tests\hw\smoke.json"
+      $code = $LASTEXITCODE
+      scp "{{laptop}}:C:/tests/hw/smoke.json" "{{out}}\smoke.json"
+      if (-not $probe.HasExited) { Stop-Process -Id $probe.Id -Force }
+      exit $code
+    preconditions: [idle]
+    pass: exit 0, at least 115 fps received and host processing under 5 ms per codec (smoke.json)
+    output: '{{out}}\smoke.json'
+    note: no -Version, so nothing is uploaded to the release (add it to the smoke.ps1 line in a copy of this catalog, with --catalog, to upload REAL-CLIENT.json). The probe helper draws on the laptop's virtual display when it appears.
+
+  - id: laptop-host-desktop
+    device: laptop-host
+    title: Laptop as host (Radeon 780M), Nightjar on this PC's VRR monitor, PyroWave 120 fps, 45 s
+    command: 'pwsh -NoProfile -File tools\hw\laptop-host.ps1 -Out ''{{out}}''; exit $LASTEXITCODE'
+    preconditions: [idle]
+    manages_locks: true
+    verdict: review
+    pass: 'exit 0; a person reads <out>\PyroWave\breakdown.txt and summary.txt, and the timing CSVs beside them, for the receive-to-present cadence on this PC''s VRR panel; the laptop host log (laptop-butterpollo.log) has no hang line'
+    output: '{{out}}\PyroWave'
+    note: 'Nightjar goes borderless fullscreen on this PC''s monitor, hence idle. The laptop side is tools/hw/laptop-host/ (LAPTOP-LOCK and the laptop''s BUILD-LOCK; refuses when the laptop is not idle or its installed host has a session). The host is the package in the laptop''s firewall-approved folder (output.log names its version; 3.0.0-rc.4 on 2026-11-15): add -Package <release package folder> to the command to stream from a newer one. First run 2026-11-15: 82 fps shown for the probe''s 82 fps, receive to present p50 9.0 ms, p95 16.2 ms.'
+
+  - id: laptop-host-nuc
+    device: laptop-host
+    title: Laptop as host (Radeon 780M), Nightjar on the NUC (Linux, headless gamescope), 60 s
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: []
+    manages_locks: true
+    verdict: review
+    pass: 'exit 0; the NUC''s Nightjar log shows a stream that ran its 60 s and its timing CSV has frames for all of them; the laptop host log has no hang line'
+    output: '{{out}}'
+    status: pending
+    note: 'Not scripted. Needs neither this PC''s GPU nor its monitor, so it may run while the user is at the PC. To build: tools\hw\laptop-host.ps1 starts and stops the laptop rig (192.168.4.12:48123) around a client leg that is not pyrowave-loopback.ps1 but the NUC''s Nightjar from tools\hw\nuc-gamescope (its batch.sh streams from the PC''s test host today), paired once with the rig''s profile in C:\tests\laptop-host\profile.'
+
+  - id: laptop-host-retroid
+    device: laptop-host
+    title: Laptop as host (Radeon 780M), Nightjar Android on the Retroid, 60 s
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: []
+    manages_locks: true
+    verdict: review
+    pass: 'exit 0; Nightjar''s overlay statistics from the Retroid show the stream''s frame rate for its 60 s; the laptop host log has no hang line'
+    output: '{{out}}'
+    status: pending
+    note: 'Not scripted. Needs neither this PC''s GPU nor its monitor, so it may run while the user is at the PC. To build: the laptop rig as in laptop-host-nuc, the Retroid over adb from this PC (it must answer adb first), paired once with the rig''s profile.'
+
+  - id: net-fec-auto-nuc
+    device: nuc
+    title: 'A/B under loss: the host''s adaptive FEC against FEC from the client''s loss reports (rlFecPercentage=auto), NUC wifi arms'
+    command: |
+      & {{python}} rust\release\linkspeed.py run wifi wifi@2 wifi@3 wifi-hi wifi-hi@2 wifi-hi@3 --work {{out}}\host --package {{package}}
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      $env:LINKSPEED_CLIENT_FEC = 'auto'
+      & {{python}} rust\release\linkspeed.py run wifi wifi@2 wifi@3 wifi-hi wifi-hi@2 wifi-hi@3 --work {{out}}\auto --package {{package}}
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} rust\release\linkspeed.py compare {{out}}\host {{out}}\auto --repeats 3
+      exit $LASTEXITCODE
+    preconditions: [idle, gpu-lock]
+    pass: compare PASSes (picture age p50 within 0.3 ms, p99 within 1 ms of the host arm) and the auto arms have no more fec_unrecoverable_frames, freezes or IDR requests than the host arms. Keep auto as Nightjar's default only if it is better or equal; otherwise Nightjar keeps host
+    output: '{{out}}\host\results.jsonl, {{out}}\auto\results.jsonl'
+    note: 'needs an elevated shell (linkspeed adds a firewall rule). The log line "client fec choice" confirms the auto arm. 2026-10-27 (rl-net 8aab90708): auto better on every count, wifi PASS, wifi-hi FAIL only on the no-change rule (5 change lines); median loss 2.37 → 0.26 %, freezes 21 → 1, fec_unrecoverable_frames not reported then. 2026-11-01 (nj-fec-auto, 10 % floor, 2 runs per arm, wifi and wifi-hi): FAIL, auto 12 unrecoverable frames, 7 extra IDR requests and 1 freeze against none for host at 37-50 % parity, frames lost 0.07/0.11 against 0 %; picture age p50 within 0.15 ms. Host stays the default (rust/PERFORMANCE.md)'
+
+  - id: net-fec-split-nuc
+    device: nuc
+    title: 'A/B under loss: a fixed client FEC share inside the video budget (rlFecPercentage=20) against the host''s 20 % on top of it, NUC wifi-hi'
+    command: |
+      & {{python}} rust\release\linkspeed.py run wifi-hi wifi-hi@2 wifi-hi@3 --work {{out}}\host --package {{package}} --config fec_percentage=20
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      $env:LINKSPEED_CLIENT_FEC = '20'
+      & {{python}} rust\release\linkspeed.py run wifi-hi wifi-hi@2 wifi-hi@3 --work {{out}}\split --package {{package}} --config fec_percentage=20
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} rust\release\linkspeed.py compare {{out}}\host {{out}}\split --repeats 3
+      exit $LASTEXITCODE
+    preconditions: [idle, gpu-lock]
+    pass: compare PASSes and the split arms lose no more frames than the host arms; their wire rate stays within the requested bitrate where the host arms exceed it by the FEC share. Keep the split only if better or equal
+    output: '{{out}}\host\results.jsonl, {{out}}\split\results.jsonl'
+    note: needs an elevated shell, as net-fec-auto-nuc. 2026-10-27 (rl-net 8aab90708) FAIL, the split measured worse (median loss 1.26 against 0.74 %, p50 +1.72 ms, p99 +3.27 ms); not a default
+
+  - id: net-bandwidth-probe-nuc
+    device: nuc
+    title: First bitrate from GET /bandwidth-probe against the configured bitrate on a 50 Mbit/s link (NUC)
+    command: |
+      & {{python}} rust\release\linkspeed.py run r50-hevc-hi r50-hevc-hi@2 r50-hevc-hi@3 --work {{out}}\configured --package {{package}}
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      $env:LINKSPEED_CLIENT_PROBE = '1'
+      & {{python}} rust\release\linkspeed.py run r50-hevc-hi r50-hevc-hi@2 r50-hevc-hi@3 --work {{out}}\probe --package {{package}}
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} rust\release\linkspeed.py compare {{out}}\configured {{out}}\probe --repeats 3
+      exit $LASTEXITCODE
+    preconditions: [idle, gpu-lock]
+    pass: compare PASSes and the probe arms lose less in their first 5 s (loss_first5s_percent) than the configured arms, with a mean encoder bitrate no lower than 90 % of theirs. Keep the probe for the first bitrate only if better or equal
+    output: '{{out}}\configured\results.jsonl, {{out}}\probe\results.jsonl'
+    note: needs an elevated shell, as net-fec-auto-nuc; the host log line for the probe request and the client's chosen bitrate confirm the probe arm. 2026-10-27 (rl-net 8aab90708) compare PASS but the case fails its encoder rule (28-30 against 59 Mbps mean; first bitrate 36.5-38.4 of 75) with more loss and freezes; loss_first5s_percent is not reported. The probe measured worse
+
+  - id: net-fec-auto-retroid
+    device: retroid
+    title: 'A/B on real Wi-Fi: Nightjar on the Retroid with error correction Host against Auto (60 s each, HEVC 1080p60, 40 and 150 Mbps)'
+    command: |
+      foreach ($run in 'host 40000 1', 'auto 40000 1', 'auto 40000 2', 'host 40000 2', 'auto 40000 3', 'host 40000 3',
+                       'host 150000 1', 'auto 150000 1', 'auto 150000 2', 'host 150000 2', 'host 150000 3', 'auto 150000 3') {
+        $arm, $kbps, $rep = $run -split ' '
+        & {{python}} tools\hw\fec_wifi_ab.py --out {{out}} run --arm $arm --kbps $kbps --rep $rep
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      }
+      & {{python}} tools\hw\fec_wifi_ab.py --out {{out}} table
+    preconditions: [idle]
+    manages_locks: true
+    verdict: review
+    pass: over three 60 s runs per arm and bitrate, Auto has no more unrecovered blocks, frames lost, IDR requests or freezes than Host and its host processing stays within 0.3 ms. Keep Auto as the default only if better or equal
+    output: '{{out}}\results.jsonl, {{out}}\<arm>-<Mbps>m-<rep>-host.log, -latency.csv (Nightjar frame log), -mid.png (overlay)'
+    note: 'fec_wifi_ab.py takes GPU-LOCK, then RETROID-LOCK, per run and streams from an isolated host on 192.168.4.69:48463 (nj-e2e-host, profile C:\tests\nj-fec-wifi) with the motion probe covering the monitor; `fec_wifi_ab.py setup` once pairs that profile with the device''s "njrf" computer entry, no PIN. 2026-11-01 FAIL for Auto (3.1.0 host, Nightjar 4.1.0 njrf build, Wi-Fi 7 at -43 to -46 dBm): Host 0 unrecovered, 0 frames lost, no extra IDR in 6 runs; Auto 6 unrecovered blocks, 14 frames lost, 6 extra IDR requests in 5 of 6 runs, freezes 0 both, host processing +0.03/+0.06 ms. Auto dropped parity to 0 % on a clean link, and a late packet in a block without parity cost a frame. Rerun with the 10 % floor (nj-fec-auto), 150 Mbps, H A A H: PASS, both arms 0 lost, 0 unrecovered, 0 frames lost, no extra IDR, no freezes, host processing +0.18 ms, Auto sent 17 % less; under loss it still fails (net-fec-auto-nuc), so Host stays the default (rust/PERFORMANCE.md)'
+
+  - id: nj-host-gone
+    device: retroid
+    title: A host that crashes recovers, one that stops or restarts ends the stream at once, and blips on either side do not end the stream
+    command: |
+      & {{python}} tools\hw\host_gone.py restart-time --count 4
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event kill --tag kill
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event restart --tag restart
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event stop --tag stop
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event pathblip --hold 6 --tag pathblip6
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event pathblip --hold 9 --tag pathblip9
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event wifi --hold 8 --tag wifi8
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      & {{python}} tools\hw\host_gone.py run --event suspend --hold 6 --tag suspend6
+      if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    manages_locks: true
+    preconditions: [idle, isolated-ports]
+    pass: every run's "pass" is true in results.jsonl. kill recovers without the message; stop and restart end with the message within about 2 s of the goodbye; the stream survives pathblip 6 and 9, wifi and suspend
+    output: '{{out}}\results.jsonl under unified\nj-host-gone'
+    note: 'Takes GPU-LOCK and RETROID-LOCK per run, host and pairing as nj-fec-wifi (fec_wifi_ab.py setup once). pathblip adds a host route on this PC: run from an elevated shell. A real power-off cannot be run here.'
+
+  - id: usb-forward-flash-drive
+    device: desktop
+    title: USB forwarding (Experimental), the STORE N GO flash drive from Nightjar desktop to an isolated host on this PC
+    command: 'Write-Error "not scripted yet: see note"; exit 1'
+    preconditions: [idle, isolated-ports, system]
+    pass: the console shows the drive "Attached on port N", Windows mounts it through usbip-win2 with the same directory listing and file hash as before; Detach clears it (usbip.exe port lists nothing, no "Detach failed"); afterwards the stick is on USBSTOR again with the same listing and hash
+    output: '{{out}}\usb-flash-drive.txt (listing and hashes before, attached and after; pnputil driver before and after)'
+    status: pending
+    note: steps, driver bind and restore in hw-queue.md (usb-forward-flash-drive); only USB\VID_18A5&PID_0302\07B4150705D2E144, never a keyboard, mouse, controller or hub; read only, never format or write
+
+  - id: usb-forward-gamepad
+    device: user
+    title: USB forwarding (Experimental), a USB gamepad from Nightjar desktop on the laptop
+    command: 'the user attaches a spare USB gamepad from Nightjar on the laptop during a stream, tests it in joy.cpl on the PC, detaches it'
+    preconditions: [idle]
+    pass: the PC lists the gamepad while it is attached, every button and stick reacts in joy.cpl, Detach removes it, and the laptop uses it normally again after its driver is restored
+    output: the host log's usb lines and the console's USB devices panel (read after the user's run)
+    status: pending
+    note: user-tests.md usb-forward-gamepad; needs WinUSB on the laptop for that gamepad only (Zadig), restored afterwards
+
+  - id: nj-smoothest-debt-shield
+    device: user
+    title: Smoothest debt drop with nothing behind (Shield) (Experimental), nightjar#7
+    command: 'a Shield owner streams 1080p60 HEVC in Smoothest video on a 60 Hz TV for 3 minutes with the frame-timing CSV on and sends the CSV'
+    preconditions: [idle]
+    pass: when input_to_output_ms rises half a frame over its floor with queue_depth 0 for 1.5 s, one drop_reason=debt row follows and input-to-output returns to its floor within 3 outputs; a healthy stream has no debt rows
+    output: the reporter's latency CSV (attach to nightjar#7)
+    status: pending
+    note: 'no Shield here. The rule replays the 4.4.0 captures (DecoderQueuePolicyTest.debtReplaysTheRecordedShieldStreams: sm1 recovers at 65-75 s, sm2 and sm1 after 110 s never drop); that a held drop frees the display buffer is inferred from sm1''s catch-up at 109.7 s (12 to 1 ms). Retroid and TCL TV runs check only that healthy streams never drop'
+
+  - id: nj-smoothest-retroid
+    device: retroid
+    title: Smoothest video on a device with no display queue problem, one build against another (5 min each, 1080p60)
+    command: |
+      foreach ($run in 'off 1', 'on 1', 'off 2', 'on 2') {
+        $arm, $rep = $run -split ' '
+        $apk = if ($arm -eq 'on') { $env:NJ_AFTER_APK } else { $env:NJ_BEFORE_APK }
+        & {{python}} tools\hw\smoothest_ab.py run --arm $arm --apk $apk --rep $rep
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      }
+      & {{python}} tools\hw\smoothest_ab.py table
+    preconditions: [idle]
+    manages_locks: true
+    verdict: review
+    pass: no drops in either build, and the decoder wait and receive-to-release times of the two builds within run-to-run noise
+    output: 'C:\src\butterpollo-release\unified\nj-smoothest\results.jsonl, <arm>-<rep>-host.log, -latency.csv, -mid.png'
+    note: 'Streams from the isolated host of fec_wifi_ab.py. The Retroid reports no render times (render_ns blank), so gaps and latency read release_ns. 2026-11-05, main against no gate, 4 x 5 min on 120 Hz: 0 drops in all runs, wait p50 1.62-1.67 ms, gaps over 25 ms 4-104 within each arm'
+
+  - id: nightjar-steam-deck
+    device: user
+    title: Nightjar on a Steam Deck (Experimental), the Flatpak as a non-Steam game in Game Mode, SDR and HDR
+    command: 'the user installs the release .flatpak on a Steam Deck (OLED for HDR), adds it to Steam as a non-Steam game, starts it in Game Mode and plays a stream with the built-in controls only'
+    preconditions: [idle]
+    pass: 'it opens fullscreen without a border, the pointer hides once the controller is used, Start+Back opens the stream menu, Guide stays with Steam; with HDR on (OLED, VulkanLayer.gamescope installed) the log line names "output HDR as scRGB" or "as HDR10 PQ" and the picture is HDR, otherwise "output SDR, ..." and the note'
+    output: ~/.var/app/io.github.ramazankara.nightjar/config/nightjar/logs on the Deck (read after the user's run)
+    status: pending
+    note: client/docs/steam-deck.md; no Steam Deck here, the NUC's gamescope runs (nightjar-gamescope-nuc) stand in
+
+  - id: nightjar-gamescope-nuc
+    device: nuc
+    title: Nightjar desktop under headless gamescope 1280x800@60 on the NUC, with and without --hdr-enabled, driven by a virtual Xbox pad
+    command: '& {{repo}}\tools\hw\nuc-gamescope.ps1 -Out {{out}}; exit $LASTEXITCODE'
+    preconditions: [isolated-ports]
+    manages_locks: true
+    pass: 'batch.sh''s checks all ok (exit 0): every run streams; the gamescope runs log "gamescope: starting fullscreen without a border" and keep window.json unchanged; s-gshdr and the Flatpak''s f-gshdr log "output HDR as scRGB" (or HDR10 PQ); f-nosock logs "Vulkan layer is off" and streams in SDR with the note; l-gs streams from pad.py''s presses alone; s-gs, l-gs and f-gs: receive_to_present p50 no higher than s-xvfb''s and no more present drops (2026-11-04: 7.1, 7.1, 2.1 ms against 10.4 ms; 0, 1, 0 drops against 23)'
+    output: the client log under the run's NIGHTJAR_CONFIG_DIR and the isolated host's stream timings
+    status: pending
+    note: 'tools/hw/nuc-gamescope.ps1 (add -BuildBundle after a packaging change: release.yml''s Linux steps, Flatpak build and check included, on the NUC); streams from the isolated nj-e2e-host on 192.168.4.69:48463 (device-stream-isolated-host); the pad is python-evdev uinput (045e:028e), nuc-gamescope/pad.py; the paired client profile is the NUC''s ~/nj440/cfg. 2026-11-04 PASS on the published builds: Nightjar 4.6.1''s Flatpak fetched to ~/deck/rel/dist and checked against its SHA256SUMS, -HostExe the installed Rubylight 3.6.1, -Version 4.6.1; a still desktop, so 20 fps of repeats, not a 60 fps measurement'
+
+  - id: clipboard-image-desktop
+    device: desktop
+    title: Images through this PC's real clipboard (PNG and CF_DIBV5 in, PNG out)
+    command: 'cargo +1.98.1-x86_64-pc-windows-gnu test -p butterpollo-win-io --lib clipboard::tests -- --ignored --exact clipboard::tests::images_round_trip_through_the_real_clipboard *> {{out}}\clipboard.log; $code = $LASTEXITCODE; Get-Content {{out}}\clipboard.log -Tail 5; exit $code'
+    preconditions: [idle]
+    pass: exit 0, one test passed
+    pass_regex: 'test result: ok\. 1 passed'
+    output: '{{out}}\clipboard.log'
+    note: replaces the clipboard for a moment and puts its text back; anything else on it is lost
+
+  - id: clipboard-image-phone
+    device: user
+    title: Copy an image both ways between a phone and this PC
+    command: 'stream Desktop from Nightjar; copy a screenshot on the PC (Win+Shift+S) and paste it in a phone app; copy a photo on the phone and paste it in Paint and in a browser'
+    preconditions: [idle]
+    pass: both pastes show the image with its colors and transparency; an image over clipboard_image_max_mb is refused with a message, not pasted half
+    output: the host log's Clipboard lines (read after the user's run)
+    status: pending
+    note: needs Nightjar Android's image clipboard (rl-clip) on main
+
+  - id: clipboard-image-nightjar-desktop
+    device: user
+    title: Copy an image both ways between Nightjar desktop and this PC
+    command: 'on the laptop, stream Desktop from Nightjar desktop (rl-clip-desk build); copy a screenshot on the PC (Win+Shift+S), stream menu > Copy PC image here, paste it in Paint on the laptop; copy an image with transparency on the laptop (a PNG from a browser) and a Print Screen, stream menu > Send image to PC, paste each in Paint and in a browser on the PC'
+    preconditions: [idle]
+    pass: every paste shows the image with its colors (a Print Screen opaque, the PNG with its transparency in the browser); the toasts say Image sent to the PC / PC image copied to this device; an empty clipboard says it holds no image; with clipboard_image = false the buttons are gone
+    output: the host log's Clipboard lines (read after the user's run)
+    status: pending
+    note: needs rl-clip-desk on main; Linux (Wayland and X11) pastes are unproven too and can run on the NUC's desktop build
+
+  - id: shared-folders-nightjar-desktop
+    device: user
+    title: Browse, download from and upload to a shared folder from Nightjar desktop, as the signed-in user
+    command: 'set shared_folders to [{"id": "test", "name": "Test", "path": "C:\\tests\\shared"}] with a file and a subfolder in it, share it with the laptop on Devices to read and write; on the laptop, PC details > Shared folders > Browse, open Test and the subfolder, download a file into a chosen folder, upload a file of some 100 MB and cancel one upload halfway, then upload it fully; set the grant to read only and try an upload; sign out of Windows on the PC and browse again'
+    preconditions: [idle]
+    pass: the listing matches Explorer (no links or junctions); the downloaded file is byte-identical; the uploaded file is in C:\tests\shared owned by the signed-in user (not SYSTEM), a second upload of the same name is numbered, the cancelled one leaves no file under its name; read only has no upload button (or a forced one says no grant); signed out says nobody is signed in
+    output: the host log's folder lines and the laptop's Nightjar log (read after the user's run)
+    status: pending
+    note: needs rl-clip-desk on main
+
+  - id: shared-folders-phone
+    device: user
+    title: Browse, download from and upload to a shared folder from a phone
+    command: 'with the shared_folders setup of shared-folders-nightjar-desktop shared with the phone, browse, download and upload from Nightjar Android'
+    preconditions: [idle]
+    pass: as in shared-folders-nightjar-desktop
+    output: the host log's folder lines (read after the user's run)
+    status: pending
+    note: needs Nightjar Android's folder browser (rl-clip) on main
+
+  - id: background-stream-retroid
+    device: retroid
+    title: Real background stream of a one-player game, played from the Retroid with its own pad and another window in front on the PC
+    command: 'cd {{repo}}\tools\hw; $env:BACKGROUND_HOST=''<butterpollo.exe>''; python background_stream.py up --game <exe> --nucleus <folder>; python background_stream.py start --hdr --fps 120 --app-name <app>; python background_stream.py press up,up,down; python background_stream.py shot <name>; python background_stream.py close; python background_stream.py down'
+    preconditions: [idle]
+    manages_locks: true
+    verdict: review
+    status: pending
+    pass: 'each down exit 0; the host log has "Co-op helper: Play pressed" once per start and "session running"; Nucleus debug-log.txt has one "--------- START ---" and one "Launching game directly" per start; ProtoInputHooks64.dll in the game; shots show the menu following the presses while another window has the focus on the PC'
+    output: '{{repo}}\..\butterpollo-release\unified\nj-background'
+    note: isolated SYSTEM host at C:\tests\webrtc-host through the release's elevation task, the game through Nucleus Co-op on its own virtual display. Set BACKGROUND_HOST to a build that trusts the Nucleus folder if it is not one the installer set up. Exit 3 means an encoder hang; stop, never retry
+
+  - id: nucleus-generic-background
+    device: desktop
+    title: Background stream of a one-player game without a hub handler, through Rubylight's own Nucleus Co-op handler
+    command: '& {{repo}}\tools\hw\nucleus-generic.ps1 -Out {{out}} -Game D:\games\BFME1\lotrbfme.exe; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: 'exit 0; session.log has "handler Rubylight-lotrbfme-*.js for lotrbfme.exe", "listed in <the folder Nucleus ran from>\content\userprofile.json", "running after", "game process", "capture window:...: wgc" with a size and at least 5 % lit, "pad A held and released at XInput index", "stopped in", "compatibility settings as before" and "handlers and game list as before"'
+    output: '{{out}}\session.log'
+    note: runs the host's ignored test nucleus::tests::a_background_stream_without_a_hub_handler_on_this_pc as SYSTEM through a one-shot scheduled task; Nucleus Co-op 2.4.2 set up (its folder chosen in the console, or -Nucleus) and not running, no host session. The app goes through the host's admission (path, launcher, anti-cheat, arguments, Unreal stub). The pad is checked at the session's XInput index, not inside the game. Covers the session, not a client; the stream itself is in the rc pass
+
+  - id: nucleus-generic-background-user
+    device: desktop
+    title: Background stream of a one-player game without a hub handler, run as the signed-in user from their own Nucleus Co-op copy
+    command: '& {{repo}}\tools\hw\nucleus-generic.ps1 -Out {{out}} -Game D:\games\BFME1\lotrbfme.exe -Run user; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: 'exit 0; session.log has "runs User from C:\ProgramData\Butterpollo\nucleus-user\<SID>\<files hash>", the handler there, "listed in C:\ProgramData\Butterpollo\nucleus-user\<SID>\<files hash>\content\userprofile.json" (the copy''s own list, written as the user), "rights: NucleusCoop.exe and the game unelevated at medium integrity", and every line nucleus-generic-background asks for, "handlers and game list as before" included (the host''s and the copy''s handlers of Rubylight''s and game lists, and the compatibility settings); the test fails on a Rubylight-settings.json left in the copy'
+    output: '{{out}}\session.log'
+    note: as nucleus-generic-background, with RUBYLIGHT_NUCLEUS_RUN=user. BFME1 needs no administrator rights on this PC (2026-10-29, read only) -- no manifest level, no installer name or version info, its compatibility setting only HIGHDPIAWARE, and Authenticated Users may change every file below D:\games\BFME1 -- so the admission picks the user's copy even on this administrator account; nucleus-generic-background takes that path too now. Untested here (no such account on this PC) -- a standard account and Windows' Administrator protection, where the same game must stream and a game that needs administrator rights, a hub handler or co-op must be refused
+
+  - id: nucleus-generic-background-steam
+    device: desktop
+    title: Background stream of a Steam link without a hub handler, through Rubylight's own Nucleus Co-op handler
+    command: '& {{repo}}\tools\hw\nucleus-generic.ps1 -Out {{out}} -SteamApp 2155180; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: as in nucleus-generic-background, for the .exe Steam starts for Pioneers of Pagonia (app 2155180), started with its Steam app id
+    output: '{{out}}\session.log'
+    note: the link steam://rungameid/2155180 goes through the host's Steam lookup (libraryfolders.vdf, the app's launch option) before the same checks as nucleus-generic-background
+
+  - id: nucleus-generic-background-cold
+    device: desktop
+    title: Background stream through Rubylight's own Nucleus Co-op handler from the Settings.ini that stalled #59
+    command: '& {{repo}}\tools\hw\nucleus-generic.ps1 -Out {{out}} -Game D:\games\BFME1\lotrbfme.exe -Cold; exit $LASTEXITCODE'
+    preconditions: [idle, gpu-lock]
+    pass: 'exit 0; session.log has "Settings.ini seeded", "The co-op helper started", "profile Rubylight clicked" and "profile clicked" at 15 s or less after the start, "running after", "compatibility settings Nucleus set" above 0, then "compatibility settings as before", "crashlog.txt unchanged", "Settings.ini has the forced values, the other one is untouched", "Settings.ini of the user''s copy keeps the session''s values" (BFME1 runs from the user''s copy on this PC; "Settings.ini has the user''s values back" when the admission runs it elevated) and "Settings.ini as before" for the host''s and the copy''s; no "Nucleus Co-op shows" line; {{out}}\Settings.ini.before holds the file from before the run'
+    output: '{{out}}\session.log'
+    note: as nucleus-generic-background, with the Settings.ini of the host's Nucleus and of the user's copy first set to DisablePathCheck=False, ShowFavoriteOnly=True and GameSortingOpt=Sort_2,Show_Type2 and put back afterwards, also on a failure (the copy's as the user). The session writes the forced values only into the one Nucleus runs from; the user's copy keeps them, the host's gets the user's values back. The test checks for message boxes (#32770) of Nucleus and the game every 100 ms while it starts and every 250 ms while it holds. A Documents folder in OneDrive (the box DisablePathCheck skips) can't be faked safely on this PC; the core unit test settings_ini_lets_nucleus_start_and_list_the_game_without_a_message_box covers the setting
+    status: pending
+
+  - id: child-session-cleanup-this-pc
+    device: desktop
+    title: The upgraded host restores what the removed child-session setup changed on this PC
+    command: 'package the nochild build and install it over the service through the ButterpolloReleaseElevated task (rust/release/elevated.ps1 -SkipSelfTest); C:\src\butterpollo-release\unified\child-session-signin.md, "Hardware check on this PC"'
+    preconditions: [idle, system]
+    pass: fDenyTSConnections 1; no DWMFRAMEINTERVAL or RemoteDesktop_SuppressWhenMinimized; no "Rubylight child session*" rule; no Remote Desktop rule on; nothing listens on 3389; no windows-settings\child_session_setup.json; no child-session-password.bin or .tmp under C:\Users\ramaz\AppData\Local\Rubylight; no config\child-session; the log has the restore line and no error; Maintenance shows no banner; a second service start logs nothing about child sessions
+    output: the host log (C:\ProgramData\Butterpollo\config\logs\butterpollo.log), the reg and Get-NetFirewallRule output, one Maintenance screenshot
+    status: pending
+
+  - id: perf-vdd-hevc-1440p120-load
+    device: desktop
+    title: 'Perf ABBA: HEVC 1440p120 150 Mbps over VDD idd-push under 99% GPU load (20 s)'
+    command: |
+      $w = "C:\tests\p$(Get-Random)"
+      $n = '1440-120-load'
+      $dst = '{{out}}\e2e-perf-vdd-hevc-1440p120-load'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x120 --bitrate 150000 --hw-decoder d3d11va --seconds 20 --name $n --gpu-load {{fixtures}}\gpu_load.exe --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json', 'gpu-load.log') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+      }
+      Remove-Item -Recurse -Force $w -ErrorAction SilentlyContinue
+      exit $code
+    preconditions: [isolated-ports, system, gpu-lock]
+    verdict: review
+    pass: exit 0 or review timing metrics under 99% GPU load; exit 3 is an encoder hang
+    output: '{{out}}\e2e-perf-vdd-hevc-1440p120-load\result.json'
+    status: pending
+
+  - id: perf-vdd-hevc-4k120-load
+    device: desktop
+    title: 'Perf ABBA: HEVC 4K120 200 Mbps over VDD idd-push under 99% GPU load (20 s)'
+    command: |
+      $w = "C:\tests\p$(Get-Random)"
+      $n = '4k-120-load'
+      $dst = '{{out}}\e2e-perf-vdd-hevc-4k120-load'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 3840x2160x120 --bitrate 200000 --hw-decoder d3d11va --seconds 20 --name $n --gpu-load {{fixtures}}\gpu_load.exe --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json', 'gpu-load.log') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+      }
+      Remove-Item -Recurse -Force $w -ErrorAction SilentlyContinue
+      exit $code
+    preconditions: [isolated-ports, system, gpu-lock]
+    verdict: review
+    pass: exit 0 or review timing metrics under 99% GPU load; exit 3 is an encoder hang
+    output: '{{out}}\e2e-perf-vdd-hevc-4k120-load\result.json'
+    status: pending
+
+  - id: perf-vdd-av1-1440p240-load
+    device: desktop
+    title: 'Perf ABBA: AV1 1440p240 200 Mbps over VDD idd-push under 99% GPU load (20 s)'
+    command: |
+      $w = "C:\tests\p$(Get-Random)"
+      $n = '1440-240-av1-load'
+      $dst = '{{out}}\e2e-perf-vdd-av1-1440p240-load'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec av1 --mode 2560x1440x240 --bitrate 200000 --hw-decoder d3d11va --seconds 20 --name $n --gpu-load {{fixtures}}\gpu_load.exe --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json', 'gpu-load.log') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+      }
+      Remove-Item -Recurse -Force $w -ErrorAction SilentlyContinue
+      exit $code
+    preconditions: [isolated-ports, system, gpu-lock]
+    verdict: review
+    pass: exit 0 or review timing metrics under 99% GPU load; exit 3 is an encoder hang
+    output: '{{out}}\e2e-perf-vdd-av1-1440p240-load\result.json'
+    status: pending
+
+  - id: perf-vdd-hevc-1440p240-idle
+    device: desktop
+    title: 'Perf ABBA: HEVC 1440p240 250 Mbps over VDD idd-push idle with noise (20 s)'
+    command: |
+      $w = "C:\tests\p$(Get-Random)"
+      $n = '1440-240-hevc'
+      $dst = '{{out}}\e2e-perf-vdd-hevc-1440p240-idle'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc --mode 2560x1440x240 --bitrate 250000 --noise-height 1440 --hw-decoder d3d11va --seconds 20 --name $n --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+      }
+      Remove-Item -Recurse -Force $w -ErrorAction SilentlyContinue
+      exit $code
+    preconditions: [isolated-ports, system, gpu-lock]
+    verdict: review
+    pass: exit 0 or review 240 Hz timing metrics; exit 3 is an encoder hang
+    output: '{{out}}\e2e-perf-vdd-hevc-1440p240-idle\result.json'
+    status: pending
+
+  - id: perf-pyrowave-1440p120-2g
+    device: desktop
+    title: 'Perf ABBA: PyroWave 1440p120 2000 Mbps with full-frame noise and timing record (20 s)'
+    command: '& {{python}} rust\release\e2e.py --package {{package}} --work {{out}} --client {{fixtures}}\moonlight-pyrowave-client.exe --codec pyrowave --mode 2560x1440x120 --bitrate 2000000 --noise-height 1440 --config pacing_max_bitrate_kbps=0 --seconds 20 --name perf-pyrowave-1440p120-2g --record'
+    preconditions: [isolated-ports, gpu-lock]
+    verdict: review
+    pass: exit 0 or review 2 Gbps PyroWave timing metrics; exit 3 is an encoder hang
+    output: '{{out}}\e2e-perf-pyrowave-1440p120-2g\result.json'
+    status: pending
+
+  - id: perf-vdd-hdr-soak-load
+    device: desktop
+    title: 'Perf soak: 10-bit FP16 HDR + HDR10+ 1440p120 150 Mbps over VDD idd-push under 99% GPU load (60 s)'
+    command: |
+      $w = "C:\tests\p$(Get-Random)"
+      $n = '1440-120-hdr-soak'
+      $dst = '{{out}}\e2e-perf-vdd-hdr-soak-load'
+      New-Item -ItemType Directory -Force $w | Out-Null
+      $env:BUTTERPOLLO_TEST_TIMING_CSV = "$w\e2e-$n\frames.csv"
+      try {
+        & {{python}} rust\release\e2e.py --package {{package}} --work $w --client {{fixtures}}\moonlight-client.exe --codec hevc-hdr --mode 2560x1440x120 --bitrate 150000 --hw-decoder d3d11va --seconds 60 --name $n --gpu-load {{fixtures}}\gpu_load.exe --config virtual_display_mode=per_client --config virtual_display_refresh=legacy --config capture=idd-push --config dd_hdr_option=auto
+        $code = $LASTEXITCODE
+      } finally {
+        Remove-Item Env:BUTTERPOLLO_TEST_TIMING_CSV -ErrorAction SilentlyContinue
+      }
+      $src = "$w\e2e-$n"
+      if (Test-Path $src) {
+        New-Item -ItemType Directory -Force "$dst\config\logs" | Out-Null
+        foreach ($f in 'result.json', 'frames.csv', 'client.log', 'motion.log', 'tone.log', 'motion.json', 'gpu-load.log') {
+          if (Test-Path "$src\$f") { Copy-Item "$src\$f" $dst -Force }
+        }
+        if (Test-Path "$src\config\logs\butterpollo.log") { Copy-Item "$src\config\logs\butterpollo.log" "$dst\config\logs\" -Force }
+        if (Test-Path "$src\config\sunshine.conf") { Copy-Item "$src\config\sunshine.conf" "$dst\config\" -Force }
+      }
+      Remove-Item -Recurse -Force $w -ErrorAction SilentlyContinue
+      exit $code
+    preconditions: [isolated-ports, system, gpu-lock]
+    verdict: review
+    pass: zero exit-3 hangs across 60 s of 10-bit FP16 HDR + HDR10+ under 99% GPU load
+    output: '{{out}}\e2e-perf-vdd-hdr-soak-load\result.json'
+    status: pending

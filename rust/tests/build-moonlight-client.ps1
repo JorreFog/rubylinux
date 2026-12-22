@@ -1,0 +1,63 @@
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory = $true)][string]$ArtifactDirectory,
+    [string]$MsysRoot = 'C:\msys64',
+    [string]$MoonlightRoot = (Join-Path $PSScriptRoot '..\..\third-party\moonlight-common-c')
+)
+$ErrorActionPreference = 'Stop'
+$env:PATH = "$MsysRoot\ucrt64\bin;" + $env:PATH
+if (!(Test-Path -LiteralPath (Join-Path $MoonlightRoot 'src\Limelight.h'))) {
+    throw 'Initialize the Moonlight-common-c submodule, or pass -MoonlightRoot pointing to its source checkout'
+}
+New-Item -ItemType Directory -Path $ArtifactDirectory -Force | Out-Null
+$ArtifactDirectory = (Resolve-Path -LiteralPath $ArtifactDirectory).ProviderPath
+$MoonlightRoot = (Resolve-Path -LiteralPath $MoonlightRoot).ProviderPath
+$outExe = Join-Path $ArtifactDirectory 'moonlight-client.exe'
+$stampPath = Join-Path $ArtifactDirectory 'moonlight-client.build-stamp'
+$moonlightRev = (& git -C $MoonlightRoot rev-parse HEAD 2>$null)
+$moonlightDirty = (& git -C $MoonlightRoot status --porcelain 2>$null)
+if ($moonlightRev -and !$moonlightDirty -and (Test-Path -LiteralPath $outExe) -and (Test-Path -LiteralPath $stampPath)) {
+    $expectedStamp = @(
+        "rev=$moonlightRev"
+        "client=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'moonlight_client.c') -Algorithm SHA256).Hash)"
+        "test=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'moonlight_client_test.c') -Algorithm SHA256).Hash)"
+        "script=$((Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash)"
+    ) -join "`n"
+    if (((Get-Content -LiteralPath $stampPath -Raw).Trim()) -eq $expectedStamp.Trim()) {
+        Write-Output "Independent client (cached): $outExe"
+        return
+    }
+}
+$build = Join-Path $ArtifactDirectory 'moonlight-client-build'
+# CMake refuses a build directory configured from another source checkout
+# (check.ps1 builds from whichever checkout it runs in); start that one afresh.
+$cache = Join-Path $build 'CMakeCache.txt'
+if (Test-Path -LiteralPath $cache) {
+    $home_line = Select-String -LiteralPath $cache -Pattern '^CMAKE_HOME_DIRECTORY:INTERNAL=(.*)$' | Select-Object -First 1
+    if ($home_line -and [IO.Path]::GetFullPath($home_line.Matches[0].Groups[1].Value) -ne [IO.Path]::GetFullPath($MoonlightRoot)) {
+        Remove-Item -LiteralPath $build -Recurse -Force
+    }
+}
+& cmake -S $MoonlightRoot -B $build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DCMAKE_C_COMPILER=gcc "-DOPENSSL_ROOT_DIR=$MsysRoot/ucrt64"
+if ($LASTEXITCODE) { throw 'Moonlight-common-c configuration failed' }
+& cmake --build $build
+if ($LASTEXITCODE) { throw 'Moonlight-common-c build failed' }
+& gcc -O2 (Join-Path $PSScriptRoot 'moonlight_client.c') "-I$MoonlightRoot/src" "-I$MsysRoot/ucrt64/include" "$build/libmoonlight-common-c.a" "$build/enet/libenet.a" "-L$MsysRoot/ucrt64/lib" -lavcodec -lavutil -lopus -lssl -lcrypto -lws2_32 -lwinmm -o (Join-Path $ArtifactDirectory 'moonlight-client.exe')
+if ($LASTEXITCODE) { throw 'Moonlight decoding fixture build failed' }
+& gcc -O2 (Join-Path $PSScriptRoot 'moonlight_client_test.c') "-I$MoonlightRoot/src" "-I$MsysRoot/ucrt64/include" "$build/libmoonlight-common-c.a" "$build/enet/libenet.a" "-L$MsysRoot/ucrt64/lib" -lavcodec -lavutil -lopus -lssl -lcrypto -lws2_32 -lwinmm -o "$build/moonlight-client-test.exe"
+if ($LASTEXITCODE) { throw 'Moonlight fixture test build failed' }
+Push-Location -LiteralPath $build
+try {
+    & "$build/moonlight-client-test.exe"
+    if ($LASTEXITCODE) { throw 'Moonlight fixture tests failed' }
+} finally { Pop-Location }
+if ($moonlightRev -and !$moonlightDirty) {
+    $stamp = @(
+        "rev=$moonlightRev"
+        "client=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'moonlight_client.c') -Algorithm SHA256).Hash)"
+        "test=$((Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'moonlight_client_test.c') -Algorithm SHA256).Hash)"
+        "script=$((Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash)"
+    ) -join "`n"
+    Set-Content -LiteralPath $stampPath -Value $stamp -Encoding ascii
+}
+Write-Output "Independent client: $ArtifactDirectory\moonlight-client.exe"

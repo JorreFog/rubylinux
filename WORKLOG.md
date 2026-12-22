@@ -1,0 +1,27 @@
+# Work log
+
+- **Start:** 2026-12-22T00:39:04Z
+- **Deadline:** 2026-12-22T05:39:04Z (five hours of wall-clock time)
+- **Team:** main session (coordinator, integrator, reviewer), Agent A (application), Agent B (kernel display)
+
+## Environment (detected)
+
+| Item | Value |
+| --- | --- |
+| Distribution | Ubuntu 24.04.5 LTS container. **Not CachyOS.** |
+| Kernel | 6.18.44-fc-v3140, x86_64, `CONFIG_MODULES` and `CONFIG_DRM` unset: no module can load on this host |
+| CPU / RAM | 4 vCPU Xeon 2.10 GHz (AVX2, AVX-512), 15 GiB; no `/dev/kvm`, so VMs run under QEMU TCG |
+| GPU | none: no `/dev/dri`, no hardware encoder |
+| Desktop, audio, input | no session, no `/dev/snd`, no `/dev/uinput` |
+| Client devices | none; upstream's interop client and moonlight-common-c serve as software clients |
+| Target kernel | `linux-cachyos 7.3.9-1` and matching headers, from mirror.cachyos.org, run in a disposable QEMU guest |
+
+GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be validated here.
+
+## Log
+
+- 00:39 Start. Inspected environment and upstream, pinned `d2541088`.
+- Decision: the host crates use Windows only through `butterpollo-win-{display,graphics,io}`
+  (about 60 direct `windows::` lines elsewhere). The port supplies Linux crates with the same
+  library API, so the host, console and protocol code stay upstream's.
+- During the run the user added: the virtual display must be vastly better than Vibepollo's driver.

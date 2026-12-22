@@ -1,0 +1,204 @@
+//! Windows D3D11 swapchain switching: keeps SDR streams on an 8-bit sRGB (`BGRA8`) swapchain
+//! and switches to 16-bit floating-point scRGB (`SDL_COLORSPACE_SRGB_LINEAR`) only for HDR,
+//! 10-bit SDR on an HDR-active non-hybrid/HDR-capable display, or AI enhancement on an HDR display.
+
+#[cfg(any(windows, test))]
+use super::*;
+
+/// Optional environment override (`1`/`true` forces scRGB, `0`/`false` forces 8-bit sRGB) for
+/// 10-bit SDR streams on Windows.
+#[cfg(any(windows, test))]
+pub(crate) const WINDOWS_SDR10_SCRGB_ENV: &str = "NIGHTJAR_WINDOWS_SDR10_SCRGB";
+
+/// Whether 10-bit SDR (`settings.sdr_10bit`) should use a 16-bit float scRGB swapchain on Windows.
+///
+/// Presenting an `R16G16B16A16_FLOAT` scRGB swapchain when Windows HDR is off (`!display_hdr`)—
+/// especially on no-MUX Optimus laptops where a dGPU renders across PCIe to an Intel iGPU panel
+/// lacking desktop Advanced Color / HDR—pushes DWM / the display pipeline into an uncalibrated
+/// composition state and washes out the Windows desktop and other SDR apps. Keeping `BGRA8` sRGB
+/// with 10-bit-to-8-bit ordered dithering avoids desktop washout while preserving smooth gradients.
+#[cfg(any(windows, test))]
+pub(crate) fn windows_sdr10_uses_scrgb(
+    display_hdr: bool,
+    hybrid_without_desktop_hdr: bool,
+    env_override: Option<&str>,
+) -> bool {
+    match env_override.map(str::trim) {
+        Some(v) if v == "1" || v.eq_ignore_ascii_case("true") => return true,
+        Some(v) if v == "0" || v.eq_ignore_ascii_case("false") => return false,
+        _ => {}
+    }
+    display_hdr && !hybrid_without_desktop_hdr
+}
+
+/// Whether a Windows D3D11 stream needs a 16-bit floating-point scRGB swapchain
+/// (`SDL_COLORSPACE_SRGB_LINEAR`) rather than an 8-bit sRGB (`BGRA8`) swapchain. HDR streams do,
+/// 10-bit SDR streams do only when [`windows_sdr10_uses_scrgb`] allows it, and AI enhancement does
+/// when the window's display is in HDR (`display_hdr`). Plain 8-bit SDR, dithered 10-bit SDR on SDR
+/// or hybrid Optimus displays, shader upscaling, 4:4:4 and PyroWave SDR render on the lightweight
+/// 8-bit swapchain.
+#[cfg(test)]
+pub(crate) fn windows_needs_linear(settings: &config::Settings, display_hdr: bool) -> bool {
+    let sdr10_scrgb = windows_sdr10_uses_scrgb(display_hdr, false, None);
+    windows_needs_linear_with(settings, display_hdr, sdr10_scrgb)
+}
+
+#[cfg(any(windows, test))]
+pub(crate) fn windows_needs_linear_with(
+    settings: &config::Settings,
+    display_hdr: bool,
+    sdr10_scrgb: bool,
+) -> bool {
+    settings.hdr
+        || (settings.sdr_10bit && sdr10_scrgb)
+        || (settings.upscaling == config::Upscaling::Ai && display_hdr)
+}
+
+#[cfg(windows)]
+impl App {
+    /// Before a stream's checks on Windows: switches the Direct3D 11 swapchain between 8-bit sRGB
+    /// (`BGRA8`) and 16-bit float scRGB (`SDL_COLORSPACE_SRGB_LINEAR`) only when the stream format
+    /// requires it (`windows_needs_linear_with`), so SDR and 10-bit SDR streams on SDR/Optimus
+    /// displays avoid DWM scRGB composition overhead and desktop washout.
+    pub(crate) fn switch_for_stream(&mut self, settings: &config::Settings) {
+        let display_hdr = sdl::window_display_hdr(self.window);
+        let (caps, sdr10_scrgb) = if settings.sdr_10bit && !settings.hdr {
+            let device =
+                sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_DEVICE_POINTER);
+            let swapchain =
+                sdl::renderer_pointer(self.renderer, SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER);
+            let caps = gpu_adapters::swapchain_output_caps(device, swapchain);
+            let desktop_hdr_colorspace = caps.as_ref().is_some_and(|c| c.desktop_hdr_colorspace);
+            let hybrid_without_desktop_hdr = caps
+                .as_ref()
+                .is_some_and(|c| c.hybrid_optimus && !c.desktop_hdr_colorspace);
+            let env_override = std::env::var(WINDOWS_SDR10_SCRGB_ENV).ok();
+            let sdr10_scrgb = windows_sdr10_uses_scrgb(
+                display_hdr && desktop_hdr_colorspace,
+                hybrid_without_desktop_hdr,
+                env_override.as_deref(),
+            );
+            (caps, sdr10_scrgb)
+        } else {
+            (None, false)
+        };
+        let linear = windows_needs_linear_with(settings, display_hdr, sdr10_scrgb);
+        if settings.sdr_10bit && !settings.hdr && !linear {
+            match &caps {
+                Some(c) if c.hybrid_optimus => eprintln!(
+                    "nightjar: 10-bit SDR keeps 8-bit sRGB swapchain with ordered dithering \
+                     (hybrid Optimus: {} -> {}, display_hdr={}, dxgi_colorspace={}, {} bpc)",
+                    c.renderer_adapter,
+                    c.output_adapter,
+                    display_hdr,
+                    c.color_space,
+                    c.bits_per_color,
+                ),
+                Some(c) => eprintln!(
+                    "nightjar: 10-bit SDR keeps 8-bit sRGB swapchain with ordered dithering \
+                     (display_hdr={}, adapter={}, dxgi_colorspace={}, {} bpc)",
+                    display_hdr, c.output_adapter, c.color_space, c.bits_per_color,
+                ),
+                None => eprintln!(
+                    "nightjar: 10-bit SDR keeps 8-bit sRGB swapchain with ordered dithering \
+                     (display_hdr={display_hdr})"
+                ),
+            }
+        }
+        self.switch_swapchain_linear(linear, "stream");
+    }
+
+    /// Switches the Windows D3D11 swapchain into 16-bit float scRGB while the interactive HDR
+    /// calibration page is open on an HDR-enabled display, and back to 8-bit sRGB once left.
+    /// Returns `true` when the renderer was recreated for the new colorspace.
+    pub(crate) fn sync_hdr_calibration_swapchain(&mut self) -> bool {
+        let wants_linear =
+            self.launcher.screen == Screen::HdrCalibration && sdl::window_display_hdr(self.window);
+        self.switch_swapchain_linear(wants_linear, "HDR calibration")
+    }
+
+    fn switch_swapchain_linear(&mut self, linear: bool, reason: &str) -> bool {
+        if self.streaming.is_some()
+            || self.attempts.is_busy()
+            || self.probe.is_some()
+            || !self.ending_probes.is_empty()
+            || self.pending_replace.is_some()
+            || self.recovery.is_lost()
+        {
+            return false;
+        }
+        if sdl::renderer_linear(self.renderer) == linear {
+            return false;
+        }
+        if !self.join_teardowns(stream::LEAVE_WAIT)
+            || !stream::decoder_cache::clear(Instant::now() + stream::LEAVE_WAIT)
+        {
+            if linear {
+                self.gpu_failure = Some(teardown_switch_text().to_owned());
+            } else {
+                eprintln!(
+                    "nightjar: keeping current swapchain for {reason}: a previous stream is still releasing the device"
+                );
+            }
+            return false;
+        }
+        stream::pyrowave_mode::settings_probe_reset();
+        self.latency_bench.finish();
+        self.launcher.latency_bench = self.latency_bench.state();
+        self.hdr_cal_painter.release();
+        self.gui.release_renderer();
+        let old = self.renderer;
+        let kind = sdl::renderer_name(old);
+        let held = media::DeviceRef::of_device(sdl::renderer_pointer(
+            old,
+            SDL_PROP_RENDERER_D3D11_DEVICE_POINTER,
+        ));
+        // SAFETY: the renderer run() made, its gui textures freed, with no stream or launch using it.
+        let _ = unsafe { crate::sdl::destroy_renderer(old) };
+        let mut devices: Vec<_> = self.launch_devices().cloned().collect();
+        devices.push(held);
+        Self::flush_released(devices, Self::FLUSH_WAIT);
+        let mut made = sdl::remake_renderer(self.window, linear, &kind, Duration::from_secs(2));
+        if made.is_null() {
+            made = sdl::create_renderer_with(self.window, false, false);
+        }
+        if made.is_null() {
+            no_renderer(&format!(
+                "the {kind:?} renderer could not switch colorspace ({})",
+                sdl::error()
+            ));
+        }
+        // SAFETY: the renderer just made; flush stale render-device events from the old one now.
+        unsafe {
+            SDL_SetRenderVSync(made, 1);
+            SDL_FlushEvents(
+                SDL_EVENT_RENDER_TARGETS_RESET.0,
+                SDL_EVENT_RENDER_DEVICE_LOST.0,
+            );
+        }
+        self.renderer = made;
+        self.gui.renderer_changed();
+        reset_launcher_textures(&mut self.hosts, &mut self.launcher, &self.gui.ctx);
+        self.launcher.gpu_device = renderer_gpu_device(made).map(|d| d.0 as usize);
+        self.launcher.tearing_supported = media::swapchain_allows_tearing(sdl::renderer_pointer(
+            made,
+            SDL_PROP_RENDERER_D3D11_SWAPCHAIN_POINTER,
+        ));
+        self.color_probed = None;
+        self.base_probed = None;
+        self.base_probe_retried = None;
+        self.packed_probed = None;
+        self.window_changed = true;
+        self.gui.ctx.request_repaint();
+        self.refresh_hdr_display();
+        eprintln!(
+            "nightjar: renderer switched to {} swapchain for {reason}",
+            if sdl::renderer_linear(made) {
+                "scRGB (HDR/10-bit/AI HDR)"
+            } else {
+                "sRGB (8-bit)"
+            }
+        );
+        true
+    }
+}

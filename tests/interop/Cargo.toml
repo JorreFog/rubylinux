@@ -1,0 +1,30 @@
+[package]
+name = "rubylight-interop"
+description = "Cross-crate interop tests between the Rubylight host and Nightjar client"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dev-dependencies]
+anyhow.workspace = true
+butterpollo-crypto = { path = "../../rust/core/crypto" }
+butterpollo-input-policy = { path = "../../rust/core/input-policy" }
+butterpollo-media-policy = { path = "../../rust/core/media-policy" }
+butterpollo-session = { path = "../../rust/core/session" }
+butterpollo-stream = { path = "../../rust/host/stream", features = ["test-support"] }
+butterpollo-web = { path = "../../rust/host/web", features = ["test-support"] }
+butterpollo-win-display = { path = "../../rust/windows/display" }
+nightjar-core = { path = "../../client/protocol/client" }
+nightjar-policy = { path = "../../client/protocol/policy" }
+rubylight-native-api = { path = "../../client/protocol/native-api" }
+rubylight-protocol = { path = "../../client/protocol/core" }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+serde_json.workspace = true
+tokio = { version = "1.48", features = ["full"] }
+uuid = { version = "1.18", features = ["v4"] }
+xmltree = "=0.10.3"
+
+[lints]
+workspace = true
