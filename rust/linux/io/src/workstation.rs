@@ -8,6 +8,12 @@ pub mod approval;
 pub mod controllers;
 pub mod desktop;
 pub mod identity;
+pub mod rdp {
+    //! Windows' own remote desktop service.
+    pub fn check() -> anyhow::Result<()> {
+        Err(super::unsupported())
+    }
+}
 pub mod supervisor;
 pub mod webauthn;
 
