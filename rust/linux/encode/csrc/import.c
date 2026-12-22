@@ -3,6 +3,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <libavutil/error.h>
 #include <libavutil/hwcontext.h>
@@ -14,11 +15,26 @@
 	X(CreateImage) X(DestroyImage) X(GetImageMemoryRequirements) X(GetMemoryFdPropertiesKHR) X(AllocateMemory) \
 	X(FreeMemory) X(BindImageMemory) X(CreateSemaphore) X(DestroySemaphore)
 #define NVIDIA 0x10de
+/* As many buffers as a screen cast may have, and for how many pictures an unused one stays */
+#define KEPT 16
+#define STALE 240
+
+/* A buffer of the compositor's that stays imported */
+struct kept {
+	AVFrame *picture;
+	int fd;                 /* keeps the buffer, and so its number, from being used for another one */
+	dev_t device;
+	ino_t number;
+	ptrdiff_t offset, pitch;
+	uint64_t modifier, used;
+};
 
 struct rl_import {
 	AVBufferRef *frames;
 	AVVulkanDeviceContext *vk;
 	VkPhysicalDeviceMemoryProperties memory;
+	struct kept kept[KEPT];
+	uint64_t pictures;
 #define X(name) PFN_vk##name name;
 	FUNCTIONS(X)
 #undef X
@@ -66,9 +82,17 @@ fail:
 	return NULL;
 }
 
+static void forget(struct kept *k)
+{
+	if (!k->picture) return;
+	av_frame_free(&k->picture);
+	close(k->fd);
+}
+
 void rl_import_close(struct rl_import *m)
 {
 	if (!m) return;
+	for (int i = 0; i < KEPT; i++) forget(&m->kept[i]);
 	av_buffer_unref(&m->frames);
 	av_free(m);
 }
@@ -127,7 +151,7 @@ static int memory_type(const struct rl_import *m, uint32_t allowed)
 	return any;
 }
 
-int rl_import_run(struct rl_import *m, const AVFrame *from, AVFrame *to)
+static int import(struct rl_import *m, const AVFrame *from, AVFrame *to)
 {
 	const VkExternalMemoryHandleTypeFlagBits dmabuf = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
 	const AVVulkanFramesContext *frames = ((AVHWFramesContext *)m->frames->data)->hwctx;
@@ -142,18 +166,12 @@ int rl_import_run(struct rl_import *m, const AVFrame *from, AVFrame *to)
 	const VkSemaphoreTypeCreateInfo timeline = {
 		.sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO, .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE };
 	VkMemoryFdPropertiesKHR usable = { .sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR };
-	struct pollfd written = { drm->objects[0].fd, POLLIN, 0 };
 	VkMemoryRequirements needs;
 	AVVkFrame *f;
-	int type, fd, ret;
+	int type, fd;
 
-	while ((ret = poll(&written, 1, 1000)) < 0 && errno == EINTR);
-	if (ret <= 0) return ret ? AVERROR(errno) : AVERROR(ETIMEDOUT);
 	if (!(f = empty(m, to))) return AVERROR(ENOMEM);
 	f->tiling = VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT;
-	/* The compositor's picture is taken over, not discarded. */
-	f->layout[0] = VK_IMAGE_LAYOUT_GENERAL;
-	f->queue_family[0] = VK_QUEUE_FAMILY_EXTERNAL;
 	if (m->CreateImage(m->vk->act_dev, &(VkImageCreateInfo){
 		.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = &external, .imageType = VK_IMAGE_TYPE_2D,
 		.format = frames->format[0], .extent = { (uint32_t)from->width, (uint32_t)from->height, 1 }, .mipLevels = 1,
@@ -182,6 +200,54 @@ int rl_import_run(struct rl_import *m, const AVFrame *from, AVFrame *to)
 	}
 	f->size[0] = needs.size;
 	if (m->BindImageMemory(m->vk->act_dev, f->img[0], f->mem[0], 0) != VK_SUCCESS) return AVERROR_EXTERNAL;
+	return 0;
+}
+
+/* The compositor's few buffers come again and again, and importing one takes longer than the rest of a
+ * picture's work on the CPU. */
+int rl_import_run(struct rl_import *m, const AVFrame *from, AVFrame *to)
+{
+	const AVDRMFrameDescriptor *drm = (const AVDRMFrameDescriptor *)from->data[0];
+	const AVDRMPlaneDescriptor *plane = &drm->layers[0].planes[0];
+	struct pollfd written = { drm->objects[0].fd, POLLIN, 0 };
+	struct kept *place = &m->kept[0], *found = NULL;
+	struct stat buffer;
+	AVVkFrame *f;
+	int ret;
+
+	while ((ret = poll(&written, 1, 1000)) < 0 && errno == EINTR);
+	if (ret <= 0) return ret ? AVERROR(errno) : AVERROR(ETIMEDOUT);
+	if (fstat(drm->objects[0].fd, &buffer) < 0) return AVERROR(errno);
+	m->pictures++;
+	for (int i = 0; i < KEPT; i++) {
+		struct kept *k = &m->kept[i];
+		if (k->picture && k->number == buffer.st_ino && k->device == buffer.st_dev && k->offset == plane->offset &&
+		    k->pitch == plane->pitch && k->modifier == drm->objects[0].format_modifier) found = k;
+		else if (k->picture && m->pictures - k->used > STALE) forget(k);
+		if (place->picture && (!k->picture || k->used < place->used)) place = k;
+	}
+	if (!found) {
+		AVFrame *picture = av_frame_alloc();
+		const int fd = fcntl(drm->objects[0].fd, F_DUPFD_CLOEXEC, 3);
+		ret = !picture ? AVERROR(ENOMEM) : fd < 0 ? AVERROR(errno) : import(m, from, picture);
+		if (ret < 0) {
+			av_frame_free(&picture);
+			if (fd >= 0) close(fd);
+			return ret;
+		}
+		forget(place);
+		found = place;
+		*found = (struct kept){ .picture = picture, .fd = fd, .device = buffer.st_dev, .number = buffer.st_ino,
+			.offset = plane->offset, .pitch = plane->pitch, .modifier = drm->objects[0].format_modifier };
+	}
+	found->used = m->pictures;
+	/* The compositor has drawn into it since: its picture is taken over anew, not discarded. */
+	f = (AVVkFrame *)found->picture->data[0];
+	f->layout[0] = VK_IMAGE_LAYOUT_GENERAL;
+	f->queue_family[0] = VK_QUEUE_FAMILY_EXTERNAL;
+	to->buf[0] = av_buffer_ref(found->picture->buf[0]);
+	if (!to->buf[0]) return AVERROR(ENOMEM);
+	to->data[0] = found->picture->data[0];
 	to->width = from->width;
 	to->height = from->height;
 	return 0;
