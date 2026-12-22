@@ -22,6 +22,8 @@ sha2 = "0.10"
 zeroize = "1"
 socket2 = "0.6"
 libloading = "0.8"
+png = "0.18"
+rubylight-linux-desktop = { path = "../desktop" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
@@ -39,7 +41,6 @@ cc = "1"
 pkg-config = "0.3"
 
 [dev-dependencies]
-png = "0.18"
 tempfile = "3.23"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 

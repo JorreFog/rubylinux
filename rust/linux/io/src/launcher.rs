@@ -34,10 +34,9 @@ pub fn run() -> Result<()> {
         if !unit {
             let program = std::env::current_exe()?.with_file_name("butterpollo");
             crate::process::Process::spawn_detached(
-                &format!("\"{}\"", program.display()),
-                None,
-                &Default::default(),
-                crate::process::Target::User,
+                &program,
+                &[],
+                crate::process::Target::User { elevated: false },
             )
             .context("start butterpollo")?;
         }

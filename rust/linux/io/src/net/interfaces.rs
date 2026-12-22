@@ -346,7 +346,7 @@ pub fn tcp_owner(
         return Ok(None);
     };
     let wanted = format!("socket:[{inode}]");
-    for pid in crate::process::pids() {
+    for pid in crate::process::pids().into_iter().flatten() {
         for fd in std::fs::read_dir(format!("/proc/{pid}/fd"))
             .into_iter()
             .flatten()

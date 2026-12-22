@@ -144,7 +144,7 @@ impl Process {
             .procs_file()
             .and_then(|path| std::fs::OpenOptions::new().write(true).open(path).ok());
         // SAFETY: the closure runs between fork and exec and calls only async-signal-safe
-        // functions: write, setsid, sigprocmask, signal and setpriority.
+        // functions: write, setsid, sigprocmask, signal, setpriority and setrlimit.
         unsafe {
             command.pre_exec(move || {
                 if let Some(file) = &procs {
@@ -157,6 +157,7 @@ impl Process {
                 libc::signal(libc::SIGPIPE, libc::SIG_DFL);
                 // The host's thread may run above normal priority; a game must not inherit it.
                 libc::setpriority(libc::PRIO_PROCESS, 0, 0);
+                crate::sched::restore_child_limit();
                 Ok(())
             });
         }

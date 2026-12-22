@@ -19,10 +19,135 @@ pub mod core {
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct GUID(pub u128);
+    /// The last failed call's error.
+    #[derive(Debug)]
+    pub struct Error(std::io::Error);
+    impl Error {
+        pub fn from_thread() -> Self {
+            Self(std::io::Error::last_os_error())
+        }
+    }
+    impl std::fmt::Display for Error {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl std::error::Error for Error {}
+    impl From<Error> for std::io::Error {
+        fn from(error: Error) -> Self {
+            error.0
+        }
+    }
+    pub type Result<T> = std::result::Result<T, Error>;
 }
 
 pub mod Win32 {
+    pub mod Foundation {
+        /// A descriptor a thread waits on: an event's, or `!fd` for one whose data the waiter
+        /// must leave alone.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct HANDLE(pub i32);
+        impl HANDLE {
+            /// Waits for `fd` to have something to read, without reading it.
+            pub const fn readable(fd: i32) -> Self {
+                Self(!fd)
+            }
+        }
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct WAIT_EVENT(pub u32);
+        pub const WAIT_OBJECT_0: WAIT_EVENT = WAIT_EVENT(0);
+        pub const WAIT_TIMEOUT: WAIT_EVENT = WAIT_EVENT(258);
+        pub const WAIT_FAILED: WAIT_EVENT = WAIT_EVENT(u32::MAX);
+    }
     pub mod System {
+        pub mod Threading {
+            use crate::{
+                Win32::Foundation::{HANDLE, WAIT_EVENT, WAIT_FAILED, WAIT_TIMEOUT},
+                core::{Error, Result},
+            };
+            pub const INFINITE: u32 = u32::MAX;
+            /// An auto-reset event, as an `eventfd`.
+            ///
+            /// # Safety
+            /// The caller owns the descriptor returned.
+            pub unsafe fn CreateEventW(
+                _security: Option<()>,
+                manual: bool,
+                set: bool,
+                _name: Option<()>,
+            ) -> Result<HANDLE> {
+                debug_assert!(!manual);
+                // SAFETY: eventfd takes no pointers.
+                let fd = unsafe {
+                    libc::eventfd(u32::from(set), libc::EFD_CLOEXEC | libc::EFD_NONBLOCK)
+                };
+                if fd < 0 { Err(Error::from_thread()) } else { Ok(HANDLE(fd)) }
+            }
+            /// # Safety
+            /// `event` is a live event.
+            pub unsafe fn SetEvent(event: HANDLE) -> Result<()> {
+                let one = 1u64;
+                // SAFETY: eight live bytes are written.
+                let written = unsafe { libc::write(event.0, (&raw const one).cast(), 8) };
+                // A full counter is a set event.
+                if written == 8
+                    || std::io::Error::last_os_error().raw_os_error() == Some(libc::EAGAIN)
+                {
+                    Ok(())
+                } else {
+                    Err(Error::from_thread())
+                }
+            }
+            /// Waits for one of `handles` and resets it if it is an event.
+            ///
+            /// # Safety
+            /// Every handle is live.
+            pub unsafe fn WaitForMultipleObjects(
+                handles: &[HANDLE],
+                all: bool,
+                milliseconds: u32,
+            ) -> WAIT_EVENT {
+                debug_assert!(!all);
+                let mut fds: Vec<libc::pollfd> = handles
+                    .iter()
+                    .map(|handle| libc::pollfd {
+                        fd: if handle.0 < 0 { !handle.0 } else { handle.0 },
+                        events: libc::POLLIN,
+                        revents: 0,
+                    })
+                    .collect();
+                let timeout = libc::timespec {
+                    tv_sec: (milliseconds / 1000).into(),
+                    tv_nsec: i64::from(milliseconds % 1000) * 1_000_000,
+                };
+                let limit = if milliseconds == INFINITE {
+                    std::ptr::null()
+                } else {
+                    &raw const timeout
+                };
+                // SAFETY: the array and the timeout are live for the call.
+                let ready = unsafe {
+                    libc::ppoll(fds.as_mut_ptr(), fds.len() as _, limit, std::ptr::null())
+                };
+                if ready < 0 {
+                    // An interrupted wait ends early, which every caller's loop allows for.
+                    return if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                        WAIT_TIMEOUT
+                    } else {
+                        WAIT_FAILED
+                    };
+                }
+                let Some(index) = fds.iter().position(|fd| fd.revents != 0) else {
+                    return WAIT_TIMEOUT;
+                };
+                if handles[index].0 >= 0 {
+                    let mut count = 0u64;
+                    // SAFETY: eight live bytes are read into.
+                    unsafe { libc::read(handles[index].0, (&raw mut count).cast(), 8) };
+                }
+                WAIT_EVENT(index as u32)
+            }
+        }
         pub mod IO {
             pub struct OVERLAPPED;
         }

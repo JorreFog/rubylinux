@@ -148,38 +148,81 @@ pub fn open_file_movers(file: &File) -> Result<Vec<String>> {
     open_file_child_movers(file)
 }
 
-/// Whether `gid` is `uid`'s primary group and has no other members.
+/// Whether `gid` is `uid`'s own group: its primary one, named after the user, without other
+/// members. The member list leaves out users whose primary group it is, so a shared `users` can
+/// look empty; only the name tells it from a private group. Anything unclear counts as shared.
 fn private_group(gid: u32, uid: u32) -> bool {
     let mut buffer = vec![0u8; 64 * 1024];
-    // SAFETY: each record and the buffer are live and sized for the calls; the member list is
-    // read before the buffer goes.
+    // SAFETY: each record and the buffer are live and sized for the calls; names are copied and
+    // the member list is read before the buffer is used again.
     unsafe {
         let mut user: libc::passwd = std::mem::zeroed();
         let mut found = std::ptr::null_mut();
-        if libc::getpwuid_r(uid, &mut user, buffer.as_mut_ptr().cast(), buffer.len(), &mut found)
-            != 0
+        if libc::getpwuid_r(
+            uid,
+            &mut user,
+            buffer.as_mut_ptr().cast(),
+            buffer.len(),
+            &mut found,
+        ) != 0
             || found.is_null()
-            || user.pw_gid != gid
+            || user.pw_name.is_null()
         {
             return false;
         }
+        let user_name = std::ffi::CStr::from_ptr(user.pw_name).to_owned();
+        let primary = user.pw_gid;
         let mut group: libc::group = std::mem::zeroed();
         let mut found = std::ptr::null_mut();
-        libc::getgrgid_r(
+        if libc::getgrgid_r(
             gid,
             &mut group,
             buffer.as_mut_ptr().cast(),
             buffer.len(),
             &mut found,
-        ) == 0
-            && !found.is_null()
-            && !group.gr_mem.is_null()
-            && (*group.gr_mem).is_null()
+        ) != 0
+            || found.is_null()
+            || group.gr_name.is_null()
+            || group.gr_mem.is_null()
+        {
+            return false;
+        }
+        own_group(
+            gid,
+            primary,
+            &user_name,
+            std::ffi::CStr::from_ptr(group.gr_name),
+            !(*group.gr_mem).is_null(),
+        )
     }
+}
+fn own_group(
+    gid: u32,
+    primary: u32,
+    user: &std::ffi::CStr,
+    group: &std::ffi::CStr,
+    has_members: bool,
+) -> bool {
+    gid == primary && user == group && !has_members
 }
 
 /// `path` as a C string.
 pub(crate) fn c_path(path: &Path) -> std::io::Result<CString> {
     CString::new(path.as_os_str().as_bytes())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "path contains NUL"))
+}
+
+#[cfg(test)]
+mod private_group_tests {
+    use super::*;
+
+    #[test]
+    fn a_shared_primary_group_is_not_private() {
+        assert!(own_group(1000, 1000, c"ana", c"ana", false));
+        // `users` as everyone's primary group lists no members.
+        assert!(!own_group(100, 100, c"ana", c"users", false));
+        assert!(!own_group(1000, 1000, c"ana", c"ana", true));
+        assert!(!own_group(1000, 100, c"ana", c"ana", false));
+        assert!(!private_group(u32::MAX - 7, u32::MAX - 7));
+    }
 }

@@ -4,11 +4,34 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 #![warn(clippy::print_stdout, clippy::print_stderr)]
 
+pub mod background_write;
+pub mod crash;
+pub mod dbus;
+pub mod files;
+pub mod firewall;
+pub mod hotkey;
+pub mod input;
+pub mod ipc;
+pub mod keylayout;
+pub mod launcher;
+pub mod local_input;
+pub mod local_time;
 pub mod net;
 pub mod os;
-mod os_helpers;
+pub mod os_helpers;
+pub mod power;
 pub mod process;
+pub mod registry_settings;
+pub mod rtss;
+pub mod sched;
+pub mod service;
+pub mod session_end;
+pub mod shared_folder;
 pub mod steam;
+pub mod tray;
+pub mod user_folder;
+pub mod wake;
+pub mod wifi_scan;
 
 /// The host's folder for sockets, locks and other state that ends with the login:
 /// `$XDG_RUNTIME_DIR/rubylight`, or a private folder under the temporary one.

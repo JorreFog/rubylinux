@@ -112,15 +112,63 @@ pub mod process {
 }
 
 pub mod io {
-    pub use std::os::fd::{AsRawFd, FromRawFd, OwnedFd as OwnedHandle, RawFd as RawSocket};
+    pub use std::os::fd::{
+        AsRawFd, BorrowedFd as BorrowedSocket, FromRawFd, OwnedFd as OwnedHandle,
+        RawFd as RawSocket,
+    };
 
-    /// `AsRawSocket` over any descriptor.
+    pub trait AsRawHandle {
+        fn as_raw_handle(&self) -> i32;
+    }
+    impl<T: AsRawFd> AsRawHandle for T {
+        fn as_raw_handle(&self) -> i32 {
+            self.as_raw_fd()
+        }
+    }
+    pub trait FromRawHandle {
+        /// # Safety
+        /// The descriptor is open and nothing else owns it.
+        unsafe fn from_raw_handle(handle: i32) -> Self;
+    }
+    impl<T: FromRawFd> FromRawHandle for T {
+        unsafe fn from_raw_handle(handle: i32) -> Self {
+            // SAFETY: the caller's promise is the same.
+            unsafe { T::from_raw_fd(handle) }
+        }
+    }
+
+    pub trait AsSocket {
+        fn as_socket(&self) -> BorrowedSocket<'_>;
+    }
+    impl AsSocket for std::net::UdpSocket {
+        fn as_socket(&self) -> BorrowedSocket<'_> {
+            std::os::fd::AsFd::as_fd(self)
+        }
+    }
+
+    /// Implemented per type, so that the host's own socket wrappers can implement it too.
     pub trait AsRawSocket {
         fn as_raw_socket(&self) -> RawSocket;
     }
-    impl<T: AsRawFd> AsRawSocket for T {
+    macro_rules! sockets {
+        ($($socket:ty),*) => {$(
+            impl AsRawSocket for $socket {
+                fn as_raw_socket(&self) -> RawSocket {
+                    self.as_raw_fd()
+                }
+            }
+        )*};
+    }
+    sockets!(
+        std::net::UdpSocket,
+        std::net::TcpStream,
+        std::net::TcpListener,
+        socket2::Socket,
+        BorrowedSocket<'_>
+    );
+    impl<T: AsRawSocket + ?Sized> AsRawSocket for std::sync::Arc<T> {
         fn as_raw_socket(&self) -> RawSocket {
-            self.as_raw_fd()
+            (**self).as_raw_socket()
         }
     }
 }
