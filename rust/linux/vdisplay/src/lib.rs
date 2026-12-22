@@ -44,7 +44,7 @@ use std::io;
 use std::os::fd::{AsFd, BorrowedFd, OwnedFd};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub use map::{CpuImage, bytes_per_pixel};
 
@@ -753,6 +753,48 @@ impl Display {
             replug,
             ..Reconfigure::default()
         })
+    }
+
+    /// Report the monitor unplugged and plugged in again. The connector, this [`Display`] and
+    /// its frames stay; the compositor starts over with the output.
+    pub fn replug(&self) -> Result<()> {
+        self.configure(&Reconfigure {
+            replug: true,
+            ..Reconfigure::default()
+        })
+    }
+
+    /// Wait for the first frame of a display just plugged in; `false` on timeout.
+    ///
+    /// Weston 16 can miss a monitor that comes back while it still turns the output off, and
+    /// then leaves the output dark. Without a frame for a second this replugs the monitor.
+    pub fn wait_lit(&self, timeout: Duration) -> Result<bool> {
+        let start = Instant::now();
+        let mut replug_at = Duration::from_secs(1);
+        loop {
+            let elapsed = start.elapsed();
+            if elapsed >= timeout {
+                return Ok(false);
+            }
+            let ready = self.wait(Some(replug_at.min(timeout).saturating_sub(elapsed)))?;
+            if ready.frame {
+                return Ok(true);
+            }
+            if ready.gone {
+                return Err(Error::Gone);
+            }
+            if ready.state {
+                // Reading it clears the event, so that the next wait sleeps.
+                self.state()?;
+                self.cursor(0)?;
+            }
+            if start.elapsed() >= replug_at {
+                if !self.state()?.active {
+                    self.replug()?;
+                }
+                replug_at *= 2;
+            }
+        }
     }
 
     /// Enter or leave [`Properties::STANDBY`]. The compositor sees no hotplug event.

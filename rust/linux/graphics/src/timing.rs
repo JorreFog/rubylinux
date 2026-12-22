@@ -333,7 +333,9 @@ fn set_nice(value: i32) -> bool {
 }
 impl ProcessPriorityScope {
     pub fn enter() -> Self {
-        let mut state = PROCESS_PRIORITY.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = PROCESS_PRIORITY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if state.count == 0 {
             let previous = nice();
             if previous > NICE && set_nice(NICE) {
@@ -345,12 +347,17 @@ impl ProcessPriorityScope {
     }
     /// How many active scopes currently hold elevated process scheduling.
     pub fn active() -> usize {
-        PROCESS_PRIORITY.lock().unwrap_or_else(PoisonError::into_inner).count
+        PROCESS_PRIORITY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .count
     }
 }
 impl Drop for ProcessPriorityScope {
     fn drop(&mut self) {
-        let mut state = PROCESS_PRIORITY.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut state = PROCESS_PRIORITY
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         state.count -= 1;
         if state.count == 0
             && let Some(previous) = state.previous.take()

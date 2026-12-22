@@ -13,7 +13,9 @@ pub fn installed(_path: &Path) -> bool {
 }
 pub fn register(enabled: bool) -> Result<()> {
     if enabled {
-        bail!("the Vulkan HDR layer is part of the Windows host; Linux compositors offer HDR themselves");
+        bail!(
+            "the Vulkan HDR layer is part of the Windows host; Linux compositors offer HDR themselves"
+        );
     }
     Ok(())
 }

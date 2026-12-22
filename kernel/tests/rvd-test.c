@@ -2090,6 +2090,30 @@ static void t_suspend(void)
 	teardown(&s);
 }
 
+/*
+ * Leaves displays in their grace period behind, one of them displaced by the
+ * same client's next. For unload.sh, which unloads the module under them.
+ */
+static void t_leave_grace(void)
+{
+	const char *ms = getenv("RVD_GRACE_MS");
+	struct rvd_mode m = mode(1280, 720, 60, 1);
+
+	for (int i = 0; i < 6; i++) {
+		struct rvd_create in;
+		int fd;
+
+		create_init(&in, &m, 1);
+		identity(&in, 200 + i / 2);
+		in.grace_ms = ms ? atoi(ms) : 2000;
+		in.create_flags = i % 2 ? RVD_CREATE_NO_REATTACH : 0;
+		fd = create(&in);
+		CHECK(fd >= 0);
+		EQ(in.reattached, 0);
+		close(fd);
+	}
+}
+
 static const struct {
 	const char *name;
 	void (*run)(void);
@@ -2131,6 +2155,7 @@ static const struct {
 	{ "suspend", t_suspend },
 	{ "fuzz", t_fuzz },
 	{ "stress", t_stress },
+	{ "leave-grace", t_leave_grace },
 };
 
 int main(int argc, char **argv)

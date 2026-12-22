@@ -1,7 +1,7 @@
 //! Plug a virtual display in, watch what the compositor shows, and measure how fast it comes on.
 //!
 //!     vdisplay 1920x1080@119.88 [--seconds S] [--ppm FILE] [--cycles N] [--off-ms MS]
-//!              [--hdr] [--vrr] [--cursor] [--standby] [--quiet]
+//!              [--hdr] [--vrr] [--cursor] [--all] [--standby] [--quiet]
 //!
 //! `--ppm` saves the last picture. `--cycles` turns the display off and on so many times and
 //! prints how long each step took; with `--standby` it goes to warm standby instead.
@@ -29,7 +29,9 @@ struct Options {
 
 fn parse() -> Fallible<Options> {
     let mut args = std::env::args().skip(1);
-    let spec = args.next().ok_or("usage: vdisplay WIDTHxHEIGHT@HZ [options]")?;
+    let spec = args
+        .next()
+        .ok_or("usage: vdisplay WIDTHxHEIGHT@HZ [options]")?;
     let (size, hz) = spec.split_once('@').ok_or("mode is WIDTHxHEIGHT@HZ")?;
     let (width, height) = size.split_once('x').ok_or("mode is WIDTHxHEIGHT@HZ")?;
     let mut options = Options {
@@ -60,6 +62,14 @@ fn parse() -> Fallible<Options> {
             }
             "--vrr" => options.properties |= Properties::VRR,
             "--cursor" => options.properties |= Properties::CURSOR,
+            "--all" => {
+                options.hdr = true;
+                options.properties = Properties::HDR
+                    | Properties::VRR
+                    | Properties::CURSOR
+                    | Properties::TRANSFORM
+                    | Properties::COLOR;
+            }
             "--standby" => options.standby = true,
             "--quiet" => options.quiet = true,
             other => return Err(format!("unknown option {other}").into()),
@@ -86,8 +96,8 @@ fn write_ppm(frame: &Frame, path: &str) -> Fallible<()> {
     write!(out, "P6\n{} {}\n255\n", image.width(), image.height())?;
     let fourcc = image.fourcc().to_le_bytes();
     for y in 0..image.height() {
-        for px in image.row(y).chunks_exact(4) {
-            let value = u32::from_le_bytes([px[0], px[1], px[2], px[3]]);
+        for px in image.row(y).as_chunks::<4>().0 {
+            let value = u32::from_le_bytes(*px);
             let rgb = match &fourcc {
                 b"XR24" | b"AR24" => [px[2], px[1], px[0]],
                 b"XB24" | b"AB24" => [px[0], px[1], px[2]],
@@ -135,14 +145,11 @@ fn watch(display: &Display, options: &Options) -> Fallible<()> {
 }
 
 fn first_frame(display: &Display) -> Fallible<TurnOn> {
-    let end = Instant::now() + Duration::from_secs(20);
-    while let Some(left) = end.checked_duration_since(Instant::now()) {
-        display.wait(Some(left))?;
-        if display.acquire()?.is_some() {
-            return Ok(display.state()?.turn_on);
-        }
+    if !display.wait_lit(Duration::from_secs(20))? {
+        return Err("no frame within 20 s".into());
     }
-    Err("no frame within 20 s".into())
+    display.acquire()?.ok_or("the frame went away")?;
+    Ok(display.state()?.turn_on)
 }
 
 fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
@@ -157,6 +164,7 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
     ];
     let config = config(options);
     let mut standing = None;
+    let mut replugged = 0;
     for _ in 0..options.cycles {
         let start = Instant::now();
         let display = match standing.take() {
@@ -167,7 +175,9 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
             None => driver.create(&config)?,
         };
         steps[0].1.push(start.elapsed().as_secs_f64() * 1e6);
+        let waited = Instant::now();
         let on = first_frame(&display)?;
+        replugged += usize::from(waited.elapsed() >= Duration::from_secs(1));
         let since = |at: u64| at.saturating_sub(on.on_ns) as f64 / 1e3;
         for (step, at) in [
             on.hotplug_ns,
@@ -193,6 +203,10 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
         steps[1].1.push(start.elapsed().as_secs_f64() * 1e6);
         std::thread::sleep(options.off);
     }
+    println!(
+        "{} times on, {replugged} of them slower than 1 s and replugged",
+        options.cycles
+    );
     println!("{:<24} {:>9} {:>9} {:>9} us", "", "p50", "p95", "max");
     for (name, values) in &mut steps {
         if values.is_empty() {
@@ -200,7 +214,12 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
         }
         values.sort_by(f64::total_cmp);
         let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
-        println!("{name:<24} {:>9.1} {:>9.1} {:>9.1}", at(0.5), at(0.95), at(1.0));
+        println!(
+            "{name:<24} {:>9.1} {:>9.1} {:>9.1}",
+            at(0.5),
+            at(0.95),
+            at(1.0)
+        );
     }
     Ok(())
 }

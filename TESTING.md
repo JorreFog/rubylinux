@@ -34,7 +34,9 @@ CachyOS hardware.** Kernel tests run linux-cachyos in QEMU with software CPU emu
 | `cargo test -p rubylight-linux-wlcapture` | passed: 4 |
 | `examples/probe.rs` with `tests/linux/motion.c`, 1080p60, sway 1.9 (wlr-screencopy) | passed: 0 repeated, 0 missed, pictures arrive 1.8 ms after the compositor's time |
 | the same with Arch's sway (ext-image-copy-capture-v1) | passed: 0 repeated, 0 missed, 1.8 ms |
-| `cargo test -p rubylight-linux-encode` | passed: 7. Decoded with FFmpeg: H.264 (slices, 10 bit, 4:4:4), HEVC and AV1 with HDR10 |
+| `cargo test -p rubylight-linux-encode` | passed: 8 (AC3 and E-AC3 round trips). Decoded with FFmpeg: H.264 (slices, 10 bit, 4:4:4), HEVC and AV1 with HDR10 |
+| `cargo test -p rubylight-linux-graphics --lib` | passed: 157, 3 ignored (hardware). Mostly upstream's own tests of the reused modules; new ones for timers, telemetry, images, windows, journal locks |
+| `cargo test -p rubylight-linux-desktop --lib` | passed: 3 (recorded sway and Hyprland answers; the KWin script has not run in KWin yet) |
 | capture into GPU buffers; VA-API, NVENC, Vulkan and Quick Sync encoding | not run: no GPU |
 
 ## Clients used for host tests

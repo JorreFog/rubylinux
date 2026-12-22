@@ -100,7 +100,10 @@ fn layout(state: &State, changes: &[Change]) -> Result<Vec<NewLogical<'static>>>
     let mut result = vec![];
     for (head, (_, modes, _)) in read(state).iter().zip(&state.1) {
         let none = Change::default();
-        let change = changes.iter().find(|c| c.name == head.name).unwrap_or(&none);
+        let change = changes
+            .iter()
+            .find(|c| c.name == head.name)
+            .unwrap_or(&none);
         if !change.enabled.unwrap_or(head.enabled) {
             continue;
         }
@@ -112,7 +115,12 @@ fn layout(state: &State, changes: &[Change]) -> Result<Vec<NewLogical<'static>>>
             .min_by_key(|m| mode(m).refresh_mhz.abs_diff(wanted.refresh_mhz))
             .map(|m| m.0.clone());
         let Some(id) = id else {
-            bail!("{} offers no {}x{} mode", head.name, wanted.width, wanted.height);
+            bail!(
+                "{} offers no {}x{} mode",
+                head.name,
+                wanted.width,
+                wanted.height
+            );
         };
         let mut properties = HashMap::new();
         if let Some(hdr) = change.hdr.filter(|_| head.hdr.is_some()).or(head.hdr) {

@@ -537,4 +537,5 @@ fn end_without_teardown(open: Vec<Encoder>) -> ! {
 }
 
 #[cfg(test)]
+#[cfg_attr(target_os = "linux", path = "codec_probe/tests.rs")]
 mod tests;

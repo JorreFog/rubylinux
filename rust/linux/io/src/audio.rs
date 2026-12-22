@@ -11,8 +11,10 @@ mod samples;
 pub use opus::{Opus, OpusDecoder};
 use samples::CaptureSamples;
 
-/// What capture asks the graph for: 2.5 ms, half of Moonlight's shortest packet.
-const LATENCY_FRAMES: u32 = 120;
+/// What capture asks the graph for: 5.3 ms, where Windows delivers every 10 ms. The whole desktop
+/// runs at the pace of its quickest program and PipeWire rounds down to a power of two, so half
+/// of this makes games crackle and drops sound on a busy PC.
+const LATENCY_FRAMES: u32 = 256;
 /// The most the host lets wait; a reader later than this lost what came before.
 const ROOM: Duration = Duration::from_millis(200);
 

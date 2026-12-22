@@ -189,7 +189,10 @@ pub fn desktop_names() -> Vec<String> {
         .filter(|name| !name.is_empty())
         .map(str::to_ascii_lowercase)
         .collect();
-    for (variable, name) in [("SWAYSOCK", "sway"), ("HYPRLAND_INSTANCE_SIGNATURE", "hyprland")] {
+    for (variable, name) in [
+        ("SWAYSOCK", "sway"),
+        ("HYPRLAND_INSTANCE_SIGNATURE", "hyprland"),
+    ] {
         if std::env::var_os(variable).is_some() && !names.iter().any(|n| n == name) {
             names.push(name.into());
         }

@@ -1,0 +1,98 @@
+# Rubylight on CachyOS and Arch Linux
+
+What works is in [PARITY.md](../PARITY.md), what was tested where in [TESTING.md](../TESTING.md).
+
+## What you need
+
+- CachyOS or Arch Linux, x86-64, with PipeWire (and `pipewire-pulse`).
+- A desktop: sway, Hyprland or another wlroots compositor, KDE Plasma, or X11. A Wayland desktop
+  that offers neither `ext-image-copy-capture-v1` nor `wlr-screencopy` can only be streamed through a
+  Rubylight virtual display, whose pictures come from the kernel module instead.
+- For hardware encoding a GPU with VA-API (AMD, Intel) or NVENC (NVIDIA). Without one, choose
+  **Software** as the encoder in the console: Automatic never falls back to the CPU by itself.
+
+## Build and install the packages
+
+```sh
+git clone https://github.com/JorreFog/rubylinux
+cd rubylinux/packaging/arch
+./build.sh            # runs makepkg; needs base-devel
+sudo pacman -U rubylight-*.pkg.tar.zst
+```
+
+The virtual display is its own package, because it is a kernel module:
+see [linux-vdisplay.md](linux-vdisplay.md).
+
+To build without a package:
+
+```sh
+sudo pacman -S --needed rust clang cmake nasm nodejs npm pkgconf ffmpeg x264 opus libpipewire libpulse libva libxkbcommon mesa wayland wayland-protocols
+cargo build --release -p butterpollo
+(cd rust/web && npm ci && npm run build)
+./target/release/butterpollo
+```
+
+## First start
+
+Run the host as your own user, never with `sudo`:
+
+```sh
+systemctl --user enable --now rubylight
+```
+
+Open <https://localhost:47990>, accept the host's own certificate, choose a console password, and
+pair your device as with upstream. Settings and pairings live in `~/.config/rubylight`.
+
+The service starts with your graphical session. Under sway and Hyprland, which start no systemd
+session by themselves, put this in the compositor's configuration:
+
+```
+exec systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK HYPRLAND_INSTANCE_SIGNATURE XDG_CURRENT_DESKTOP DISPLAY && systemctl --user restart rubylight
+```
+
+### Permissions
+
+| For | Needed | Set up by |
+| --- | --- | --- |
+| Keyboard, mouse, touch, pen, controllers | `/dev/uinput`, `/dev/uhid` | the package's udev rule, for the user at the seat |
+| Virtual displays | `/dev/rubylight-vdisplay` | the module package's udev rule |
+| Real-time media threads | rtkit or a `memlock`/`rtprio` limit | rtkit, installed with PipeWire |
+
+The rules give access to the person signed in at the machine. A host started without a seat (over
+SSH, with lingering) needs a group rule of your own.
+
+### Firewall
+
+CachyOS turns on `ufw`. Open upstream's ports:
+
+```sh
+sudo ufw allow 47984,47989,47990,48010/tcp
+sudo ufw allow 47998:48000,48002/udp
+```
+
+47990 is the console; leave it out unless other devices should reach it.
+
+## Remove
+
+```sh
+systemctl --user disable --now rubylight
+sudo pacman -Rs rubylight                 # and rubylight-vdisplay-dkms if installed
+```
+
+This leaves `~/.config/rubylight`. Delete it to forget settings, pairings and certificates.
+
+## Recover
+
+**The desktop's layout stayed changed after a crash.** The host writes down the layout before it
+changes it, and puts it back at its next start: `systemctl --user restart rubylight`. By hand, use
+your desktop's display settings, `kscreen-doctor`, or `swaymsg output ... enable`.
+
+**A virtual display stayed.** Displays belong to the process that made them and go away with it, at
+the latest after the grace period. `sudo modprobe -r rubylight_vdisplay` removes them all; it is
+refused while a compositor holds the device, so sign out first if it says that the module is in use.
+
+**The machine shows no picture after the module was installed.** Boot with
+`modprobe.blacklist=rubylight_vdisplay` on the kernel's command line, then remove the package.
+
+**No picture, or an encoder error.** `journalctl --user -u rubylight -b` has the reason in words. The
+console's Logs page shows the same.

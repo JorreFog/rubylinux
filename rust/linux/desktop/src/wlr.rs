@@ -298,7 +298,10 @@ pub(crate) fn available() -> bool {
 pub(crate) fn heads() -> Result<Vec<Head>> {
     let link = link()?;
     let state = link.shared.state.lock();
-    Ok(state.unwrap_or_else(PoisonError::into_inner).published.clone())
+    Ok(state
+        .unwrap_or_else(PoisonError::into_inner)
+        .published
+        .clone())
 }
 pub(crate) fn apply(changes: &[Change]) -> Result<()> {
     let link = link()?;
@@ -338,12 +341,11 @@ pub(crate) fn apply(changes: &[Change]) -> Result<()> {
             Outcome::Outdated => {
                 let state = link.shared.state.lock();
                 let state = state.unwrap_or_else(PoisonError::into_inner);
-                let _ = link
-                    .shared
-                    .changed
-                    .wait_timeout_while(state, Duration::from_millis(500), |state| {
-                        state.serial == serial && !state.closed
-                    });
+                let _ = link.shared.changed.wait_timeout_while(
+                    state,
+                    Duration::from_millis(500),
+                    |state| state.serial == serial && !state.closed,
+                );
             }
         }
     }
@@ -355,7 +357,9 @@ fn wait(link: &Link, timeout: Duration, met: impl Fn(&[Head]) -> bool) {
     let _ = link
         .shared
         .changed
-        .wait_timeout_while(state, timeout, |state| !state.closed && !met(&state.published));
+        .wait_timeout_while(state, timeout, |state| {
+            !state.closed && !met(&state.published)
+        });
 }
 fn configure(
     link: &Link,

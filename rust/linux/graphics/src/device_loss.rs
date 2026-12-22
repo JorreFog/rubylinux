@@ -37,7 +37,9 @@ mod tests {
         let loss = DeviceLost::from_errno(libc::ENODEV).unwrap();
         for error in [
             anyhow::Error::new(loss).context("encoding failed"),
-            anyhow::anyhow!("no picture").context(loss).context("capture"),
+            anyhow::anyhow!("no picture")
+                .context(loss)
+                .context("capture"),
         ] {
             assert_eq!(DeviceLost::from_error(&error), Some(loss));
         }

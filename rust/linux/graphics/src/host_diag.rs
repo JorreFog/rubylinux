@@ -40,10 +40,15 @@ fn pci_name(list: &str, vendor: u32, device: u32) -> Option<String> {
         .take_while(|line| line.starts_with('\t') || line.starts_with('#') || line.is_empty())
         .find_map(|line| line.strip_prefix(&format!("\t{device:04x}  ")))?;
     // "Navi 48 [Radeon RX 9070/9070 XT/9070 GRE]": the name on the box is in the brackets.
-    Some(match name.split_once('[').and_then(|(_, rest)| rest.split_once(']')) {
-        Some((box_name, _)) => box_name.to_owned(),
-        None => name.to_owned(),
-    })
+    Some(
+        match name
+            .split_once('[')
+            .and_then(|(_, rest)| rest.split_once(']'))
+        {
+            Some((box_name, _)) => box_name.to_owned(),
+            None => name.to_owned(),
+        },
+    )
 }
 /// The GPUs in this machine, in the order the kernel numbers them, without virtual displays.
 pub fn gpus() -> Vec<Gpu> {
@@ -60,7 +65,12 @@ fn find_gpus(drm: &Path, ids: &str) -> Vec<Gpu> {
         .flatten()
         .flatten()
         .filter_map(|entry| {
-            let card = entry.file_name().to_str()?.strip_prefix("card")?.parse().ok()?;
+            let card = entry
+                .file_name()
+                .to_str()?
+                .strip_prefix("card")?
+                .parse()
+                .ok()?;
             let path = fs::canonicalize(entry.path().join("device")).ok()?;
             let (vendor, device) = (hex(path.join("vendor"))?, hex(path.join("device"))?);
             let driver = fs::read_link(path.join("driver"))
@@ -79,7 +89,14 @@ fn find_gpus(drm: &Path, ids: &str) -> Vec<Gpu> {
                     };
                     format!("{maker} {vendor:04x}:{device:04x}")
                 });
-            Some(Gpu { card, vendor, device, name, driver, path })
+            Some(Gpu {
+                card,
+                vendor,
+                device,
+                name,
+                driver,
+                path,
+            })
         })
         .collect();
     gpus.sort_by_key(|gpu| gpu.card);
@@ -104,7 +121,8 @@ pub fn cached() -> &'static HostSystemInfo {
             },
             gpu_driver: gpu.as_ref().and_then(|gpu| {
                 // NVIDIA's own module has a version; those in the kernel have the kernel's.
-                let version = text(format!("/sys/module/{}/version", gpu.driver)).or_else(kernel)?;
+                let version =
+                    text(format!("/sys/module/{}/version", gpu.driver)).or_else(kernel)?;
                 Some(format!("{} {version}", gpu.driver))
             }),
             gpu: gpu.map(|gpu| gpu.name),
@@ -112,7 +130,9 @@ pub fn cached() -> &'static HostSystemInfo {
     })
 }
 fn pretty_name(release: &str) -> Option<String> {
-    let value = release.lines().find_map(|line| line.strip_prefix("PRETTY_NAME="))?;
+    let value = release
+        .lines()
+        .find_map(|line| line.strip_prefix("PRETTY_NAME="))?;
     Some(value.trim_matches(['"', '\'']).to_owned())
 }
 
@@ -127,7 +147,11 @@ mod tests {
         assert_eq!(pci_name(ids, 0x10de, 0x2684).unwrap(), "GeForce RTX 4090");
         assert_eq!(pci_name(ids, 0x1002, 0x2684), None);
         let sys = tempfile::tempdir().unwrap();
-        for (card, vendor) in [("card1", "0x10de"), ("card0", "0x1002"), ("card0-DP-1", "0x1002")] {
+        for (card, vendor) in [
+            ("card1", "0x10de"),
+            ("card0", "0x1002"),
+            ("card0-DP-1", "0x1002"),
+        ] {
             let device = sys.path().join(card).join("device");
             fs::create_dir_all(&device).unwrap();
             fs::write(device.join("vendor"), vendor).unwrap();

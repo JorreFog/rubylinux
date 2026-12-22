@@ -73,9 +73,18 @@ impl Tracker {
     }
 }
 /// Desktop shells whose panels and backgrounds are ordinary windows on some desktops.
-const SHELLS: [&str; 6] = ["plasmashell", "org.kde.plasmashell", "gnome-shell", "xfdesktop", "xfce4-panel", "waybar"];
+const SHELLS: [&str; 6] = [
+    "plasmashell",
+    "org.kde.plasmashell",
+    "gnome-shell",
+    "xfdesktop",
+    "xfce4-panel",
+    "waybar",
+];
 fn is_shell(window: &Window) -> bool {
-    SHELLS.iter().any(|shell| window.app_id.eq_ignore_ascii_case(shell))
+    SHELLS
+        .iter()
+        .any(|shell| window.app_id.eq_ignore_ascii_case(shell))
 }
 /// The process whose window shows the game: of a launched app, its fullscreen window; without one,
 /// the topmost window that is worth naming.
@@ -101,7 +110,12 @@ fn select(windows: &[Window], request: &Request) -> Option<u32> {
         .map(|(w, _, _)| w.pid)
 }
 fn covers(window: &Window, display: [i32; 4]) -> bool {
-    let RECT { left, top, right, bottom } = window.rect;
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = window.rect;
     // A tiling desktop makes a lone window as large as the display without it being fullscreen.
     window.fullscreen
         && left <= display[0].saturating_add(2)
@@ -198,22 +212,36 @@ mod tests {
     fn window(pid: u32, right: i32, fullscreen: bool) -> Window {
         Window {
             pid,
-            rect: RECT { left: 0, top: 0, right, bottom: 1080 },
+            rect: RECT {
+                left: 0,
+                top: 0,
+                right,
+                bottom: 1080,
+            },
             fullscreen,
             ..Default::default()
         }
     }
     #[test]
     fn a_launched_game_is_found_behind_another_window_and_an_unknown_one_in_front() {
-        let request = |owned: &[u32]| Request { owned: owned.into(), rect: [0, 0, 1920, 1080] };
+        let request = |owned: &[u32]| Request {
+            owned: owned.into(),
+            rect: [0, 0, 1920, 1080],
+        };
         let stack = [window(7, 800, false), window(8, 1920, true)];
         assert_eq!(select(&stack, &request(&[8, 9])), Some(8));
         assert_eq!(select(&stack, &request(&[7])), None);
         assert_eq!(select(&stack, &request(&[])), Some(7));
         let mut panel = window(6, 1920, false);
         panel.app_id = "plasmashell".into();
-        assert_eq!(select(&[panel, window(8, 1920, true)], &request(&[])), Some(8));
-        let other = Request { owned: vec![], rect: [1920, 0, 3840, 1080] };
+        assert_eq!(
+            select(&[panel, window(8, 1920, true)], &request(&[])),
+            Some(8)
+        );
+        let other = Request {
+            owned: vec![],
+            rect: [1920, 0, 3840, 1080],
+        };
         assert_eq!(select(&stack, &other), None);
     }
     #[test]

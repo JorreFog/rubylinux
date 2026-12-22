@@ -45,7 +45,13 @@ impl Codec {
         let mut error = [0; ROOM];
         // SAFETY: plain values and room for the error.
         let raw = unsafe {
-            rl_audio_open(eac3.into(), channels.into(), bitrate, error.as_mut_ptr(), ROOM)
+            rl_audio_open(
+                eac3.into(),
+                channels.into(),
+                bitrate,
+                error.as_mut_ptr(),
+                ROOM,
+            )
         };
         std::ptr::NonNull::new(raw)
             .map(Self)
@@ -60,7 +66,11 @@ impl Drop for Codec {
 }
 fn text(error: &[c_char; ROOM]) -> Error {
     // SAFETY: snprintf ends the text.
-    Error(unsafe { CStr::from_ptr(error.as_ptr()) }.to_string_lossy().into_owned())
+    Error(
+        unsafe { CStr::from_ptr(error.as_ptr()) }
+            .to_string_lossy()
+            .into_owned(),
+    )
 }
 
 pub struct Encoder {
@@ -70,7 +80,9 @@ pub struct Encoder {
 impl Encoder {
     pub fn new(eac3: bool, channels: u8, bitrate: u32) -> Result<Self, Error> {
         if ![2, 6, 8].contains(&channels) || !(32_000..=6_144_000).contains(&bitrate) {
-            return Err(Error(format!("no AC3 for {channels} channels at {bitrate} bit/s")));
+            return Err(Error(format!(
+                "no AC3 for {channels} channels at {bitrate} bit/s"
+            )));
         }
         Ok(Self {
             codec: Codec::open(eac3, channels, bitrate as i32)?,
@@ -81,7 +93,10 @@ impl Encoder {
     pub fn encode(&mut self, samples: &[f32], out: &mut Vec<u8>) -> Result<(), Error> {
         out.clear();
         if samples.len() != FRAME_SAMPLES * self.channels {
-            return Err(Error(format!("{} samples are not one frame", samples.len())));
+            return Err(Error(format!(
+                "{} samples are not one frame",
+                samples.len()
+            )));
         }
         let (mut data, mut error) = (std::ptr::null(), [0; ROOM]);
         // SAFETY: the samples are one frame, checked above.
@@ -135,7 +150,9 @@ mod tests {
 
     #[test]
     fn a_tone_survives_the_round_trip() {
-        for (eac3, channels, bitrate) in [(false, 2, 192_000), (false, 6, 640_000), (true, 6, 768_000)] {
+        for (eac3, channels, bitrate) in
+            [(false, 2, 192_000), (false, 6, 640_000), (true, 6, 768_000)]
+        {
             let mut encoder = Encoder::new(eac3, channels, bitrate).unwrap();
             let mut decoder = Decoder::new(eac3).unwrap();
             let mut frame = vec![];
