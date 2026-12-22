@@ -600,6 +600,9 @@ pub struct Pacer {
     claimed_picture: Option<Instant>,
     /// Time after which an unchanged picture is encoded again.
     static_period: Duration,
+    /// Leave a source at the stream rate a whole missed frame before its
+    /// unchanged picture is encoded again (`with_patient_repeats`).
+    patient_repeats: bool,
     /// Credit a faster source may be lent, in frames, to repay a deficit.
     grace: f64,
     grace_at: Instant,
@@ -658,6 +661,7 @@ impl Pacer {
             extends: false,
             claimed_picture: None,
             static_period: Duration::from_millis(50),
+            patient_repeats: false,
             grace: Self::GRACE_CAP,
             grace_at: now,
         }
@@ -667,6 +671,15 @@ impl Pacer {
     /// as long, unless the focus window changes first.
     pub fn with_static_period(mut self, period: Duration) -> Self {
         self.static_period = period;
+        self
+    }
+    /// A source at the stream rate whose frame comes late, or misses one
+    /// refresh, gets no repeat in between. The repeat showed the viewer nothing
+    /// new, but it spent the late frame's credit and spacing: that frame and
+    /// the ones after it each waited up to 7/8 of a period, and one repeat a
+    /// second was enough to keep a 120 fps stream 3.5 ms late on average.
+    pub fn with_patient_repeats(mut self, patient: bool) -> Self {
+        self.patient_repeats = patient;
         self
     }
     /// Whether the newest capture only extends the focus window's latest
@@ -913,6 +926,33 @@ impl Pacer {
         };
         due.max(spaced).max(funded)
     }
+    /// When an unchanged picture due again at `due` goes out: after the grace of
+    /// [`Self::repeat_deadline`] and within the rate of [`Self::resend_at`].
+    /// With patient repeats it also stays clear of a slower source's next
+    /// frame: sent less than a claim spacing before it, a repeat held a 60 fps
+    /// game's frame back in a 120 fps stream by up to a period.
+    pub fn repeat_at(
+        &self,
+        due: Instant,
+        presented: Instant,
+        source_interval: Option<Duration>,
+        now: Instant,
+    ) -> Instant {
+        let at = self.resend_at(self.repeat_deadline(due, presented, source_interval), now);
+        let Some(interval) = source_interval.filter(|interval| {
+            self.patient_repeats
+                && *interval > self.period.mul_f64(1.25)
+                && *interval <= self.period * 4
+        }) else {
+            return at;
+        };
+        let next = presented + interval;
+        if at + self.period.mul_f64(self.spacing) <= next {
+            return at;
+        }
+        // Half a period late for a missed refresh, a quarter to be noticed.
+        at.max(next + self.period.mul_f64(0.75))
+    }
     /// Give an imminent fresh capture a bounded chance to replace an unchanged
     /// image before a minimum-rate repeat consumes its pacing credit. `due`
     /// must be the original repeat deadline, not the current polling time or a
@@ -930,7 +970,13 @@ impl Pacer {
         else {
             return due;
         };
-        bounded_repeat_deadline(due, self.period, presented, interval)
+        let deadline = bounded_repeat_deadline(due, self.period, presented, interval);
+        if self.patient_repeats && interval <= self.period.mul_f64(1.25) {
+            // One missed frame, and a quarter period to notice the next. A
+            // picture still unchanged then is repeated at the usual rate.
+            return deadline.max(presented + interval * 2 + self.period / 4);
+        }
+        deadline
     }
     /// Bounded repeat-deadline grace for an unchanged, non-recovery Fixed Grid
     /// picture using the most recently observed Grid slot (`observe_grid_slot`).

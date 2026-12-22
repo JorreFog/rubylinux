@@ -280,7 +280,12 @@ pub(super) fn check_admission(
     let now = Instant::now();
     let reencode_at = if !recovering {
         if arrival_pacing {
-            pacer.resend_at(repeat_due, now)
+            pacer.repeat_at(
+                encoded_at + static_period,
+                raw_image.captured,
+                pacing.source_interval,
+                now,
+            )
         } else {
             repeat_due
         }

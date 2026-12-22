@@ -146,6 +146,8 @@ impl SessionThread<'_> {
             let predictive = config::frame_pacing_predictive(cfg);
             butterpollo_media_policy::stream_policy::Pacer::new(Instant::now(), rates.period)
                 .with_static_period(rates.static_period)
+                // Measured on Linux only; Windows keeps its repeats.
+                .with_patient_repeats(cfg!(target_os = "linux"))
                 .with_prediction(predictive)
                 .with_hybrid(hybrid_pacing)
                 .with_prediction_floor(if vrr {
@@ -759,12 +761,12 @@ impl SessionThread<'_> {
             } else {
                 let now = Instant::now();
                 let repeat_deadline = if arrival_pacing {
-                    let due = pacer.repeat_deadline(
+                    pacer.repeat_at(
                         encoded_at + static_period,
                         raw_image.captured,
                         pacing.source_interval,
-                    );
-                    pacer.resend_at(due, now)
+                        now,
+                    )
                 } else {
                     encoded_at + static_period
                 };

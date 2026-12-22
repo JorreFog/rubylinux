@@ -560,3 +560,75 @@ fn grid_repeat_grace_ignores_static_slow_fast_reset_and_recovery() {
     assert!(rates_limited.limit_static_rate);
     assert_eq!(rates_limited.static_period, Duration::from_millis(50));
 }
+
+/// A frame 4 ms late at 120 fps, as a 240 Hz display's missed refresh makes it:
+/// a repeat before it held it and the frames after it back.
+#[test]
+fn a_late_frame_at_the_stream_rate_is_claimed_on_arrival_without_a_repeat_before_it() {
+    let start = Instant::now();
+    let period = Duration::from_secs(1) / 120;
+    for patient in [false, true] {
+        let mut pacer = Pacer::new(start, period).with_patient_repeats(patient);
+        let (mut repeats, mut worst) = (0, Duration::ZERO);
+        let mut presented = start;
+        pacer.claimed(start);
+        let mut encoded = start;
+        for frame in 1..240_u32 {
+            let late = if frame % 60 == 0 {
+                period / 2
+            } else {
+                Duration::ZERO
+            };
+            let next = start + period * frame + late;
+            let due = pacer.repeat_deadline(encoded + period, presented, Some(period));
+            let due = pacer.resend_at(due, encoded);
+            if due < next {
+                pacer.claimed(due);
+                repeats += 1;
+            }
+            let claim = pacer.allowed_at(next).max(next);
+            pacer.claimed(claim);
+            worst = worst.max(claim - next);
+            (encoded, presented) = (claim, next);
+        }
+        if patient {
+            assert_eq!(repeats, 0);
+            assert!(worst <= period / 4, "{worst:?}");
+        } else {
+            assert!(repeats > 0 && worst > period / 4, "{repeats} {worst:?}");
+        }
+    }
+}
+
+#[test]
+fn patient_repeats_still_repeat_a_still_picture_and_a_slower_source_as_before() {
+    let start = Instant::now();
+    let period = Duration::from_secs(1) / 120;
+    let plain = Pacer::new(start, period);
+    let patient = Pacer::new(start, period).with_patient_repeats(true);
+    let due = start + period;
+    // A 60 fps game in a 120 fps stream, and a picture with no known source.
+    for interval in [Some(period * 2), Some(period / 2), None] {
+        assert_eq!(
+            patient.repeat_deadline(due, start, interval),
+            plain.repeat_deadline(due, start, interval)
+        );
+    }
+    // Clear of the 60 fps game's next frame, a repeat goes out on time; one that
+    // would hold that frame back waits until it is overdue.
+    let game = Some(period * 2);
+    assert_eq!(patient.repeat_at(due, start, game, start), due);
+    let close = due + period / 2;
+    assert_eq!(plain.repeat_at(close, start, game, start), close);
+    assert_eq!(
+        patient.repeat_at(close, start, game, start),
+        start + (period * 2 + period.mul_f64(0.75))
+    );
+    let overdue = start + period * 3;
+    assert_eq!(patient.repeat_at(overdue, start, game, start), overdue);
+    let first = patient.repeat_deadline(due, start, Some(period));
+    assert_eq!(first, start + period * 2 + period / 4);
+    // From then on, repeats keep the stream rate.
+    let second = first + period;
+    assert_eq!(patient.repeat_deadline(second, start, Some(period)), second);
+}
