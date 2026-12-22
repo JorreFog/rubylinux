@@ -1,7 +1,8 @@
 //! Plugs each virtual controller, plays it as a client would and reads it back as a game would.
 //!
 //! It needs `/dev/uinput`, `/dev/uhid` and the kernel's controller drivers, and leaves no device.
-//! `pad-check [profile...]`
+//! `pad-check [profile...]`. The Steam Controller sends nothing to games while `hid_steam` has its
+//! `lizard_mode`, unless Steam reads it: turn that off first.
 #![cfg_attr(not(target_os = "linux"), allow(unused))]
 
 #[cfg(not(target_os = "linux"))]
