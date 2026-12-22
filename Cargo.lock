@@ -3230,6 +3230,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "rubylight-linux-convert"
+version = "8.0.1"
+
+[[package]]
 name = "rubylight-linux-vdisplay"
 version = "8.0.1"
 dependencies = [
