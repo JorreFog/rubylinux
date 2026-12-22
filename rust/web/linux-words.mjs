@@ -2,6 +2,9 @@
 // console names what does that job here. Used by vite.config with RUBYLIGHT_TARGET=linux, so the
 // sources stay upstream's. A text upstream has since changed stops the build: look at it again.
 export const WORDS = [
+  // framegen::DEFAULT_VIRTUAL_REFRESH
+  ["no: 'disabled', off: 'disabled' } },\n    default: 'legacy',", "no: 'disabled', off: 'disabled' } },\n    default: 'enabled',"],
+  ['Leave on 2× unless tuning frame pacing', 'Leave on 4× unless tuning frame pacing'],
   ['Leave blank to use the Windows name.', 'Leave blank to use the computer’s name.'],
   ["defaultText: 'Windows computer name'", "defaultText: 'Computer name'"],
   ['Leave empty to use the Windows computer name', 'Leave empty to use the computer’s name'],

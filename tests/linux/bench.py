@@ -203,7 +203,7 @@ def main():
     args = ap.parse_args(); work = args.work.resolve(); work.mkdir(parents=True, exist_ok=True)
     w, h, fps = map(int, args.mode.split('x')); hosts, results = [], []
     motion = subprocess.Popen([args.motion, '--noise', str(args.noise * h // 100), *(['--fps', str(args.source_fps)] if args.source_fps else [])], stdout=subprocess.DEVNULL)
-    tone = subprocess.Popen('exec gst-launch-1.0 -q audiotestsrc wave=sine freq=440 volume=0.4 is-live=true ! audio/x-raw,rate=48000,channels=2 ! pulsesink', shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    tone = subprocess.Popen('exec gst-launch-1.0 -q audiotestsrc wave=sine freq=440 volume=0.4 ! audio/x-raw,rate=48000,channels=2 ! pulsesink buffer-time=400000', shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         for i, spec in enumerate(args.host):
             kind, command = spec.split('=', 1); host = KINDS[kind.split('-')[0]](kind, command, work, args.port + i * 100, args.encoder)

@@ -484,3 +484,108 @@ fn every_codec_keeps_up_with_motion() {
         assert!(psnr > 25., "{codec:?} shows an old picture: {psnr:.1} dB");
     }
 }
+
+/// The shader that converts for NVENC, on whatever Vulkan device there is, also one on the CPU.
+#[test]
+fn the_gpu_conversion_gives_the_exact_codes() {
+    const WIDTH: usize = 128;
+    const HEIGHT: usize = 64;
+    let convert =
+        |matrix, full_range: bool, ten_bit: bool, yuv444: bool, rgb: &dyn Fn(usize) -> [u8; 3]| {
+            // SAFETY: numbers and null pointers only.
+            let raw = ffi::Settings {
+                width: WIDTH as i32,
+                height: HEIGHT as i32,
+                matrix,
+                full_range: full_range.into(),
+                ten_bit: ten_bit.into(),
+                yuv444: yuv444.into(),
+                ..unsafe { std::mem::zeroed() }
+            };
+            let picture: Vec<u8> = (0..WIDTH * HEIGHT)
+                .flat_map(|i| {
+                    let [r, g, b] = rgb(i % WIDTH);
+                    [b, g, r, 0]
+                })
+                .collect();
+            let mut out = vec![0; WIDTH * HEIGHT * 3 * 2];
+            let mut error = [0; ROOM];
+            // SAFETY: a picture of that size, and room for the largest format.
+            let ret = unsafe {
+                ffi::rl_convert_once(
+                    &raw,
+                    picture.as_ptr(),
+                    WIDTH as i32,
+                    HEIGHT as i32,
+                    out.as_mut_ptr(),
+                    out.len(),
+                    // More than the pictures in flight at once
+                    6,
+                    error.as_mut_ptr(),
+                    ROOM,
+                )
+            };
+            assert!(ret >= 0, "{}", text(&error));
+            (ret == 0).then(|| {
+                // Code `i` of the output
+                move |i: usize| match ten_bit {
+                    true => i32::from(u16::from_le_bytes([out[i * 2], out[i * 2 + 1]]) >> 6),
+                    false => i32::from(out[i]),
+                }
+            })
+        };
+    let size = WIDTH * HEIGHT;
+    for (matrix, red, blue) in [(1, 0.2126, 0.0722), (6, 0.299, 0.114), (9, 0.2627, 0.0593)] {
+        for (full, ten, yuv444) in [
+            (false, false, false),
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            for rgb in [
+                [255, 0, 0],
+                [0, 255, 0],
+                [0, 0, 255],
+                [50, 100, 200],
+                [255; 3],
+                [0; 3],
+            ] {
+                let Some(code) = convert(matrix, full, ten, yuv444, &|_| rgb) else {
+                    eprintln!("SKIPPED: there is no Vulkan device, not even one on the CPU");
+                    return;
+                };
+                let [r, g, b] = rgb.map(|v| f64::from(v) / 255.);
+                let y = red * r + (1. - red - blue) * g + blue * b;
+                let unit = if ten { 4. } else { 1. };
+                let most = 256. * unit - 1.;
+                let (luma, chroma, black) = if full {
+                    (most, most, 0.)
+                } else {
+                    (219. * unit, 224. * unit, 16. * unit)
+                };
+                let wanted = [
+                    black + luma * y,
+                    128. * unit + chroma * (b - y) / (2. - 2. * blue),
+                    128. * unit + chroma * (r - y) / (2. - 2. * red),
+                ];
+                let places = [0, size, if yuv444 { 2 * size } else { size + 1 }];
+                for (place, wanted) in places.into_iter().zip(wanted) {
+                    let got = f64::from(code(place));
+                    assert!(
+                        (got - wanted.clamp(0., most)).abs() <= 0.6,
+                        "matrix {matrix} full {full} ten {ten} 444 {yuv444} {rgb:?}: {got} for {wanted}"
+                    );
+                }
+            }
+        }
+    }
+    // 4:2:0 samples lie on the left one of two columns: a blue edge right of column 63 gives the
+    // sample on column 64 three quarters of the blue, and leaves the one on column 62 alone.
+    let code = convert(1, true, false, false, &|x| {
+        [0, 0, if x < 64 { 0 } else { 255 }]
+    })
+    .unwrap();
+    let cb = |x: usize| code(size + x);
+    assert_eq!((cb(62), cb(66)), (128, 255));
+    assert!((222..=225).contains(&cb(64)), "{}", cb(64));
+}

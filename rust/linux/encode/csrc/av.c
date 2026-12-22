@@ -19,10 +19,12 @@
 #include <libavfilter/buffersrc.h>
 #include <libavutil/hwcontext.h>
 #include <libavutil/hwcontext_drm.h>
+#include <libavutil/imgutils.h>
 #include <libavutil/mastering_display_metadata.h>
 #include <libavutil/opt.h>
 #include <libavutil/pixdesc.h>
 #include "encode.h"
+#include "convert.h"
 
 enum kind { SOFTWARE, VAAPI, NVENC, VULKAN, QSV };
 
@@ -40,7 +42,9 @@ struct rl_av {
 	/* GPU conversion */
 	AVBufferRef *drm, *drm_frames;
 	AVFilterGraph *graph;
-	AVFilterContext *source, *sink;
+	AVFilterContext *source, *sink;    /* VA-API and QSV */
+	AVBufferRef *vulkan, *vulkan_frames;
+	struct rl_convert *convert;        /* NVENC and Vulkan */
 	uint32_t in_width, in_height, in_fourcc;
 	int by_dmabuf;
 };
@@ -275,6 +279,9 @@ void rl_av_close(struct rl_av *e)
 {
 	avcodec_free_context(&e->ctx);
 	avfilter_graph_free(&e->graph);
+	rl_convert_close(e->convert);
+	av_buffer_unref(&e->vulkan_frames);
+	av_buffer_unref(&e->vulkan);
 	av_frame_free(&e->input);
 	av_packet_free(&e->packet);
 	av_buffer_unref(&e->upload);
@@ -315,19 +322,11 @@ static enum AVPixelFormat source_format(uint32_t fourcc)
 	}
 }
 
-static int make_graph(struct rl_av *e, const struct rl_dmabuf *image, char *error, size_t room)
+static int drm_input(struct rl_av *e, const struct rl_dmabuf *image, enum AVPixelFormat format, char *error, size_t room)
 {
-	const struct rl_settings *s = &e->s;
-	const int vaapi = e->kind == VAAPI || e->kind == QSV;
-	enum AVPixelFormat format = source_format(image->fourcc);
-	AVBufferSrcParameters *parameters = NULL;
-	AVFilterInOut *in = NULL, *out = NULL;
 	AVHWFramesContext *f;
-	char text[512];
 	int ret;
 
-	if (format == AV_PIX_FMT_NONE) return fail(error, room, "the GPU buffer's format is unknown", AVERROR(EINVAL));
-	avfilter_graph_free(&e->graph);
 	av_buffer_unref(&e->drm_frames);
 	log_line[0] = 0;
 	if (!e->drm) {
@@ -343,6 +342,62 @@ static int make_graph(struct rl_av *e, const struct rl_dmabuf *image, char *erro
 	f->height = image->height;
 	ret = av_hwframe_ctx_init(e->drm_frames);
 	if (ret < 0) return fail(error, room, "GPU buffers", ret);
+	return 0;
+}
+
+/* The way through Vulkan: the source is mapped into it and a shader of ours writes the planes. */
+static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *error, size_t room)
+{
+	enum AVPixelFormat format = source_format(image->fourcc);
+	int ret;
+
+	if (format == AV_PIX_FMT_NONE) return fail(error, room, "the GPU buffer's format is unknown", AVERROR(EINVAL));
+	av_buffer_unref(&e->vulkan_frames);
+	ret = drm_input(e, image, format, error, room);
+	if (ret < 0) return ret;
+	if (!e->vulkan) {
+		if (e->kind == VULKAN) e->vulkan = av_buffer_ref(e->device);
+		else ret = av_hwdevice_ctx_create_derived(&e->vulkan, AV_HWDEVICE_TYPE_VULKAN, e->drm, 0);
+		if (ret < 0 || !e->vulkan) return fail(error, room, "opening the GPU with Vulkan", ret);
+	}
+	ret = av_hwframe_ctx_create_derived(&e->vulkan_frames, AV_PIX_FMT_VULKAN, e->vulkan, e->drm_frames, AV_HWFRAME_MAP_READ);
+	if (ret < 0) return fail(error, room, "GPU buffers in Vulkan", ret);
+	/* It keeps no size of the source: only the target's, which stays. */
+	if (!e->convert && !(e->convert = rl_convert_open(e->vulkan, &e->s, gpu_format(&e->s), e->kind == VULKAN, error, room)))
+		return AVERROR_EXTERNAL;
+	e->in_width = image->width;
+	e->in_height = image->height;
+	e->in_fourcc = image->fourcc;
+	return 0;
+}
+static int through_vulkan(struct rl_av *e, AVFrame *source, AVFrame *converted, char *error, size_t room)
+{
+	AVFrame *mapped = av_frame_alloc();
+	int ret = AVERROR(ENOMEM);
+
+	if (mapped && (mapped->hw_frames_ctx = av_buffer_ref(e->vulkan_frames))) {
+		mapped->format = AV_PIX_FMT_VULKAN;
+		ret = av_hwframe_map(mapped, source, AV_HWFRAME_MAP_READ);
+	}
+	ret = ret < 0 ? fail(error, room, "reading the GPU buffer", ret) :
+			rl_convert_run(e->convert, mapped, converted, error, room);
+	av_frame_free(&mapped);
+	return ret;
+}
+
+static int make_graph(struct rl_av *e, const struct rl_dmabuf *image, char *error, size_t room)
+{
+	const struct rl_settings *s = &e->s;
+	enum AVPixelFormat format = source_format(image->fourcc);
+	AVBufferSrcParameters *parameters = NULL;
+	AVFilterInOut *in = NULL, *out = NULL;
+	char text[512];
+	int ret;
+
+	if (format == AV_PIX_FMT_NONE) return fail(error, room, "the GPU buffer's format is unknown", AVERROR(EINVAL));
+	avfilter_graph_free(&e->graph);
+	ret = drm_input(e, image, format, error, room);
+	if (ret < 0) return ret;
 
 	e->graph = avfilter_graph_alloc();
 	parameters = av_buffersrc_parameters_alloc();
@@ -361,9 +416,8 @@ static int make_graph(struct rl_av *e, const struct rl_dmabuf *image, char *erro
 	if (ret < 0 || (ret = avfilter_init_str(e->source, NULL)) < 0) goto done;
 	ret = avfilter_graph_create_filter(&e->sink, avfilter_get_by_name("buffersink"), "out", NULL, NULL, e->graph);
 	if (ret < 0) goto done;
-	snprintf(text, sizeof(text), vaapi ?
-		 "hwmap=mode=read:derive_device=vaapi,scale_vaapi=w=%d:h=%d:format=%s:mode=fast:out_color_matrix=%s:out_range=%s%s" :
-		 "hwmap=mode=read:derive_device=vulkan,scale_vulkan=w=%d:h=%d:format=%s:out_color_matrix=%s:out_range=%s%s",
+	snprintf(text, sizeof(text),
+		 "hwmap=mode=read:derive_device=vaapi,scale_vaapi=w=%d:h=%d:format=%s:mode=fast:out_color_matrix=%s:out_range=%s%s",
 		 s->width, s->height, av_get_pix_fmt_name(gpu_format(s)),
 		 s->matrix == AVCOL_SPC_BT2020_NCL ? "bt2020nc" : s->matrix == AVCOL_SPC_BT709 ? "bt709" : "smpte170m",
 		 s->full_range ? "full" : "limited",
@@ -396,8 +450,10 @@ static int from_dmabuf(struct rl_av *e, const struct rl_dmabuf *image, AVFrame *
 	AVFrame *frame;
 	int ret, i;
 
-	if (!e->graph || e->in_width != image->width || e->in_height != image->height || e->in_fourcc != image->fourcc) {
-		ret = make_graph(e, image, error, room);
+	const int vulkan = e->kind == NVENC || e->kind == VULKAN;
+
+	if (!(vulkan ? !!e->convert : !!e->graph) || e->in_width != image->width || e->in_height != image->height || e->in_fourcc != image->fourcc) {
+		ret = vulkan ? make_convert(e, image, error, room) : make_graph(e, image, error, room);
 		if (ret < 0) return ret;
 	}
 	frame = av_frame_alloc();
@@ -431,6 +487,11 @@ static int from_dmabuf(struct rl_av *e, const struct rl_dmabuf *image, AVFrame *
 	frame->color_primaries = e->s.primaries;
 	frame->color_trc = e->s.transfer;
 	log_line[0] = 0;
+	if (vulkan) {
+		ret = through_vulkan(e, frame, converted, error, room);
+		av_frame_free(&frame);
+		return ret;
+	}
 	ret = av_buffersrc_add_frame(e->source, frame);
 	av_frame_free(&frame);
 	if (ret >= 0) ret = av_buffersink_get_frame(e->sink, converted);
@@ -590,4 +651,55 @@ int rl_av_bitrate(struct rl_av *e, int32_t kbps, int32_t vbv_kbits, char *error,
 	av_buffer_unref(&frames);
 	if (ret < 0) avcodec_free_context(&e->ctx);
 	return ret < 0 ? ret : 1;
+}
+
+/* For tests: converts one BGR0 picture on the first Vulkan device, which may run on the CPU.
+ * `slices`: all planes in one image. `out` gets the planes one after the other without gaps. */
+int rl_convert_once(const struct rl_settings *s, const uint8_t *bgr0, int width, int height, uint8_t *out, size_t length,
+		    int times, char *error, size_t room)
+{
+	AVBufferRef *device = NULL, *frames = NULL;
+	AVFrame *memory = av_frame_alloc(), *rgb = av_frame_alloc(), *planes = av_frame_alloc(), *back = av_frame_alloc();
+	struct rl_convert *convert = NULL;
+	AVHWFramesContext *f;
+	int ret;
+
+	av_log_set_callback(log_message);
+	log_line[0] = 0;
+	ret = av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_VULKAN, NULL, NULL, 0);
+	if (ret < 0) { ret = 1; goto done; }
+	convert = rl_convert_open(device, s, gpu_format(s), s->slices, error, room);
+	if (!convert) { ret = AVERROR_EXTERNAL; goto done; }
+	frames = av_hwframe_ctx_alloc(device);
+	f = (AVHWFramesContext *)frames->data;
+	f->format = AV_PIX_FMT_VULKAN;
+	f->sw_format = AV_PIX_FMT_BGR0;
+	f->width = width;
+	f->height = height;
+	if ((ret = av_hwframe_ctx_init(frames)) < 0) goto failed;
+	memory->format = AV_PIX_FMT_BGR0;
+	memory->width = width;
+	memory->height = height;
+	memory->data[0] = (uint8_t *)bgr0;
+	memory->linesize[0] = width * 4;
+	if ((ret = av_hwframe_get_buffer(frames, rgb, 0)) < 0 || (ret = av_hwframe_transfer_data(rgb, memory, 0)) < 0) goto failed;
+	for (int i = 0; i < times; i++) {
+		av_frame_unref(planes);
+		if ((ret = rl_convert_run(convert, rgb, planes, error, room)) < 0) goto done;
+	}
+	if ((ret = av_hwframe_transfer_data(back, planes, 0)) < 0) goto failed;
+	ret = av_image_copy_to_buffer(out, length, (const uint8_t *const *)back->data, back->linesize, back->format, s->width,
+				      s->height, 1);
+failed:
+	if (ret < 0) fail(error, room, "the test picture", ret);
+	else ret = 0;
+done:
+	rl_convert_close(convert);
+	av_frame_free(&memory);
+	av_frame_free(&rgb);
+	av_frame_free(&planes);
+	av_frame_free(&back);
+	av_buffer_unref(&frames);
+	av_buffer_unref(&device);
+	return ret;
 }

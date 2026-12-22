@@ -76,7 +76,7 @@ export SWAYSOCK=$(compgen -G "$XDG_RUNTIME_DIR/sway-ipc.*" | head -1)
 if [[ ${RL_SOURCE:-0} == 1 ]]; then
 	size=${RL_MODE:-1920x1080@60Hz}; rate=${size#*@}; rate=${rate%Hz}; size=${size%@*}
 	start picture gst-launch-1.0 -q videotestsrc pattern=smpte horizontal-speed=8 is-live=true ! "video/x-raw,format=BGRx,width=${size%x*},height=${size#*x},framerate=${rate%.*}/1" ! waylandsink
-	start tone gst-launch-1.0 -q audiotestsrc wave=sine freq=440 volume=0.4 is-live=true ! audio/x-raw,rate=48000,channels=2 ! pulsesink
+	start tone gst-launch-1.0 -q audiotestsrc wave=sine freq=440 volume=0.4 ! audio/x-raw,rate=48000,channels=2 ! pulsesink buffer-time=400000
 fi
 set +e
 "$@"

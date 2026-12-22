@@ -99,4 +99,16 @@ unsafe extern "C" {
         error: *mut c_char,
         room: usize,
     ) -> c_int;
+    #[cfg(test)]
+    pub fn rl_convert_once(
+        s: *const Settings,
+        bgr0: *const u8,
+        width: c_int,
+        height: c_int,
+        out: *mut u8,
+        length: usize,
+        times: c_int,
+        error: *mut c_char,
+        room: usize,
+    ) -> c_int;
 }
