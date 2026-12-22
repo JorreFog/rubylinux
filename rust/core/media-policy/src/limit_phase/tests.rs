@@ -1,4 +1,4 @@
-//! A game with MangoHud's limiter, the host's pacer and a client's display, in made-up time.
+//! A game with the host's limiter, the host's pacer and a client's display, in made-up time.
 //!
 //! Set to what an Odin 2 Portal at 120 Hz showed on Wi-Fi: pictures a little late, now and then by
 //! 3 ms, and once one missed its latch, those after it a refresh behind for some 36 frames.
@@ -26,21 +26,18 @@ impl Chance {
 struct Game {
     /// Its frames for each refresh of the display.
     share: f64,
-    /// Seconds it takes for a frame, which is all that a frame after a changed limit waits.
+    /// Seconds it takes for a frame, which is all that a frame after a late one waits.
     work: f64,
     /// Late frames a second.
     hitches: f64,
     /// The rate it reaches at most.
     most: f64,
-    /// How far off its limiter is, in parts per million.
-    off: f64,
 }
 const GAME: Game = Game {
     share: 1.,
     work: 0.0005,
     hitches: 0.,
     most: 1000.,
-    off: 200.,
 };
 #[derive(Default)]
 struct Shown {
@@ -48,7 +45,6 @@ struct Shown {
     behind: f64,
     /// Milliseconds from ready to shown.
     wait: f64,
-    changes: f64,
 }
 
 /// `seconds` of `game`, without its first ten, from the place `seed` gives it.
@@ -62,17 +58,20 @@ fn play(game: Game, seed: u64, seconds: f64, steer: bool) -> Shown {
     let mut pacer = Pacer::new(epoch, Duration::from_secs_f64(1. / nominal)).with_leaving_out(true);
     let interval = Some(Duration::from_secs_f64(1. / nominal));
     let (mut phase, mut window) = (LimitPhase::default(), SlackWindow::default());
-    let (mut limit, mut set) = (f64::from(base.0) / 1e3, VecDeque::new());
+    let mut limit = f64::from(base.0) / 1e3;
     let (mut ready, mut reported, mut shown, mut queued) = (0_f64, 0., 0., 0);
     let (mut result, mut frames) = (Shown::default(), 0.);
     let mut presented = 0.05 + chance.next() * latch;
+    let mut due = presented;
     while presented < seconds {
-        let mut wait = 1. / (limit * (1. + game.off / 1e6));
-        if set.front().is_some_and(|(from, _)| *from <= presented) {
-            limit = set.pop_front().unwrap().1;
-            wait = game.work + 0.0005 * chance.next();
+        // As `rust/linux/limiter/src/grid.rs` has it.
+        due = (due + 1. / limit).min(presented + 1. / limit);
+        if due < presented {
+            due += ((presented - due) * limit).floor() / limit;
         }
-        let mut next = presented + wait.max(1. / game.most) + 0.0001 * (chance.next() - 0.5);
+        let work = game.work + 0.0005 * chance.next();
+        let mut next =
+            (due.max(presented) + work).max(presented + 1. / game.most) + 0.0001 * chance.next();
         if chance.next() < game.hitches / nominal {
             next += 0.001 + chance.late(0.003);
         }
@@ -86,7 +85,7 @@ fn play(game: Game, seed: u64, seconds: f64, steer: bool) -> Shown {
             continue;
         }
         pacer.claimed(at(claim));
-        phase.sent(at(claim + 0.0035));
+        phase.sent(at(claim));
         let mut late = 0.0003 * chance.next();
         if chance.next() < 0.25 {
             late += chance.late(0.0009).min(0.0035);
@@ -116,8 +115,7 @@ fn play(game: Game, seed: u64, seconds: f64, steer: bool) -> Shown {
             && let Some(rate) = phase.take(base, at(ready))
         {
             assert!(rate.0.abs_diff(base.0) <= base.0 * 7 / 1000 + 1, "{rate:?}");
-            set.push_back((ready + 0.1 + 0.1 * chance.next(), f64::from(rate.0) / 1e3));
-            result.changes += 1. / seconds;
+            limit = f64::from(rate.0) / 1e3;
         }
     }
     result.behind /= frames;
@@ -131,27 +129,21 @@ fn mean(game: Game, steer: bool) -> Shown {
         let one = play(game, seed, 60., steer);
         mean.behind += one.behind / 20.;
         mean.wait += one.wait / 20.;
-        mean.changes += one.changes / 20.;
     }
     println!(
-        "steered {steer}: behind {:.1} %, wait {:.2} ms, {:.2} changes a second",
+        "steered {steer}: behind {:.1} %, wait {:.2} ms",
         mean.behind * 100.,
-        mean.wait,
-        mean.changes
+        mean.wait
     );
     mean
 }
 
 #[test]
-fn pictures_stay_just_before_the_latch_however_early_a_changed_limit_lets_one_through() {
+fn pictures_stay_just_before_the_latch() {
     for work in [0., 0.0005, 0.002, 0.004, 0.006] {
-        for off in [-900., 200., 900.] {
-            let game = Game { work, off, ..GAME };
-            let steered = mean(game, true);
-            assert!(steered.behind < 0.13, "{work} {off}");
-            assert!(steered.wait < 5.6, "{work} {off}");
-            assert!(steered.changes < 0.7, "{work} {off}");
-        }
+        let steered = mean(Game { work, ..GAME }, true);
+        assert!(steered.behind < 0.05, "{work}");
+        assert!(steered.wait < 5., "{work}");
     }
 }
 
@@ -174,10 +166,12 @@ fn half_the_displays_rate_is_steered_too() {
 }
 
 #[test]
-fn a_game_below_its_limit_is_left_alone() {
+fn a_game_below_its_limit_is_not_made_worse() {
     for most in [100., 112., 118.] {
         let game = Game { most, ..GAME };
-        assert!(mean(game, true).changes < 0.2, "{most}");
+        let (left, steered) = (mean(game, false), mean(game, true));
+        assert!(steered.wait < left.wait + 0.3, "{most}");
+        assert!(steered.behind < left.behind + 0.02, "{most}");
     }
 }
 

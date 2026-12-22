@@ -110,30 +110,37 @@ The number of the step, what you saw, and this file. Look through it first: it c
 - Limit the game to the stream's rate, or let the card have some room: an overloaded card delays capture and encoding.
 - Rate changes under a tenth are ignored with GPU encoders, because their FFmpeg interface answers each with a keyframe.
 - With NVENC the stream preset **Lowest latency** encodes in one pass and splits HEVC and AV1 over the card's encoders: 0.8 ms
-  instead of 1.5 for HEVC at 1080p on an RTX 4080 SUPER, but pictures come out up to a third larger than their share of the
+  instead of 1.5 for HEVC at 1080p in one test, but pictures come out up to a third larger than their share of the
   bitrate. Split encoding alone costs quality at low bitrates.
 
 
 ### Frame limit
 
-With MangoHud installed (`mangohud`, and `lib32-mangohud` for 32-bit games), Vulkan games that the
+Vulkan games, and Windows games through Proton, that the
 host starts on a virtual display are limited to the refresh rate of the device's display. The host
 measures that rate from the reports a Nightjar device sends while it streams, about 30 s of them,
 and keeps it with the paired device: an Odin 2 Portal says 120.00 Hz and runs at 119.7 to 119.85.
 Until a device was measured, and for clients without these reports, the limit is the stream's rate.
-Once it is measured, the host also moves the limit by up to 0.7 % for about a second when pictures
-are not ready about 3 ms before the device's screen takes them, as after a late frame. MangoHud lets
-one frame through without a wait each time the limit changes, so it is otherwise left alone.
+Once it is measured, the host also moves the limit by up to 0.5 % all the time, so that pictures are
+ready about 3 ms before the device's screen takes them. The limit is Rubylight's own Vulkan layer,
+which is only on in games the host starts. It does nothing in OpenGL games and in 32-bit Linux games:
+limit those in their own settings.
 **Phase lock** set to off turns only this off.
 **Limit every stream** (`frame_limiter_enable`) set to off turns the limit off.
 
 A Steam that the host started keeps running when the game or the host ends. It takes several seconds
 to start, and after each start it may test every Proton version it has for a minute or two, also while
-the game runs.
+the game runs. It also keeps the environment of the stream it was started in: launch options that use
+`SUNSHINE_CLIENT_WIDTH` and the like see that stream's values until
+Steam is restarted. The same goes for the frame limit: where the first stream had none, use the launch
+option below.
+
+While a game is suspended, other programs that play on the host's sound device can go silent too:
+PipeWire waits for every program that plays there.
 
 A Steam that you started yourself starts games without the host's environment. Give such a game the launch
-option `MANGOHUD=1 MANGOHUD_CONFIGFILE=<the host's config folder>/mangohud.conf %command%`. The file
-sets no limit while nothing streams.
+option `RUBYLIGHT_LIMITER=1 RUBYLIGHT_LIMITER_FILE=<the host's config folder>/frame-limit %command%`.
+Nothing is limited while nothing streams.
 
 ## Remove
 

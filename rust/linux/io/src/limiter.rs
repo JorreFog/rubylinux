@@ -1,13 +1,16 @@
 //! The frame limiter. RTSS, which caps games from outside on Windows, has no counterpart: a
-//! game takes a cap only from MangoHud inside it or from gamescope around it. The host starts
-//! its games with MangoHud and a settings file of its own, which MangoHud reads again whenever
-//! it changes, so the cap follows the stream. Without a stream the file sets no cap.
+//! game takes a cap only from something inside it. The host starts its games with its own Vulkan
+//! layer (`rust/linux/limiter`) and a file they both have mapped, so the cap follows the stream
+//! from one frame to the next. Without a stream the file sets no cap.
+//!
+//! MangoHud did this before. It builds its limiter anew when its settings change, while the game's
+//! thread waits in the old one, and games crashed from that.
 use anyhow::{Context, Result};
 use butterpollo_config::config::Config;
 use butterpollo_media_policy::framegen::{Policy, Rate};
 use serde_json::{Value as Json, json};
 use std::{
-    io::Write,
+    os::unix::fs::FileExt,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
@@ -15,33 +18,35 @@ use std::{
 #[path = "../../../windows/io/src/limiter/hooks.rs"]
 pub mod hooks;
 
-const FILE: &str = "mangohud.conf";
-const MISSING: &str = "The frame limiter needs MangoHud, which is not installed. Install it, or limit the game itself.";
+#[path = "../../limiter/src/file.rs"]
+mod shared;
 
-/// Written in place, for MangoHud watches this file, not its name; and never emptied first, for it
-/// may read the file between the two and take off the cap. Its length is set only where it changed:
-/// MangoHud starts its limiter anew for each change it sees.
+const FILE: &str = "frame-limit";
+const LAYER: &str = "vulkan/implicit_layer.d/VkLayer_rubylight_limiter.json";
+const MISSING: &str = "The frame limiter's Vulkan layer is not installed. Reinstall Rubylight, or limit the game itself.";
+
+/// Written in place and never made shorter: games have this file mapped.
 fn write(file: &Path, rate: Option<Rate>) -> Result<()> {
-    let settings = settings(rate);
     std::fs::OpenOptions::new()
         .write(true)
         .create(true)
         .truncate(false)
         .open(file)
-        .and_then(|mut open| {
-            open.write_all(settings.as_bytes())?;
-            let length = settings.len() as u64;
-            if open.metadata()?.len() == length {
-                return Ok(());
-            }
-            open.set_len(length)
-        })
+        .and_then(|open| open.write_all_at(&shared::contents(rate.map_or(0, |rate| rate.0)), 0))
         .with_context(|| format!("could not write {}", file.display()))
 }
 
-/// A smaller change is not worth writing the file for: 0.04 ms a second at 120 fps, and each time
-/// MangoHud lets one frame through without a wait.
-const STEER_MHZ: u32 = 5;
+/// Whether the Vulkan loader finds the layer: in one of the folders it looks in.
+fn installed() -> bool {
+    let var = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+    let home = var("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".local/share")));
+    let system = var("XDG_DATA_DIRS").unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    home.into_iter()
+        .chain(std::env::split_paths(&system))
+        .any(|folder| folder.join(LAYER).is_file())
+}
 
 struct State {
     file: Option<PathBuf>,
@@ -60,11 +65,6 @@ fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What MangoHud reads: the cap, 0 for none, and no overlay.
-fn settings(rate: Option<Rate>) -> String {
-    let rate = rate.map_or(0, |rate| rate.0);
-    format!("fps_limit={}.{:03}\nno_display\n", rate / 1000, rate % 1000)
-}
 impl State {
     fn set(&mut self, rate: Option<Rate>) -> Result<()> {
         let Some(file) = &self.file else {
@@ -87,19 +87,18 @@ pub fn take_stale_nvidia(_directory: &Path) -> Option<String> {
 pub fn recover(directory: &Path) -> Result<()> {
     let file = directory.join(FILE);
     if file.exists() {
-        std::fs::write(&file, settings(None))?;
+        write(&file, None)?;
     }
     Ok(())
 }
 /// Whether the configured limiter can apply a cap now.
 pub fn provider_usable(_config: &Config) -> bool {
-    crate::process::find_program("mangohud").is_some()
+    installed()
 }
 pub fn warn_automatic_cap_needs_rtss_once(_config: &Config) {}
 /// Only a cap the user asked for is missed.
 pub fn current_warning(policy: &Policy, explicit: bool) -> Option<String> {
-    (explicit && policy.enabled && crate::process::find_program("mangohud").is_none())
-        .then(|| MISSING.to_owned())
+    (explicit && policy.enabled && !installed()).then(|| MISSING.to_owned())
 }
 /// Holds the cap; the last one to go takes it off.
 pub struct Lease;
@@ -151,7 +150,7 @@ pub fn steer(rate: Rate) {
     let Some(current) = state.steered.or(state.rate) else {
         return;
     };
-    if state.leases == 0 || current.0.abs_diff(rate.0) < STEER_MHZ {
+    if state.leases == 0 || current == rate {
         return;
     }
     let Some(file) = &state.file else {
@@ -170,16 +169,23 @@ pub fn steer(rate: Rate) {
 pub fn active_rate() -> Option<Rate> {
     state().rate
 }
-/// What a game is started with to take the cap. Nothing where the app sets MangoHud up itself.
+/// What a game is started with to take the cap. Nothing where the app sets this itself.
 pub fn game_environment<'a>(
     mut own: impl Iterator<Item = &'a String>,
 ) -> Vec<(&'static str, String)> {
     let state = state();
     match &state.file {
-        Some(file) if state.rate.is_some() && !own.any(|key| key.starts_with("MANGOHUD")) => vec![
-            ("MANGOHUD", "1".to_owned()),
-            ("MANGOHUD_CONFIGFILE", file.to_string_lossy().into_owned()),
-        ],
+        Some(file)
+            if state.rate.is_some() && !own.any(|key| key.starts_with("RUBYLIGHT_LIMITER")) =>
+        {
+            vec![
+                ("RUBYLIGHT_LIMITER", "1".to_owned()),
+                (
+                    "RUBYLIGHT_LIMITER_FILE",
+                    file.to_string_lossy().into_owned(),
+                ),
+            ]
+        }
         _ => Vec::new(),
     }
 }
@@ -235,34 +241,27 @@ mod tests {
         };
         let lease = Lease;
         retarget_rate(&config, &policy, || {});
-        assert_eq!(
-            std::fs::read_to_string(&file).unwrap(),
-            "fps_limit=119.730\nno_display\n"
-        );
+        let holds = |millihertz| {
+            assert_eq!(
+                std::fs::read(&file).unwrap(),
+                shared::contents(millihertz),
+                "{millihertz}"
+            );
+        };
+        holds(119_730);
         assert_eq!(active_rate(), Some(Rate(119_730)));
         assert_eq!(game_environment(std::iter::empty()).len(), 2);
-        // Steered by a hair, and back at the policy's rate with the next change.
-        let limit = || std::fs::read_to_string(&file).unwrap();
+        // Steered, and back at the policy's rate with the next change.
         steer(Rate(119_733));
-        assert!(limit().starts_with("fps_limit=119.730\n"), "not worth it");
-        steer(Rate(99_000));
-        assert_eq!(limit(), "fps_limit=99.000\nno_display\n");
+        holds(119_733);
         assert_eq!(active_rate(), Some(Rate(119_730)));
-        let own = "MANGOHUD_CONFIG".to_owned();
+        let own = "RUBYLIGHT_LIMITER_FILE".to_owned();
         assert!(game_environment(std::iter::once(&own)).is_empty());
         policy.rate = Rate(59_865);
         retarget_rate(&config, &policy, || {});
-        assert!(
-            std::fs::read_to_string(&file)
-                .unwrap()
-                .starts_with("fps_limit=59.865\n")
-        );
+        holds(59_865);
         drop(lease);
-        assert!(
-            std::fs::read_to_string(&file)
-                .unwrap()
-                .starts_with("fps_limit=0.000\n")
-        );
+        holds(0);
         assert_eq!(active_rate(), None);
         assert!(game_environment(std::iter::empty()).is_empty());
     }

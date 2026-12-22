@@ -3549,6 +3549,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rubylight-linux-limiter"
+version = "8.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "rubylight-linux-screencast"
 version = "8.0.1"
 dependencies = [

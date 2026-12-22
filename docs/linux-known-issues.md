@@ -61,7 +61,7 @@ To reproduce: headless sway with the pixman renderer, both portal programs, and 
 
 ## 8. An unlimited game costs GPU time on KDE (expected)
 
-The host takes KWin's pictures as they are drawn, up to 1000 a second, so that none waits for a slower clock. A game without a frame limit makes KWin draw the cast as often as the game draws. With MangoHud installed the host limits the Vulkan games it starts on a virtual display (see [linux.md](linux.md#frame-limit)); limit others with MangoHud or gamescope.
+The host takes KWin's pictures as they are drawn, up to 1000 a second, so that none waits for a slower clock. A game without a frame limit makes KWin draw the cast as often as the game draws. The host limits the Vulkan games it starts on a virtual display (see [linux.md](linux.md#frame-limit)); limit others with MangoHud or gamescope.
 
 ## 9. Missing on Linux for now
 
