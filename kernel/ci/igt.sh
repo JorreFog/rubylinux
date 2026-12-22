@@ -1,0 +1,27 @@
+#!/bin/bash
+# In the guest: run IGT's KMS tests on a virtual display that offers everything.
+#
+#   igt.sh TESTS_DIR VDISPLAY test[@subtest]...
+#
+# One line per subtest that did not pass, then totals. Full logs: /tmp/igt/.
+dir=$1 vdisplay=$2
+shift 2
+mkdir -p /tmp/igt
+"$vdisplay" 1920x1080@60 --all --quiet --seconds 100000 > /tmp/igt/vdisplay.log 2>&1 &
+holder=$!
+sleep 1
+for spec in "$@"; do
+	test=${spec%@*}
+	args=()
+	[ "$test" = "$spec" ] || args=(--run-subtest "${spec#*@}")
+	log=/tmp/igt/$(echo "$spec" | tr -c 'a-zA-Z0-9_\n' _).log
+	timeout ${IGT_TIMEOUT:-120} "$dir/$test" "${args[@]}" > "$log" 2>&1
+	status=$?
+	pass=$(grep -cE '^(Subtest|Dynamic subtest) .*: SUCCESS' "$log")
+	fails=$(grep -E '^(Subtest|Dynamic subtest) .*: (FAIL|CRASH|TIMEOUT)' "$log")
+	skip=$(grep -cE '^Subtest .*: SKIP' "$log")
+	echo "$spec: exit $status, $pass passed, $(echo -n "$fails" | grep -c .) failed, $skip skipped"
+	[ -z "$fails" ] || echo "$fails" | sed 's/^/    /'
+done
+kill $holder
+dmesg | grep -E 'WARNING|BUG|Oops' | sed 's/^/dmesg: /'

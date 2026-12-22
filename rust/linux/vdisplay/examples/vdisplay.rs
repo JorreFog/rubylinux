@@ -1,7 +1,7 @@
 //! Plug a virtual display in, watch what the compositor shows, and measure how fast it comes on.
 //!
 //!     vdisplay 1920x1080@119.88 [--seconds S] [--ppm FILE] [--cycles N] [--off-ms MS]
-//!              [--hdr] [--vrr] [--cursor] [--standby] [--quiet]
+//!              [--hdr] [--vrr] [--cursor] [--all] [--standby] [--quiet]
 //!
 //! `--ppm` saves the last picture. `--cycles` turns the display off and on so many times and
 //! prints how long each step took; with `--standby` it goes to warm standby instead.
@@ -62,6 +62,14 @@ fn parse() -> Fallible<Options> {
             }
             "--vrr" => options.properties |= Properties::VRR,
             "--cursor" => options.properties |= Properties::CURSOR,
+            "--all" => {
+                options.hdr = true;
+                options.properties = Properties::HDR
+                    | Properties::VRR
+                    | Properties::CURSOR
+                    | Properties::TRANSFORM
+                    | Properties::COLOR;
+            }
             "--standby" => options.standby = true,
             "--quiet" => options.quiet = true,
             other => return Err(format!("unknown option {other}").into()),
