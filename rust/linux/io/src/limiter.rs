@@ -7,6 +7,7 @@ use butterpollo_config::config::Config;
 use butterpollo_media_policy::framegen::{Policy, Rate};
 use serde_json::{Value as Json, json};
 use std::{
+    io::Write,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
@@ -17,13 +18,35 @@ pub mod hooks;
 const FILE: &str = "mangohud.conf";
 const MISSING: &str = "The frame limiter needs MangoHud, which is not installed. Install it, or limit the game itself.";
 
+/// Written in place, for MangoHud watches this file, not its name; and never emptied first, for it
+/// may read the file between the two and take off the cap.
+fn write(file: &Path, rate: Option<Rate>) -> Result<()> {
+    let settings = settings(rate);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(file)
+        .and_then(|mut open| {
+            open.write_all(settings.as_bytes())?;
+            open.set_len(settings.len() as u64)
+        })
+        .with_context(|| format!("could not write {}", file.display()))
+}
+
+/// A smaller change is not worth writing the file for: 0.04 ms a second at 120 fps.
+const STEER_MHZ: u32 = 5;
+
 struct State {
     file: Option<PathBuf>,
+    /// The cap [`steer`] wrote in place of `rate`.
+    steered: Option<Rate>,
     leases: usize,
     rate: Option<Rate>,
 }
 static STATE: Mutex<State> = Mutex::new(State {
     file: None,
+    steered: None,
     leases: 0,
     rate: None,
 });
@@ -41,9 +64,8 @@ impl State {
         let Some(file) = &self.file else {
             return Ok(());
         };
-        // Written in place: MangoHud watches this file, not its name.
-        std::fs::write(file, settings(rate))
-            .with_context(|| format!("could not write {}", file.display()))?;
+        write(file, rate)?;
+        self.steered = None;
         if self.rate != rate {
             tracing::info!(limit_mhz = rate.map_or(0, |rate| rate.0), file = %file.display(), "game frame limit");
         }
@@ -116,6 +138,29 @@ pub fn retarget_rate(_config: &Config, policy: &Policy, on_done: impl FnOnce() +
     }
     on_done();
 }
+/// Moves a running cap by a hair, to shift when the game's pictures come. The policy's rate stays
+/// the one reported and returned to.
+pub fn steer(rate: Rate) {
+    let mut state = state();
+    let Some(current) = state.steered.or(state.rate) else {
+        return;
+    };
+    if state.leases == 0 || current.0.abs_diff(rate.0) < STEER_MHZ {
+        return;
+    }
+    let Some(file) = &state.file else {
+        return;
+    };
+    match write(file, Some(rate)) {
+        Ok(()) => {
+            tracing::debug!(limit_mhz = rate.0, "game frame limit steered to the latch");
+            state.steered = Some(rate);
+        }
+        Err(error) => {
+            tracing::warn!(error = %format!("{error:#}"), "the frame limit could not be steered");
+        }
+    }
+}
 pub fn active_rate() -> Option<Rate> {
     state().rate
 }
@@ -180,6 +225,7 @@ mod tests {
             file: Some(file.clone()),
             leases: 1,
             rate: None,
+            steered: None,
         };
         let lease = Lease;
         retarget_rate(&config, &policy, || {});
@@ -189,6 +235,13 @@ mod tests {
         );
         assert_eq!(active_rate(), Some(Rate(119_730)));
         assert_eq!(game_environment(std::iter::empty()).len(), 2);
+        // Steered by a hair, and back at the policy's rate with the next change.
+        let limit = || std::fs::read_to_string(&file).unwrap();
+        steer(Rate(119_733));
+        assert!(limit().starts_with("fps_limit=119.730\n"), "not worth it");
+        steer(Rate(99_000));
+        assert_eq!(limit(), "fps_limit=99.000\nno_display\n");
+        assert_eq!(active_rate(), Some(Rate(119_730)));
         let own = "MANGOHUD_CONFIG".to_owned();
         assert!(game_environment(std::iter::once(&own)).is_empty());
         policy.rate = Rate(59_865);

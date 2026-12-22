@@ -164,6 +164,7 @@ pub mod host_timing;
 #[cfg(any(test, feature = "test-internals"))]
 pub mod image_quality;
 pub mod keyframe_loss;
+pub mod limit_phase;
 pub mod link_control;
 pub mod link_notice;
 pub mod link_rate;

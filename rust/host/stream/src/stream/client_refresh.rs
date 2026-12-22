@@ -42,6 +42,8 @@ pub(super) fn current_game_rate(h: &Shared, s: &Session, stream: &Negotiated) ->
 /// Takes a finished measurement: keeps it with the device and moves the running limit to it.
 pub(super) fn follow(h: &Shared, s: &Session, config: &Config, stream: &Negotiated) {
     let Some(refresh) = s.client_refresh.lock().unwrap().take() else {
+        #[cfg(target_os = "linux")]
+        steer(h, s, stream);
         return;
     };
     let before = current_game_rate(h, s, stream);
@@ -80,4 +82,35 @@ pub(super) fn follow(h: &Shared, s: &Session, config: &Config, stream: &Negotiat
         policy.clone()
     };
     butterpollo_win_io::limiter::retarget_rate(config, &policy, || {});
+}
+
+/// Moves the running limit a little, so that the game's pictures are ready just before the
+/// device's latch. Only from a measured rate: at the nominal one they pass the latch anyway.
+#[cfg(target_os = "linux")]
+fn steer(h: &Shared, s: &Session, stream: &Negotiated) {
+    // Two reports a second; nothing else is looked up between them.
+    let Some(share) = s.limit_phase.lock().unwrap().take(Rate(1_000_000_000)) else {
+        return;
+    };
+    let rate = current_game_rate(h, s, stream);
+    let limited = s
+        .launch
+        .limiter_policy
+        .lock()
+        .unwrap()
+        .as_ref()
+        .is_some_and(|policy| policy.enabled && policy.rate == rate);
+    if !limited
+        || !h
+            .paired
+            .read()
+            .unwrap()
+            .clients
+            .iter()
+            .any(|client| client.uuid == s.launch.client.uuid && measured(client).is_some())
+    {
+        return;
+    }
+    let steered = u64::from(rate.0) * u64::from(share.0) / 1_000_000_000;
+    butterpollo_win_io::limiter::steer(Rate(steered as u32));
 }
