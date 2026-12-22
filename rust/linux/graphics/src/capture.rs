@@ -13,6 +13,7 @@ mod picture;
 mod priority;
 pub(crate) mod route;
 mod slot;
+mod source;
 mod window;
 
 use crate::cursor;

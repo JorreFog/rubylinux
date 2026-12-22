@@ -28,6 +28,7 @@ rubylight-linux-io = { path = "../io" }
 rubylight-linux-display = { path = "../display" }
 rubylight-linux-vdisplay = { path = "../vdisplay" }
 rubylight-linux-wlcapture = { path = "../wlcapture" }
+rubylight-linux-screencast = { path = "../screencast" }
 rubylight-linux-convert = { path = "../convert" }
 rubylight-linux-encode = { path = "../encode" }
 libc = "0.2"

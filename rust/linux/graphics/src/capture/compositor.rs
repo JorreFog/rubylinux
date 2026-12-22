@@ -4,6 +4,7 @@ use super::{
     Device, GpuImage, Picture, Pixel, for_cpu, instant,
     route::{self, Import, Maker, Route},
     slot::{Runner, Slot},
+    source::{Frame, Source},
 };
 use crate::timing::Signal;
 use anyhow::{Context, Result, anyhow};
@@ -54,7 +55,7 @@ impl Session {
         };
         let (runner, ()) = Runner::start("wayland-capture", move |slot, ready| {
             let mut options = options;
-            let opened = open(&mut options)
+            let opened = Source::open(&mut options, device.display.refresh_mhz)
                 .and_then(|capture| settle(capture, &mut options, &device, software, slot));
             let mut capture = match opened {
                 Ok((capture, route)) => {
@@ -86,7 +87,7 @@ impl Session {
                 };
                 let reopened = match step {
                     Ok(()) => continue,
-                    Err(Error::Changed) => reopen(&mut options, slot),
+                    Err(Error::Changed) => reopen(&mut options, &device, slot),
                     Err(error) => Err(anyhow!(error)),
                 };
                 match reopened {
@@ -130,33 +131,15 @@ impl Session {
     }
 }
 
-/// Opens the capture with GPU buffers when they are wanted. Where the compositor shares none,
-/// pictures come through shared memory and the encoder uploads them.
-fn open(options: &mut Options) -> Result<wl::Capture> {
-    match wl::Capture::open(options) {
-        Err(Error::Buffer(why)) if options.dmabuf.is_some() => {
-            tracing::warn!(%why, "the compositor shares no GPU buffers with the encoder's GPU; pictures are copied through memory, which costs latency");
-            options.dmabuf = None;
-            wl::Capture::open(options)
-        }
-        opened => opened,
-    }
-    .map_err(|error| match error {
-        Error::Unsupported => anyhow!(error).context(
-            "this desktop lets programs capture its displays only through the screen-sharing portal",
-        ),
-        error => anyhow!(error),
-    })
-}
 /// Decides the route. Pictures that go from one GPU to another are tested with the first one, so
 /// that the stream starts on a route that works.
 fn settle(
-    mut capture: wl::Capture,
+    mut capture: Source,
     options: &mut Options,
     device: &Device,
     software: bool,
     slot: &Slot,
-) -> Result<(wl::Capture, Route)> {
+) -> Result<(Source, Route)> {
     let gpu = device.key();
     let (mut route, test) = route::route(
         software,
@@ -179,19 +162,19 @@ fn settle(
             route = Route::Memory;
             options.dmabuf = None;
             drop((image, capture));
-            capture = open(options)?;
+            capture = Source::open(options, device.display.refresh_mhz)?;
         }
     }
     Ok((capture, route))
 }
 /// The capture after a mode change: the output may be off for a moment. `None` when stopped.
-fn reopen(options: &mut Options, slot: &Slot) -> Result<Option<wl::Capture>> {
+fn reopen(options: &mut Options, device: &Device, slot: &Slot) -> Result<Option<Source>> {
     let until = Instant::now() + SETTLE;
     loop {
         if slot.stopped() {
             return Ok(None);
         }
-        match open(options) {
+        match Source::open(options, device.display.refresh_mhz) {
             Ok(capture) => return Ok(Some(capture)),
             Err(error) if Instant::now() >= until => {
                 return Err(error).context("the capture did not come back after a mode change");
@@ -210,7 +193,7 @@ fn refresh(device: &Device) {
     }
 }
 /// Hands over what is there, else waits for the compositor.
-fn step(capture: &mut wl::Capture, device: &Device, slot: &Slot) -> Result<(), Error> {
+fn step(capture: &mut Source, device: &Device, slot: &Slot) -> Result<(), Error> {
     let Some(frame) = capture.next(Some(Instant::now()))? else {
         slot.wait(capture.poll_fd());
         return Ok(());
@@ -218,9 +201,9 @@ fn step(capture: &mut wl::Capture, device: &Device, slot: &Slot) -> Result<(), E
     slot.put(picture(frame, device));
     Ok(())
 }
-fn picture(frame: wl::Frame, device: &Device) -> GpuImage {
+fn picture(frame: Frame, device: &Device) -> GpuImage {
     let detected = Instant::now();
-    let stamp = instant(frame.presented_ns, detected);
+    let stamp = instant(frame.presented_ns(), detected);
     let mut image = GpuImage::new(device.clone(), Picture::compositor(frame), Pixel::Bgra8);
     image.detected = detected;
     image.captured = stamp.unwrap_or(detected);
