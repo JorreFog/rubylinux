@@ -117,3 +117,16 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
 - Agent B: 38 of 38 driver tests and suspend on 7.3.9; no KASAN, lockdep or kmemleak report; package removal passes.
 - Still open: a whole stream through a virtual display, input reaching a window, any real GPU, HDR.
 - Running: a 30-minute stream (since 04:48), the CachyOS package build, Agent A's guest.
+
+### 05:33 — last checkpoint
+
+- **First pictures through our own display driver to a client**, in the emulated CachyOS guest with sway: 154 decoded, none failed; pointer,
+  buttons, keys and touch reached a window. The run as a whole failed: silent sound, no mouse wheel, 3.5 fps. Cause of the first
+  "0 pictures": upstream's watchdog for hung GPU drivers threw a slow software encoder away with its picture. Fixed.
+- The CachyOS package builds with makepkg, installs, streams with FFmpeg 9.1, serves its console and is removed cleanly. That package
+  was built at 05:08; the fixes after it (watchdog, settings files, `/dev/null`) are in the source, not in a tested package.
+- A 30-minute stream: 59.98 pictures a second, no drift, memory flat; the sound had at least one short gap.
+- The host's own tests ran on Linux for the first time: 1,561 of 1,641 pass. They showed two real faults, both fixed.
+- The driver: 38 of 38 tests on both kernels; the full repeat on the debug kernel was given up for the guest stream.
+- Final regression on the last build passes (TESTING.md).
+- Not achieved: 1:1 parity. No GPU, HDR, real monitor or physical client has been involved in any test.

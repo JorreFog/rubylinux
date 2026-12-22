@@ -63,6 +63,17 @@ in the host. Seen once; not reproduced on purpose.
 | `webrtc.cjs`: Chromium signs in, picks H.264 at 720p, starts the desktop | passed: moving picture and sound, no packet lost. 40 fps with the PC full of other builds; rate to be repeated |
 | Browser keyboard and mouse reaching a window | not run |
 
+## The last build, 05:29 to 05:31 UTC
+
+Optimised build of the merged branch, software encoder, headless sway in the container.
+
+| Test | Outcome |
+| --- | --- |
+| `bench.py` 720p60, one round | passed: picture age 11.7 ms median, 14.1 ms at 99 % (Sunshine 22.6 / 28.2), 60.2 new pictures a second, sound whole |
+| `nightjar.py` 1280x720x60, 12 s | passed: 662 pictures (55 a second) shown by the unmodified Nightjar |
+| `webrtc.cjs`, Chromium, 720p H.264 | passed: 56 fps, nothing lost, moving picture and sound |
+| `clients.py`: pause, resume, vanish, offline, second device, end, launch again | passed: 12 of 12 steps, descriptors 44 before and after |
+
 ## A 30-minute stream
 
 04:48:03 to 05:18:33 UTC, `bench.py --seconds 1830`, 1280x720 at 60 fps, H.264 in software, 10 Mbps, 240 Hz headless sway, over loopback, while
