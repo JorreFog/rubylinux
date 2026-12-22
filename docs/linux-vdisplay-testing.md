@@ -27,7 +27,7 @@ takes their frames. In the guest: `rvd-test $(rvd-test -l | grep -v suspend)`.
 |---|---|
 | 7.3.9 | 38 of 38 pass |
 | 6.18.68 LTS | 38 of 38 pass |
-| 7.3.9 debug | 34 pass, 1 skipped (`user-limits` needs a faster machine), 3 failed: `overrun`, `refresh`, `vrr`. The three pass alone with the present tests. The full run was not repeated |
+| 7.3.9 debug | 34 pass, 1 skipped (`user-limits` needs a faster machine), 3 failed: `overrun`, `refresh`, `vrr`. The three pass alone with the present tests. **The full run was not repeated after the last test fixes** |
 | 7.3.9, suspend and resume (`rtcwake`) | Pass, twice, with a frame shown after it. The same on LTS |
 | `unload.sh`: `rmmod` with displays in grace, and under open descriptors | 6 of 6 pass on 7.3.9 and LTS, two of them 30 times over |
 
