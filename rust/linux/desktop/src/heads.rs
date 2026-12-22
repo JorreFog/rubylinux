@@ -125,7 +125,11 @@ pub fn heads() -> Result<Vec<Head>> {
 pub fn apply(changes: &[Change]) -> Result<()> {
     let backend = backend();
     let current = heads()?;
-    let open: Vec<Change> = changes
+    let mut wanted = changes.to_vec();
+    if matches!(backend, Backend::Kde) {
+        no_negative_positions(&mut wanted, &current);
+    }
+    let open: Vec<Change> = wanted
         .iter()
         .filter(|change| {
             current
@@ -157,6 +161,39 @@ pub fn apply(changes: &[Change]) -> Result<()> {
         "display layout applied"
     );
     Ok(())
+}
+/// KWin refuses a display left of or above the origin, where a layout made around the primary
+/// display has them. Moves the whole layout so that it starts there; one that has no negative
+/// position stays.
+fn no_negative_positions(changes: &mut Vec<Change>, current: &[Head]) {
+    let on: Vec<(&Head, (i32, i32))> = current
+        .iter()
+        .filter_map(|head| {
+            let change = changes.iter().find(|change| change.name == head.name);
+            change
+                .and_then(|change| change.enabled)
+                .unwrap_or(head.enabled)
+                .then(|| {
+                    let position = change.and_then(|change| change.position);
+                    (head, position.unwrap_or(head.position))
+                })
+        })
+        .collect();
+    let left = on.iter().map(|(_, at)| at.0).min().unwrap_or(0).min(0);
+    let top = on.iter().map(|(_, at)| at.1).min().unwrap_or(0).min(0);
+    if (left, top) == (0, 0) {
+        return;
+    }
+    for (head, (x, y)) in on {
+        let position = Some((x - left, y - top));
+        match changes.iter_mut().find(|change| change.name == head.name) {
+            Some(change) => change.position = position,
+            None => changes.push(Change {
+                position,
+                ..Change::of(&head.name)
+            }),
+        }
+    }
 }
 /// Gives a virtual display of the desktop's own a mode it does not list yet.
 pub fn add_mode(name: &str, mode: Mode) -> Result<()> {
@@ -207,5 +244,47 @@ pub(crate) fn name_primary(heads: &mut [Head]) {
         .min_by_key(|head| (head.position != (0, 0), head.position))
     {
         primary.primary = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_layout_around_the_primary_display_is_moved_to_the_origin() {
+        let head = |name: &str, position| Head {
+            name: name.into(),
+            enabled: true,
+            position,
+            ..Default::default()
+        };
+        let to = |name: &str, x, y| Change {
+            position: Some((x, y)),
+            ..Change::of(name)
+        };
+        // A portrait display on the left, the primary one on the right, a virtual one after it.
+        let current = [
+            head("DP-1", (0, 0)),
+            head("DP-2", (1440, 292)),
+            head("V", (4931, 0)),
+        ];
+        let mut changes = vec![to("DP-2", 0, 0), to("DP-1", -1440, -292)];
+        no_negative_positions(&mut changes, &current);
+        assert_eq!(
+            changes,
+            [to("DP-2", 1440, 292), to("DP-1", 0, 0), to("V", 6371, 292)]
+        );
+        // One that is off does not count, and a good layout stays.
+        let mut changes = vec![
+            to("DP-2", 0, 0),
+            Change {
+                enabled: Some(false),
+                ..to("DP-1", -1440, -292)
+            },
+        ];
+        let before = changes.clone();
+        no_negative_positions(&mut changes, &current);
+        assert_eq!(changes, before);
     }
 }

@@ -148,7 +148,7 @@ impl Dispatch<KdeOutputDeviceV2, ()> for Outputs {
             }
             Event::CurrentMode { mode } => listed.current = Some(mode),
             Event::Mode { mode } => listed.modes.push((mode, Mode::default(), false)),
-            Event::Scale { factor } => head.scale = factor,
+            Event::Scale { factor } => head.scale = exact_scale(factor),
             Event::Enabled { enabled } => head.enabled = enabled != 0,
             Event::SerialNumber {
                 serialNumber: serial,
@@ -415,4 +415,24 @@ pub(super) fn add_mode(name: &str, wanted: Mode) -> Result<()> {
         modes.destroy();
         Ok(())
     })
+}
+/// The scale KWin means. It keeps multiples of 1/120 and sends 1/256 steps, so 1.1 arrives as
+/// 1.1015625, which would make a 4K display 5 pixels too narrow and the next one overlap it.
+fn exact_scale(sent: f64) -> f64 {
+    (sent * 120.).round() / 120.
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exact_scale;
+
+    #[test]
+    fn a_scale_survives_the_protocols_rounding() {
+        for step in 60..=360 {
+            let scale = f64::from(step) / 120.;
+            let sent = (scale * 256.).round() / 256.;
+            assert_eq!(exact_scale(sent), scale);
+        }
+        assert_eq!((3840. / exact_scale(1.101_562_5)).round(), 3491.);
+    }
 }
