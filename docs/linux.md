@@ -2,6 +2,8 @@
 
 What works is in [PARITY.md](../PARITY.md), what was tested where in [TESTING.md](../TESTING.md).
 
+What does not work yet, and what nobody has tried: [known issues](linux-known-issues.md).
+
 ## What you need
 
 - CachyOS or Arch Linux, x86-64, with PipeWire (and `pipewire-pulse`).

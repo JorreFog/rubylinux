@@ -75,6 +75,7 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
     Ok(Cast {
         remote: None,
         node,
+        size: None,
         _session: Box::new(session),
     })
 }

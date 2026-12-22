@@ -192,6 +192,7 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
     Ok(Cast {
         remote: Some(remote.into()),
         node,
+        size: None,
         _session: Box::new(session),
     })
 }

@@ -39,6 +39,8 @@ pub struct Options {
 struct Cast {
     remote: Option<OwnedFd>,
     node: u32,
+    /// The size the stream has to have, where asking for another would change the display.
+    size: Option<(u32, u32)>,
     /// Dropping it ends the cast.
     _session: Box<dyn Send>,
 }
@@ -88,13 +90,19 @@ impl Capture {
             Way::Kwin => kwin::cast(options),
             Way::Portal => portal::cast(options),
         }?;
-        let Cast { remote, node, _session } = cast;
-        let stream = stream::Stream::open(remote, node, options, way == Way::Kwin)?;
+        let Cast {
+            remote,
+            node,
+            size,
+            _session,
+        } = cast;
+        let stream = stream::Stream::open(remote, node, options, way == Way::Kwin, size)?;
         Ok(Self {
             stream,
             _cast: Cast {
                 remote: None,
                 node,
+                size,
                 _session,
             },
             way,

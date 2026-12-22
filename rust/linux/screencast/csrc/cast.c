@@ -46,10 +46,12 @@ struct rl_cast {
 	struct spa_hook listener, core_listener;
 	struct spa_video_info_raw format;
 	uint64_t modifiers[MODIFIERS];
-	uint32_t modifier_count, refresh;
+	uint32_t modifier_count, refresh, width, height;
 	bool dmabuf, wants_dmabuf, negotiated;
 	uint64_t ids;
 	struct pw_buffer *newest;
+	struct spa_source *patience;
+	bool ran;
 	int event, error;
 	char message[256];
 };
@@ -102,8 +104,11 @@ static const struct spa_pod *format(struct rl_cast *c, struct spa_pod_builder *b
 		for (uint32_t i = 0; i < c->modifier_count; i++) spa_pod_builder_long(b, (int64_t)c->modifiers[i]);
 		spa_pod_builder_pop(b, &choice);
 	}
+	// KWin gives a virtual display the size that is asked for here, and 60 Hz with it, unless it
+	// has that size already.
+	if (c->width) spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_Rectangle(&SPA_RECTANGLE(c->width, c->height)), 0);
+	else spa_pod_builder_add(b, SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)), 0);
 	spa_pod_builder_add(b,
-		SPA_FORMAT_VIDEO_size, SPA_POD_CHOICE_RANGE_Rectangle(&SPA_RECTANGLE(1920, 1080), &SPA_RECTANGLE(1, 1), &SPA_RECTANGLE(16384, 16384)),
 		// 0/1: a picture when something changed, not at a fixed rate.
 		SPA_FORMAT_VIDEO_framerate, SPA_POD_CHOICE_RANGE_Fraction(&SPA_FRACTION(0, 1), &SPA_FRACTION(0, 1), &SPA_FRACTION(1000, 1)), 0);
 	// KWin sends pictures on a clock of this rate, which is not the display's: at the display's
@@ -187,12 +192,29 @@ static void process(void *data)
 	}
 	if (got) ring(c);
 }
+// How long a running stream may stand still: a new format takes a moment, a source that went away
+// for good leaves it paused.
+#define PAUSE_NS (500 * SPA_NSEC_PER_MSEC)
+static void wait_paused(struct rl_cast *c, int64_t ns)
+{
+	struct timespec after = { ns / SPA_NSEC_PER_SEC, ns % SPA_NSEC_PER_SEC };
+	pw_loop_update_timer(pw_thread_loop_get_loop(c->loop), c->patience, &after, NULL, false);
+}
+static void paused_for_good(void *data, uint64_t expirations)
+{
+	(void)expirations;
+	fail(data, -EPIPE, "the desktop's screen cast stopped");
+}
 static void state_changed(void *data, enum pw_stream_state old, enum pw_stream_state state, const char *error)
 {
 	struct rl_cast *c = data;
 	if (state == PW_STREAM_STATE_ERROR) fail(c, -EIO, error ? error : "the desktop ended the screen cast");
 	else if (state == PW_STREAM_STATE_UNCONNECTED && old > PW_STREAM_STATE_CONNECTING) fail(c, -EPIPE, "the desktop ended the screen cast");
-	else if (state >= PW_STREAM_STATE_PAUSED && !c->negotiated) {
+	else if (state == PW_STREAM_STATE_STREAMING) {
+		c->ran = true;
+		wait_paused(c, 0);
+	} else if (state == PW_STREAM_STATE_PAUSED && c->ran) wait_paused(c, PAUSE_NS);
+	if (state >= PW_STREAM_STATE_PAUSED && !c->negotiated) {
 		c->negotiated = true;
 		pw_thread_loop_signal(c->loop, false);
 	}
@@ -213,6 +235,7 @@ void rl_cast_close(struct rl_cast *c)
 	if (!c) return;
 	if (c->loop) pw_thread_loop_stop(c->loop);
 	if (c->stream) pw_stream_destroy(c->stream);
+	if (c->patience) pw_loop_destroy_source(pw_thread_loop_get_loop(c->loop), c->patience);
 	if (c->core) pw_core_disconnect(c->core);
 	if (c->context) pw_context_destroy(c->context);
 	if (c->loop) pw_thread_loop_destroy(c->loop);
@@ -220,7 +243,8 @@ void rl_cast_close(struct rl_cast *c)
 	free(c);
 }
 // `remote`: PipeWire's socket from the portal, which this takes; -1 for the user's own PipeWire.
-struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const uint64_t *modifiers,
+struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, uint32_t width,
+			     uint32_t height, const uint64_t *modifiers,
 			     uint32_t modifier_count, uint32_t patience_ms, char *message, size_t room)
 {
 	pw_init(NULL, NULL);
@@ -229,6 +253,8 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const 
 	if (!c) goto out;
 	c->event = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	c->refresh = SPA_MIN(refresh, 1000u);
+	c->width = width;
+	c->height = height;
 	c->modifier_count = SPA_MIN(modifier_count, (uint32_t)MODIFIERS);
 	if (c->modifier_count) memcpy(c->modifiers, modifiers, c->modifier_count * sizeof(*modifiers));
 	c->loop = pw_thread_loop_new("screen-cast", NULL);
@@ -243,9 +269,13 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, const 
 		c->core = pw_context_connect(c->context, NULL, 0);
 	}
 	if (!c->core) goto locked;
+	c->patience = pw_loop_add_timer(pw_thread_loop_get_loop(c->loop), paused_for_good, c);
+	if (!c->patience) goto locked;
 	pw_core_add_listener(c->core, &c->core_listener, &CORE, c);
 	c->stream = pw_stream_new(c->core, "Rubylight", pw_properties_new(PW_KEY_MEDIA_TYPE, "Video",
-		PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", PW_KEY_NODE_RATE, "1/1000", NULL));
+		PW_KEY_MEDIA_CATEGORY, "Capture", PW_KEY_MEDIA_ROLE, "Screen", PW_KEY_NODE_RATE, "1/1000",
+		// Never another display's or camera's pictures in place of one that went away.
+		PW_KEY_NODE_DONT_RECONNECT, "true", NULL));
 	if (!c->stream) goto locked;
 	pw_stream_add_listener(c->stream, &c->listener, &EVENTS, c);
 	uint8_t *space = malloc(16384);

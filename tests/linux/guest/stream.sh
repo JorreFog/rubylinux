@@ -11,7 +11,7 @@ mkdir -p $XDG_CONFIG_HOME/{pipewire/pipewire.conf.d,wireplumber/wireplumber.conf
 for module in uinput uhid; do modprobe $module 2>/dev/null; done
 modprobe rubylight_vdisplay 2>/dev/null || insmod $share/rubylight_vdisplay.ko || exit 1
 . $share/compositor.sh "${DESK:-sway}" || exit 1
-export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=${NAMES:-${DESK:-sway}}
+export XDG_SESSION_TYPE=wayland XDG_CURRENT_DESKTOP=${DESK:-sway}; [ "$DESK" = kwin ] && XDG_CURRENT_DESKTOP=KDE
 SWAYSOCK=$(ls "$XDG_RUNTIME_DIR"/sway-ipc* 2>/dev/null) && export SWAYSOCK
 if [ -z "$DBUS_SESSION_BUS_ADDRESS" ]; then
 	export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
@@ -32,14 +32,17 @@ picture=${PICTURE:-12} MODE=${MODE:-640x360x30}
 (while [ ! -e $work/listen ]; do $ours $share/motion; sleep 2; done) >"$out/motion.log" 2>&1 &
 cp -r $share/repo $work/repo
 (
-	until grep -q 'encoder opened.*width='"${MODE%%x*}" $work/run/host.log 2>/dev/null; do sleep .5; done; sleep "$picture"
+	# The probes open encoders too, at 640x480.
+	IFS=x read -r wide high _ <<<"$MODE"
+	until cat $work/run/config/logs/*.log 2>/dev/null | grep -q "video encoder opened.* width=$wide height=$high "; do sleep 1; done; sleep "$picture"
 	touch $work/listen; pkill -x motion; $ours stdbuf -oL $share/wev >"$out/wev.log" 2>&1 & sleep 3
 	[ -n "$SWAYSOCK" ] && swaymsg '[title="wev"] fullscreen enable' >/dev/null; [ -n "$SWAYSOCK" ] && swaymsg -t get_tree >"$out/tree.json"
 ) &
+echo "DESK=${DESK:-sway} MODE=$MODE CODEC=${CODEC:-h264}" >"$out/settings"
 extra=(); for line in $CONFIG; do extra+=(--config "$line"); done
 export BUTTERPOLLO_TEST_INPUT_AFTER=$((picture + 8))
 $ours python3 $work/repo/tests/linux/e2e.py --host-exe $share/rubylight --client $share/moonlight-client --work $work/run --no-tone \
-	--config "encoder = software" --config "virtual_display_mode = per_client" --config "dd_configuration_option = verify_only" "${extra[@]}" \
+	--config "encoder = software" --config "virtual_display_mode = per_client" --config "dd_configuration_option = verify_only" --config "virtual_display_refresh = disabled" "${extra[@]}" \
 	--codec "${CODEC:-h264}" --mode "$MODE" --min-fps-share 0.02 --seconds "${SECONDS_:-30}"
 cp $work/run/host.log $work/run/*/interop.log $work/run/*/frames.csv $work/run/config/logs/*.log "$out/" 2>/dev/null
 cp /tmp/compositor.log "$out/" 2>/dev/null

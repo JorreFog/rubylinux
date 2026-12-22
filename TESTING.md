@@ -83,6 +83,19 @@ Software encoders, headless sway, debug build, on a PC shared with other builds.
 | `clients.py`: pause, resume, back at once after the client vanished, back after 12 s without network, a second device beside the first, end session, launch again | passed; the host keeps its descriptors and ends with 0 |
 | `nightjar.py --codec hevc`, `--codec av1` | not run: Nightjar offers only H.264 where no GPU decodes the others, and says so |
 
+## GNOME and KDE capture, and the clipboard
+
+| Test | Result |
+|---|---|
+| `e2e.py --mode 1280x720x30` on Mutter 46 headless, software encoder, debug build | passed: picture and 440 Hz tone; first picture 74 ms after the capture opened |
+| `examples/cast.rs` on the same Mutter, 720p60, PC overloaded | pictures arrive, 126 and 100 in 4 s; no rate measured on an idle PC |
+| `examples/cast.rs kwin virtual:1280x720@120` on KWin 6.8.4 in the emulated guest, driver's card (`tests/linux/guest/cast.sh`) | KWin made the display, took the 120 Hz mode, delivered pictures and removed the display. The first run of two gave no stream within 5 s. Pictures came as 1920x1080; the size is now fixed and that was not run again |
+| the same, whole stream (`tests/linux/guest/stream.sh`, `DESK=kwin`) | **failed**: `/launch` timed out, KWin needed over 10 s for the display |
+| `tests/linux/guest/stream.sh`, `DESK=sway` with the driver | **failed**: the driver's frames were captured, none was decoded; the encoder watchdog restarted the unoptimised encoder |
+| portal route with `xdg-desktop-portal-wlr` | **failed**: that portal needs GPU buffers |
+| `cargo test -p rubylight-linux-io --lib clipboard` on headless sway | passed: 3 (text and files through the compositor; slow and endless owners) |
+| GPU buffers from KWin or Mutter, real displays, HDR | not run: no GPU |
+
 ## Clients used for host tests
 
 | Client | State |

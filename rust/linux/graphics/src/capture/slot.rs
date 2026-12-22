@@ -10,12 +10,14 @@ use std::{
         mpsc,
     },
     thread::JoinHandle,
+    time::Instant,
 };
 
 #[derive(Default)]
 struct Latest {
     image: Option<GpuImage>,
     error: Option<Error>,
+    started: bool,
 }
 /// What the capture's thread and its owner share.
 pub(super) struct Slot {
@@ -23,6 +25,7 @@ pub(super) struct Slot {
     signal: Signal,
     stop: AtomicBool,
     wake: OwnedFd,
+    opening: Instant,
 }
 impl Slot {
     pub fn put(&self, mut image: GpuImage) {
@@ -32,8 +35,13 @@ impl Slot {
             image.desktop_updated |= replaced.desktop_updated;
         }
         latest.image = Some(image);
+        let first = !std::mem::replace(&mut latest.started, true);
         drop(latest);
         let _ = self.signal.set();
+        if first {
+            let after_ms = self.opening.elapsed().as_secs_f64() * 1000.;
+            tracing::info!(after_ms, "first picture captured");
+        }
     }
     pub fn fail(&self, error: Error) {
         let mut latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
@@ -89,6 +97,7 @@ impl Runner {
             signal: Signal::new()?,
             stop: AtomicBool::new(false),
             wake,
+            opening: Instant::now(),
         });
         let (ready, opened) = mpsc::sync_channel(1);
         let shared = slot.clone();

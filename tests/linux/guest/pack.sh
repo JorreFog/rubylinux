@@ -25,6 +25,6 @@ version=$(ls "$root/usr/lib" | sed -n 's/^python\(3\.[0-9]*\)$/\1/p' | head -1)
 }
 rm -rf "$out/repo/tests/linux"; cp -r "$repo/tests/linux" "$out/repo/tests/"; cp "$repo"/rust/tests/*.py "$out/repo/rust/tests/"; cp -r "$repo/rust/web/dist" "$out/repo/rust/web/"
 # An emulated processor takes many times as long for everything; only the patience of the copies changes.
-sed -i -E 's/timeout=(5|10|15|20|30)\b/timeout=120/g; s/max\(30,duration\+30\)/max(240,duration+240)/' "$out/repo/rust/tests/interop.py"
+sed -i -E 's/timeout=(5|10|15|20|30)\b/timeout=300/g; s/max\(30,duration\+30\)/max(240,duration+240)/' "$out/repo/rust/tests/interop.py"
 sed -i -E 's/monotonic\(\) \+ 20/monotonic() + 400/; s/timeout=2\)/timeout=30)/; s/args.seconds \+ 90/args.seconds + 300/' "$out/repo/tests/linux/e2e.py"
 du -sh "$out"

@@ -1,0 +1,75 @@
+# Known issues of the Linux host
+
+[Rubylight on CachyOS and Arch Linux](linux.md) · [Parity with Windows](../PARITY.md) · [Test ledger](../TESTING.md)
+
+In the order they should be looked at. "Seen" happened in a test here; "expected" follows from the source; "unknown" could not be tried, mostly because no GPU was available.
+
+## 1. Nothing has run on a graphics card (unknown)
+
+VA-API, NVENC and Vulkan encoding, pictures passed as DMA-BUFs, and the iGPU-to-graphics-card route have never run on hardware. This includes the NVIDIA RTX 40 series.
+
+To check: set `encoder = auto`, stream a game, and look in the log for `video encoder opened` (the encoder, `gpu_buffers=true`) and `capturing through the compositor` (`route`). [TESTING.md](../TESTING.md#two-gpus-the-game-on-one-the-encoder-on-the-other) has the steps for two GPUs.
+
+## 2. No whole stream of a virtual display has passed (seen)
+
+In the emulated CachyOS guest the parts work on their own: KWin makes the display, takes a custom mode and delivers pictures; with sway the driver's frames are captured. The whole stream did not come through:
+
+- sway with the driver: the encoder watchdog restarted the software encoder again and again, and no picture was decoded.
+- KWin: `/launch` took over 120 s, as KWin needed more than 10 s for the display and the host then turned to the driver.
+
+Emulation is the likely cause of both, and that is not proven.
+
+To reproduce: `tests/linux/guest/pack.sh` as its header says, then `kernel/ci/run-guest.sh -t 1200 -m 2560 -s OUT -o RESULTS -- env DESK=kwin bash /mnt/share/stream.sh` (or `DESK=sway`), with `RVD_CPU=Nehalem` set.
+
+## 3. A client's input has not been shown to reach a window (unknown)
+
+The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but no stream got that far, and until 04:30Z on 22 December the script waited for the wrong log file and would never have opened `wev`.
+
+## 4. KDE and GNOME capture has 8 bits and no HDR (expected)
+
+Both desktops' screen casts give 8 bits per colour. An HDR stream from them carries SDR pictures. KWin's virtual display has no HDR at all. HDR pictures can come only from the driver's display on a wlroots desktop, and that has not been tried.
+
+## 5. Torn or old pictures on GNOME with NVIDIA (unknown)
+
+The host waits for the fence in a DMA-BUF before it reads the picture (`rust/linux/screencast/src/stream.rs`, `wait_drawn`). NVIDIA's driver may attach none. KWin finishes drawing first in that case; whether Mutter does is not known. The cure is `SPA_META_SyncTimeline`, which the host does not negotiate yet.
+
+To check: GNOME on an NVIDIA card, a fast-moving picture, `encoder = auto`; look for torn or repeated pictures.
+
+## 6. A screen cast that stops is noticed after 500 ms (expected)
+
+When the source of a cast goes away, the host opens the capture again after half a second. It is new and was not tested by taking a display away. A desktop that pauses its cast for longer on purpose would make the host open it again each time.
+
+KWin also says `closed` on its Wayland connection; the host does not read that after the start (`rust/linux/screencast/src/kwin.rs`) and relies on PipeWire alone.
+
+To check: stream a display on KDE or GNOME and unplug it; the log must show `the screen cast ended`.
+
+## 7. The portal route has never shared a screen (seen)
+
+On desktops that are neither KDE, GNOME nor wlroots the host asks the screen-sharing portal. Here only `xdg-desktop-portal-wlr` was available, and it refused for want of GPU buffers: `the desktop's screen-sharing portal failed`. The kept permission (`$XDG_DATA_HOME/rubylight/screen-sharing`) is therefore untested too.
+
+To reproduce: headless sway with the pixman renderer, both portal programs, and `cast portal HEADLESS-1` (the example of `rust/linux/screencast`).
+
+## 8. An unlimited game costs GPU time on KDE (expected)
+
+The host takes KWin's pictures as they are drawn, up to 1000 a second, so that none waits for a slower clock. A game without a frame limit makes KWin draw the cast as often as the game draws. Limit the game with MangoHud or gamescope.
+
+## 9. Missing on Linux for now
+
+- The on-screen keyboard does not open for text fields: the log says `text field focus is not available on this desktop`.
+- No frame limiter from outside the game, no PyroWave, no packed 4:4:4, no capture of a single window.
+- GNOME: no clipboard, and virtual displays need the driver, which has not been tried there.
+- Text the keyboard layout lacks is typed through Ctrl+Shift+U, which many programs ignore.
+
+## 10. Two input tests fail in the emulated guest (seen)
+
+`dualsense_audio_out_wakes_worker_outside_poll_interval` and `deferred_synthetic_modifier_tap_flushes_before_subsequent_keypress_and_click` fail there and pass outside it. Timing is the likely cause; it was not analysed.
+
+To reproduce: run the test program of `rubylight-linux-io` in the guest with the filter `input::`.
+
+## 11. The host's own tests have not run on Linux (unknown)
+
+The tests of `rust/host` (`butterpollo-stream`, `butterpollo`) and `tests/host` were not run, and the Windows build was not checked after the port changed shared files (`rust/host/stream/src/stream/capture_worker/stall.rs`, `rust/tests/moonlight_client.c` and the input tests).
+
+## 12. Some words are still about Windows
+
+Log lines and a few warnings name Windows or WASAPI, for example `Windows dropped 0.5-1 s of captured sound` and `WASAPI audio capture started`.
