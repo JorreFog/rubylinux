@@ -26,10 +26,12 @@ with wave.open('/tmp/stream/tone.wav', 'wb') as f:
     f.setnchannels(2); f.setsampwidth(2); f.setframerate(48000)
     f.writeframes(b''.join(struct.pack('<hh', *[int(13000 * math.sin(2 * math.pi * 440 * n / 48000))] * 2) for n in range(48000)) * 60)
 P
-(while :; do $ours $share/pw-cat -p --target rl_test_sink $work/tone.wav; sleep 1; done) >"$out/tone.log" 2>&1 &
+# Programs that cannot run yet would only take the emulated processor from the host.
+lit() { until grep -qx connected /sys/class/drm/*/status || [ "$DESK" = kwin ]; do sleep 1; done; }
+(lit; while :; do $ours $share/pw-cat -p --target rl_test_sink $work/tone.wav; sleep 1; done) >"$out/tone.log" 2>&1 &
 # Both windows wait for the display. The listener covers it once the picture has had its time.
 picture=${PICTURE:-12} MODE=${MODE:-640x360x30}
-(while [ ! -e $work/listen ]; do $ours $share/motion; sleep 2; done) >"$out/motion.log" 2>&1 &
+(lit; while [ ! -e $work/listen ]; do $ours $share/motion; sleep 2; done) >"$out/motion.log" 2>&1 &
 cp -r $share/repo $work/repo
 (
 	# The probes open encoders too, at 640x480.
