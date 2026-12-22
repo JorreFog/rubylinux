@@ -60,6 +60,17 @@ Steps, on a PC with a discrete GPU (compositor and game) and an integrated one:
    refuses them the capture must move to the compositor's without ending the stream.
 7. Compare the age of pictures (`tests/linux/bench.py`) and the game's frame rate between 1 and 4.
 
+## Codecs, and clients that come and go
+
+Software encoders, headless sway, debug build, on a PC shared with other builds.
+
+| Test | Result |
+|---|---|
+| `e2e.py --codec h264 --codec hevc --codec av1 --mode 640x360x30` | passed: 30 fps each |
+| `e2e.py --codec hevc --codec av1 --mode 1280x720x60` | failed on the rate: 13 and 20 fps while the PC was overloaded; to be measured on an idle one |
+| `clients.py`: pause, resume, back at once after the client vanished, back after 12 s without network, a second device beside the first, end session, launch again | passed; the host keeps its descriptors and ends with 0 |
+| `nightjar.py --codec hevc`, `--codec av1` | not run: Nightjar offers only H.264 where no GPU decodes the others, and says so |
+
 ## Clients used for host tests
 
 | Client | State |
