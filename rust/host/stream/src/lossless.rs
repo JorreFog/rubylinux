@@ -717,7 +717,7 @@ fn monitor_with(
 /// Verifies that no existing component in `path` is a reparse point (junction or
 /// symlink) before the host (often running elevated) reads or writes it.
 fn refuse_reparse_points(path: &Path) -> Result<()> {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         use butterpollo_win_io::os::fs::MetadataExt;
         const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0400;

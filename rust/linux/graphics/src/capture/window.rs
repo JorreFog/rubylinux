@@ -3,10 +3,10 @@
 use super::GpuImage;
 use anyhow::{Result, bail};
 use butterpollo_config::config::Config;
-pub use butterpollo_media_policy::app_window::WindowTarget;
 use butterpollo_media_policy::app_window::Candidate;
+pub use butterpollo_media_policy::app_window::WindowTarget;
 use rubylight_linux_desktop::RECT;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 const REFUSAL: &str = "a single window cannot be captured on Linux: capture the display, or run the game on its own virtual display";
 
@@ -40,7 +40,7 @@ pub struct ExactWindow<'a> {
 impl<'a> ExactWindow<'a> {
     pub const MAX_CAPTURE_LEAD: Duration = Duration::from_millis(500);
     pub fn open(
-        _window: u64,
+        _window: usize,
         _process: u32,
         _size: (u32, u32),
         _hdr: bool,
@@ -50,8 +50,8 @@ impl<'a> ExactWindow<'a> {
         bail!(REFUSAL)
     }
     pub fn open_child_monitor(
-        _window: u64,
-        _process: u32,
+        _device: &str,
+        _monitor: usize,
         _size: (u32, u32),
         _hdr: bool,
         _config: &Config,
@@ -59,7 +59,13 @@ impl<'a> ExactWindow<'a> {
     ) -> Result<Self> {
         bail!(REFUSAL)
     }
-    pub fn next_gpu(&mut self, _origin: u64) -> Result<Option<GpuImage>> {
+    pub fn recheck(&self) -> Result<()> {
+        match self.never {}
+    }
+    pub fn refresh(&mut self) -> Result<()> {
+        match self.never {}
+    }
+    pub fn next_gpu(&mut self, _origin: u64) -> Result<Option<Arc<GpuImage>>> {
         match self.never {}
     }
 }

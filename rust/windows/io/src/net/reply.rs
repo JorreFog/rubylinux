@@ -494,6 +494,12 @@ impl AsRawSocket for ReplySocket {
         self.socket.as_raw_socket()
     }
 }
+#[cfg(unix)]
+impl std::os::fd::AsFd for ReplySocket {
+    fn as_fd(&self) -> std::os::fd::BorrowedFd<'_> {
+        self.socket.as_fd()
+    }
+}
 impl AsSocket for ReplySocket {
     fn as_socket(&self) -> BorrowedSocket<'_> {
         self.socket.as_socket()

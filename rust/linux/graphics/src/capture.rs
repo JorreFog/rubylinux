@@ -82,7 +82,11 @@ pub fn wgc_desktop_available() -> bool {
     true
 }
 /// The capture helper process exists only beside Windows' service.
-pub fn run_wgc_worker_with(_env: &CaptureEnv, _args: &[String]) -> Result<()> {
+pub fn run_wgc_worker_with(
+    _pipe: &str,
+    _parent: u32,
+    _launcher: &dyn crate::user_helper::UserLauncher,
+) -> Result<()> {
     bail!("the capture helper process is only used on Windows")
 }
 

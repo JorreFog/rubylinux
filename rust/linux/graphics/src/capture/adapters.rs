@@ -231,7 +231,13 @@ fn gpu(device: &Path, card: Option<String>) -> Option<Gpu> {
         vendor,
         dedicated_memory: read(device.join("mem_info_vram_total"))
             .and_then(|bytes| bytes.parse().ok())
-            .unwrap_or_else(|| if vendor == encoder_gpu::INTEL_VENDOR { 0 } else { window(device) }),
+            .unwrap_or_else(|| {
+                if vendor == encoder_gpu::INTEL_VENDOR {
+                    0
+                } else {
+                    window(device)
+                }
+            }),
         device: id,
         luid: place(&slot)?,
         pnp_id: Some(format!("PCI\\{slot}")),

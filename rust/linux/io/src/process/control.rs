@@ -3,7 +3,7 @@ use super::{
     inspect::{signal, wait_fd},
     spawn::Process,
 };
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::{
     os::fd::{AsRawFd, FromRawFd, OwnedFd},
     sync::{
@@ -63,9 +63,7 @@ pub(crate) fn wait_any(fds: &[i32], timeout: Option<Duration>) -> Option<usize> 
         if left.is_some_and(|l| l.is_zero()) {
             return None;
         }
-        if ready < 0
-            && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted
-        {
+        if ready < 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
             return None;
         }
     }
@@ -76,6 +74,27 @@ impl Process {
     pub fn elevated(&self) -> Result<bool> {
         use std::os::unix::fs::MetadataExt;
         Ok(std::fs::metadata(format!("/proc/{}", self.pid))?.uid() == 0)
+    }
+    /// A copy of one of the child's descriptors, which must be a real one.
+    pub fn duplicate_resource(&self, handle: usize) -> Result<OwnedFd> {
+        let number = i32::try_from(handle).context("invalid child resource handle")?;
+        // SAFETY: plain system calls on numbers; each descriptor returned is owned once.
+        unsafe {
+            let process = libc::syscall(libc::SYS_pidfd_open, self.pid, 0) as i32;
+            if process < 0 {
+                return Err(std::io::Error::last_os_error()).context("open the child process");
+            }
+            let process = OwnedFd::from_raw_fd(process);
+            let copy = libc::syscall(libc::SYS_pidfd_getfd, process.as_raw_fd(), number, 0) as i32;
+            if copy < 0 {
+                return Err(std::io::Error::last_os_error()).context("copy the child's descriptor");
+            }
+            Ok(OwnedFd::from_raw_fd(copy))
+        }
+    }
+    /// Windows hosts put handles into a running child; Linux has no such call.
+    pub fn duplicate_into_raw(&self, _handle: usize) -> Result<u64> {
+        anyhow::bail!("a running process cannot be given a descriptor on Linux")
     }
     pub fn exit_code(&self) -> Result<Option<u32>> {
         self.reap()

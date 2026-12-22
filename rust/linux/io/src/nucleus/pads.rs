@@ -15,6 +15,9 @@ pub const CONTROLLER_AHEAD: &str = "nucleus_controller_ahead";
 pub trait XInput: Send {
     fn connected(&mut self) -> Result<[bool; MAX_PLAYERS]>;
 }
+pub fn free(_xinput: &mut dyn XInput) -> Result<usize> {
+    Err(super::unsupported())
+}
 /// Windows' numbered controller slots, which Linux does not have.
 pub struct System(super::Never);
 impl System {

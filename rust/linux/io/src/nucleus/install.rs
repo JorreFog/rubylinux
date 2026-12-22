@@ -1,5 +1,6 @@
 //! Finding Nucleus Co-op.
 use anyhow::Result;
+use butterpollo_session::nucleus::install::Unusable;
 use std::path::{Path, PathBuf};
 
 pub fn installed(_data: &Path, _configured: &str) -> Result<Option<PathBuf>> {
@@ -8,6 +9,7 @@ pub fn installed(_data: &Path, _configured: &str) -> Result<Option<PathBuf>> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
     pub folder: PathBuf,
+    pub instead: Option<Unusable>,
 }
 impl Found {
     pub fn notice(&self) -> Option<String> {

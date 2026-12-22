@@ -36,3 +36,6 @@ pub fn remove_own(_folder: &Path, _own: &Handler) -> Result<()> {
 pub fn restore_settings_left(_folder: &Path) -> Result<Option<usize>> {
     Ok(None)
 }
+pub fn forget_appdata_games(_appdata: &Path) -> Result<usize> {
+    Ok(0)
+}

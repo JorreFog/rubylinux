@@ -45,6 +45,9 @@ impl ChildPlaybackPin {
     pub fn acquire(_worker: &crate::workstation::identity::WorkerIdentity) -> anyhow::Result<Self> {
         Err(PinRefusal::Unknown.into())
     }
+    pub fn recheck(&self) -> anyhow::Result<()> {
+        match self.0 {}
+    }
     pub fn never(&self) -> ! {
         match self.0 {}
     }

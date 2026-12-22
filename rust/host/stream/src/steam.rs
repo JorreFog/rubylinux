@@ -685,6 +685,7 @@ pub fn watch(h: &Shared, roots: &Roots) {
     let Ok(_sync) = SYNC.try_lock() else {
         return;
     };
+    let roots = roots.as_slice();
     let current = butterpollo_win_io::library::in_background(|| fingerprint(&settings, roots));
     let now = Instant::now();
     let due = WATCH.lock().unwrap().is_due(current, now);

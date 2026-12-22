@@ -1,7 +1,10 @@
 //! Programs and windows of a workstation. None exist here.
 use super::{Never, unsupported};
 use anyhow::Result;
-use butterpollo_session::workstation::presentation::feed;
+use butterpollo_session::workstation::{
+    presentation::feed::{self, video::Topology},
+    provider::ProviderError,
+};
 use std::path::Path;
 
 macro_rules! none {
@@ -96,6 +99,20 @@ impl WindowInput {
         match self.0 {}
     }
 }
+impl feed::input::Endpoint for WindowInput {
+    fn recheck_input(&mut self) -> Result<bool, ProviderError> {
+        match self.0 {}
+    }
+    fn deliver(&mut self, _event: feed::input::Event) -> Result<bool, ProviderError> {
+        match self.0 {}
+    }
+    fn release_pen(&mut self) -> Result<bool, ProviderError> {
+        match self.0 {}
+    }
+    fn close(self: Box<Self>) -> Result<(), ProviderError> {
+        match self.0 {}
+    }
+}
 pub enum ResizeDesktopObservation {
     Pinned(Box<ChildDisplayPin>),
     TransientGeometryChange,
@@ -120,6 +137,9 @@ impl ChildDisplayPin {
         match self.0 {}
     }
     pub fn recheck(&self, target: &BoundWindow) -> Result<()> {
+        match self.0 {}
+    }
+    pub fn topology(&self) -> &Topology {
         match self.0 {}
     }
     pub fn monitor(&self, worker: &WorkerIdentity) -> Result<(&str, usize, u32)> {

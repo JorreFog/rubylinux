@@ -100,7 +100,9 @@ impl Picture {
                 .bytes()
                 .map(|bytes| read(bytes, frame.stride() as usize)),
             Memory::Driver { frame, offset } => {
-                let image = frame.map().context("the display's picture cannot be read")?;
+                let image = frame
+                    .map()
+                    .context("the display's picture cannot be read")?;
                 let start = offset.1 as usize * image.stride() + offset.0 as usize * 4;
                 Some(read(&image.bytes()[start..], image.stride()))
             }
@@ -257,9 +259,17 @@ impl GpuImage {
                 }
                 bytes
             })?
-            .context("the picture is in GPU memory; capture with the software encoder to read it")?;
+            .context(
+                "the picture is in GPU memory; capture with the software encoder to read it",
+            )?;
         if let Some(cursor) = &self.cursor {
-            cursor.draw(&mut bytes, stride, (self.width, self.height), [0, 0], fourcc);
+            cursor.draw(
+                &mut bytes,
+                stride,
+                (self.width, self.height),
+                [0, 0],
+                fourcc,
+            );
         }
         let ten_bit = self.pixel == Pixel::Rgba10Pq;
         for pixel in bytes.chunks_exact_mut(4) {
@@ -309,10 +319,7 @@ impl GpuImage {
 fn repack(value: u32, fourcc: u32, ten_bit: bool) -> u32 {
     let ten = matches!(
         fourcc,
-        convert::XRGB2101010
-            | convert::ARGB2101010
-            | convert::XBGR2101010
-            | convert::ABGR2101010
+        convert::XRGB2101010 | convert::ARGB2101010 | convert::XBGR2101010 | convert::ABGR2101010
     );
     let red_first = matches!(
         fourcc,
@@ -348,6 +355,9 @@ mod tests {
         assert_eq!(repack(0x0056_3412, convert::XBGR8888, false), 0xff12_3456);
         let ten = 0x3ff << 20 | 0x200 << 10;
         assert_eq!(repack(ten, convert::XRGB2101010, false), 0xffff_8000);
-        assert_eq!(repack(ten, convert::XRGB2101010, true), 3 << 30 | 0x200 << 10 | 0x3ff);
+        assert_eq!(
+            repack(ten, convert::XRGB2101010, true),
+            3 << 30 | 0x200 << 10 | 0x3ff
+        );
     }
 }
