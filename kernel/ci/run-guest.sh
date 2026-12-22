@@ -14,6 +14,9 @@
 #   -o DIR           keep output, dmesg and console there
 #   -w               keep changes to the image
 #
+# RVD_CPU is the processor model (default max). KWin on llvmpipe needs Nehalem
+# under TCG: it crashes in AVX2 code otherwise.
+#
 # Without KVM the guest runs under TCG, 10 to 50 times slower than hardware.
 set -euo pipefail
 vm=${RVD_VM:-$HOME/vm}
@@ -41,7 +44,7 @@ run=${out:-$(mktemp -d)}
 mkdir -p "$run"
 rm -f "$run"/{status,output,dmesg,console}
 printf '%s\n' "$*" > "$run/command"
-if [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else accel=(-accel tcg,thread=multi -cpu max); fi
+if [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else accel=(-accel tcg,thread=multi -cpu "${RVD_CPU:-max}"); fi
 
 timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "$cpus" -m "$memory" \
 	-nodefaults -display none -no-reboot -serial "file:$run/console" \

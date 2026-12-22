@@ -2,7 +2,7 @@
 """Pictures and a mouse for desktop-check.sh; standard library only.
 
 desktop-check.py image FILE.png WIDTH HEIGHT    write a test picture
-desktop-check.py compare FILE.ppm [TOLERANCE]   compare a capture with it
+desktop-check.py compare FILE.ppm [RRGGBB]      compare a capture with it, or a colour
 desktop-check.py mouse SECONDS                  plug a uinput mouse in and move it
 """
 import fcntl
@@ -32,16 +32,19 @@ def image(path, width, height):
                   + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
-def compare(path, tolerance):
+def compare(path, colour):
     with open(path, "rb") as capture:
         magic, size, depth, data = capture.read().split(b"\n", 3)
     width, height = map(int, size.split())
     assert (magic, depth, len(data)) == (b"P6", b"255", width * height * 3)
-    want = b"".join(pixel(x, y) for y in range(height) for x in range(width))
+    if colour:
+        want = bytes.fromhex(colour) * (width * height)
+    else:
+        want = b"".join(pixel(x, y) for y in range(height) for x in range(width))
     worst = max(abs(a - b) for a, b in zip(data, want))
     wrong = sum(data[i:i + 3] != want[i:i + 3] for i in range(0, len(want), 3))
     print(f"{width}x{height}: {wrong} of {width * height} pixels differ, by at most {worst}")
-    return worst <= tolerance
+    return worst == 0
 
 
 def mouse(seconds):
@@ -67,6 +70,6 @@ command, args = sys.argv[1], sys.argv[2:]
 if command == "image":
     image(args[0], int(args[1]), int(args[2]))
 elif command == "compare":
-    sys.exit(not compare(args[0], int(args[1]) if len(args) > 1 else 0))
+    sys.exit(not compare(args[0], args[1] if len(args) > 1 else ""))
 elif command == "mouse":
     mouse(float(args[0]))
