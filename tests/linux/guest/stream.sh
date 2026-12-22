@@ -32,7 +32,9 @@ picture=${PICTURE:-12} MODE=${MODE:-640x360x30}
 (while [ ! -e $work/listen ]; do $ours $share/motion; sleep 2; done) >"$out/motion.log" 2>&1 &
 cp -r $share/repo $work/repo
 (
-	until grep -q 'encoder opened.*width='"${MODE%%x*}" $work/run/host.log 2>/dev/null; do sleep .5; done; sleep "$picture"
+	# The probes open encoders too, at 640x480.
+	IFS=x read -r wide high _ <<<"$MODE"
+	until cat $work/run/config/logs/*.log 2>/dev/null | grep -q "video encoder opened.* width=$wide height=$high "; do sleep 1; done; sleep "$picture"
 	touch $work/listen; pkill -x motion; $ours stdbuf -oL $share/wev >"$out/wev.log" 2>&1 & sleep 3
 	[ -n "$SWAYSOCK" ] && swaymsg '[title="wev"] fullscreen enable' >/dev/null; [ -n "$SWAYSOCK" ] && swaymsg -t get_tree >"$out/tree.json"
 ) &

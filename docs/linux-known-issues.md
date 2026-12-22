@@ -23,7 +23,7 @@ To reproduce: `tests/linux/guest/pack.sh` as its header says, then `kernel/ci/ru
 
 ## 3. A client's input has not been shown to reach a window (unknown)
 
-The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but it never got that far.
+The devices and their events are tested, and so are the pads. A click or key sent by a client and received by a program on the streamed display is not. The same `stream.sh` checks it with `wev`, but no stream got that far, and until 04:30Z on 22 December the script waited for the wrong log file and would never have opened `wev`.
 
 ## 4. KDE and GNOME capture has 8 bits and no HDR (expected)
 
@@ -38,6 +38,8 @@ To check: GNOME on an NVIDIA card, a fast-moving picture, `encoder = auto`; look
 ## 6. A screen cast that stops is noticed after 500 ms (expected)
 
 When the source of a cast goes away, the host opens the capture again after half a second. It is new and was not tested by taking a display away. A desktop that pauses its cast for longer on purpose would make the host open it again each time.
+
+KWin also says `closed` on its Wayland connection; the host does not read that after the start (`rust/linux/screencast/src/kwin.rs`) and relies on PipeWire alone.
 
 To check: stream a display on KDE or GNOME and unplug it; the log must show `the screen cast ended`.
 
