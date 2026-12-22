@@ -1889,14 +1889,22 @@ static uint64_t odd_value(void *page)
 	}
 }
 
-static void t_fuzz(void)
+struct fuzz {
+	struct setup *s;
+	bool flips;		/* this thread is the compositor too */
+	uint64_t end;
+	unsigned int ok, total, created;
+};
+
+static void *fuzz(void *arg)
 {
+	struct fuzz *f = arg;
+	struct setup *s = f->s;
 	static const uint32_t display_cmds[] = {
 		RVD_IOC_CONFIGURE, RVD_IOC_STATE, RVD_IOC_ACQUIRE, RVD_IOC_EXPORT, RVD_IOC_RELEASE,
 		RVD_IOC_CURSOR, RVD_IOC_COLOR, RVD_IOC_STATS, RVD_IOC_PHASE,
 	};
 	static const uint32_t control_cmds[] = { RVD_IOC_INFO, RVD_IOC_CREATE, RVD_IOC_LIST };
-	unsigned int ok = 0, total = 0, created = 0;
 	struct rvd_mode *page;
 	union {
 		uint32_t u32[256];
@@ -1905,13 +1913,10 @@ static void t_fuzz(void)
 		struct rvd_list list;
 		struct rvd_release release;
 	} data;
-	uint64_t start = now_ns();
-	struct setup s;
 
 	page = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	mprotect((char *)page + 4096, 4096, PROT_NONE);
-	setup_lit(&s, 640, 480, 240);
-	while (now_ns() - start < 15000000000ull) {
+	while (now_ns() < f->end) {
 		bool on_control = rnd() % 4 == 0;
 		uint32_t cmd = on_control ? control_cmds[rnd() % ARRAY_LEN(control_cmds)] :
 					    display_cmds[rnd() % ARRAY_LEN(display_cmds)];
@@ -1942,24 +1947,43 @@ static void t_fuzz(void)
 			cmd = _IOC(_IOC_DIR(cmd), RVD_IOC_MAGIC, _IOC_NR(cmd), rnd() % sizeof(data));
 		if (rnd() % 64 == 0)
 			cmd = rnd();
-		ret = xioctl(on_control ? control : s.fd, cmd, &data);
-		total++;
-		ok += !ret;
+		ret = xioctl(on_control ? control : s->fd, cmd, &data);
+		f->total++;
+		f->ok += !ret;
 		if (!ret && cmd == RVD_IOC_CREATE) {
-			created++;
+			f->created++;
 			close(data.create.fd);
 		}
-		if (rnd() % 8 == 0 && comp_flip(&s.c, s.b[rnd() % 4].fb) == 0)
-			comp_wait_flip(&s.c, 1000);
+		if (f->flips && rnd() % 8 == 0 &&
+		    comp_flip(&s->c, s->b[rnd() % 4].fb) == 0)
+			comp_wait_flip(&s->c, 1000);
 		/* fds from acquire and export */
-		for (int fd = 20; total % 64 == 0 && fd < 200; fd++)
+		for (int fd = 20; f->total % 64 == 0 && fd < 200; fd++)
 			close(fd);
-		if (stats(s.fd).held_now == 8)
-			for (uint64_t id = stats(s.fd).frames, n = 0; n < 200 && id; n++, id--)
-				release(s.fd, id, NULL);
+		if (stats(s->fd).held_now == 8)
+			for (uint64_t id = stats(s->fd).frames, n = 0; n < 200 && id; n++, id--)
+				release(s->fd, id, NULL);
 	}
-	note("%u ioctls, %u succeeded, %u displays created", total, ok, created);
-	CHECK(ok > 100);
+	munmap(page, 8192);
+	return NULL;
+}
+
+/* Two threads, so that calls also race with each other. RVD_FUZZ_SECONDS: how long. */
+static void t_fuzz(void)
+{
+	const char *seconds = getenv("RVD_FUZZ_SECONDS");
+	struct setup s;
+	struct fuzz f[2] = { { .s = &s, .flips = true }, { .s = &s } };
+	pthread_t other;
+
+	setup_lit(&s, 640, 480, 240);
+	f[0].end = f[1].end = now_ns() + (seconds ? atoi(seconds) : 15) * 1000000000ull;
+	CHECK(!pthread_create(&other, NULL, fuzz, &f[1]));
+	fuzz(&f[0]);
+	pthread_join(other, NULL);
+	note("%u ioctls, %u succeeded, %u displays created", f[0].total + f[1].total,
+	     f[0].ok + f[1].ok, f[0].created + f[1].created);
+	CHECK(f[0].ok + f[1].ok > 100);
 	teardown(&s);
 }
 
