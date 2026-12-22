@@ -1,6 +1,8 @@
-For IGT GPU Tools fdd72b2: take the path these tests have for amdgpu, which like this
-driver refuses to enable a CRTC without its primary plane. Unpatched, kms_rotation_crc and
-kms_concurrent fail on it.
+For IGT GPU Tools fdd72b2. Results with this patch must be reported as such.
+
+kms_rotation_crc, kms_concurrent: take the path these tests have for amdgpu, which like
+this driver refuses to enable a CRTC without its primary plane. Unpatched they fail on it.
+kms_prime: do not ask a device that is not Intel's whether it is a discrete Intel GPU.
 
 diff --git a/tests/kms_concurrent.c b/tests/kms_concurrent.c
 index 6fb3666..f1f1520 100644
@@ -14,6 +16,19 @@ index 6fb3666..f1f1520 100644
 +		if (1)
  			igt_output_set_crtc(output, NULL);
  		igt_display_commit2(&data->display, COMMIT_ATOMIC);
+ 
+diff --git a/tests/kms_prime.c b/tests/kms_prime.c
+index bb85b2e..e4f8d18 100644
+--- a/tests/kms_prime.c
++++ b/tests/kms_prime.c
+@@ -248,7 +248,7 @@ static void import_fb(int importer_fd, struct igt_fb *fb,
+ 	igt_debug("Importing FB: importer_fd=%d, dmabuf_fd=%d, width=%u, height=%u\n",
+ 		  importer_fd, dmabuf_fd, fb->width, fb->height);
+ 
+-	if (is_intel_dgfx(importer_fd)) {
++	if (is_intel_device(importer_fd) && is_intel_dgfx(importer_fd)) {
+ 		uint64_t fb_size = 0;
+ 		uint64_t ahnd = 0;
  
 diff --git a/tests/kms_rotation_crc.c b/tests/kms_rotation_crc.c
 index a2c22f6..8774312 100644

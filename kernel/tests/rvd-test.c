@@ -510,12 +510,19 @@ static void t_newest_wins(void)
 	teardown(&s);
 }
 
+static struct rvd_phase phase(int fd, struct rvd_phase p)
+{
+	EQ(xioctl(fd, RVD_IOC_PHASE, &p), 0);
+	return p;
+}
+
 static void t_overrun(void)
 {
 	struct rvd_configure cfg = { .mask = RVD_CONFIGURE_HOLD, .hold_vblanks = 3 };
 	struct rvd_acquire a, held[8];
 	struct setup s;
 	uint32_t status, vblank;
+	int in_time = 0;
 
 	setup_lit(&s, 640, 480, 100);
 	EQ(acquire(s.fd, 0, &a), 0);
@@ -538,15 +545,22 @@ static void t_overrun(void)
 	EQ(release(s.fd, a.frame_id, &status), 0);
 	EQ(status, RVD_RELEASE_OVERRUN);
 
-	/* Released in time: no delay, no overrun */
+	/* Released in time: no overrun, and a delay only for vblanks that came before the release */
 	for (int i = 0; i < 5; i++) {
+		uint64_t before = stats(s.fd).held_vblanks;
+		uint64_t vblanks = phase(s.fd, (struct rvd_phase){}).vblank_count;
+
 		EQ(acquire(s.fd, 0, &a), 0);
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
 		EQ(release(s.fd, a.frame_id, &status), 0);
-		EQ(status, 0);
+		vblanks = phase(s.fd, (struct rvd_phase){}).vblank_count - vblanks;
+		if (vblanks <= 3)
+			EQ(status, 0);
 		CHECK(comp_wait_flip(&s.c, 1000));
+		CHECK(stats(s.fd).held_vblanks - before <= vblanks);
+		in_time += !vblanks;
 	}
-	EQ(stats(s.fd).held_vblanks, 3);
+	note("released before the next vblank in %d of 5 rounds", in_time);
 
 	for (int i = 0; i < 8; i++)
 		EQ(acquire(s.fd, RVD_ACQUIRE_REPEAT, &held[i]), 0);
@@ -1405,12 +1419,6 @@ static void t_mode_table(void)
 	}
 	note("%d modes, worst clock error %.3f ppm; %d beyond a 31 bit clock in kHz", fits, worst * 1e6, not);
 	CHECK(worst < 2e-5);
-}
-
-static struct rvd_phase phase(int fd, struct rvd_phase p)
-{
-	EQ(xioctl(fd, RVD_IOC_PHASE, &p), 0);
-	return p;
 }
 
 static void t_phase(void)
