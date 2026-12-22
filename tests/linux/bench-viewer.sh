@@ -10,11 +10,13 @@
 set -euo pipefail
 probe=$1 motion=$2 seconds=$3 server=$4 viewer=$5
 here=$(cd "$(dirname "$0")" && pwd)
-mode=${RL_MODE:-1920x1080@60Hz}
-rate=${mode#*@}; rate=${rate%Hz}
+mode=${VIEW_MODE:-${RL_MODE:-1920x1080@60Hz}}
+# VIEW_MODE: another mode for the viewer's desktop; MOTION_RATE: pictures a second of the source.
+rate=${MOTION_RATE:-${mode#*@}}; rate=${rate%Hz}
 dir=$(mktemp -d "$XDG_RUNTIME_DIR/viewer.XXXX")
 pids=()
 trap 'kill "${pids[@]}" 2>/dev/null; wait 2>/dev/null' EXIT
+trap 'exit 143' TERM
 cat >"$dir/sway.conf" <<CONF
 output * mode --custom $mode
 default_border none
@@ -40,7 +42,7 @@ done
 x=$(for _ in $(seq 50); do cat "$dir/x" 2>/dev/null && break; sleep .1; done)
 bash -c "exec $server" >"$dir/server.log" 2>&1 & pids+=($!); server_pid=$!
 sleep 3
-WAYLAND_DISPLAY=$view_display DISPLAY=${x:-:0} bash -c "exec $viewer" >"$dir/viewer.log" 2>&1 & pids+=($!)
+SOURCE_DISPLAY=$WAYLAND_DISPLAY WAYLAND_DISPLAY=$view_display DISPLAY=${x:-:0} bash -c "exec $viewer" >"$dir/viewer.log" 2>&1 & pids+=($!)
 [[ ! ${MOTION_LAST:-} ]] || { sleep 3; start_motion; }
 sleep "${WARM:-9}"
 busy() { ps -eo pid=,ppid=,cputimes= | awk -v root="$1" '{p[$1]=$2;c[$1]=$3} END{for(i in p){j=i;while(j>1&&j!=root)j=p[j];if(j==root)s+=c[i]}print s+0}'; }

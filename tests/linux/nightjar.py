@@ -39,7 +39,8 @@ def main():
     ap.add_argument('--work', type=pathlib.Path, required=True); ap.add_argument('--mode', default='1280x720x60')
     ap.add_argument('--codec', default='h264'); ap.add_argument('--seconds', type=int, default=20)
     ap.add_argument('--port', type=int, default=48523); ap.add_argument('--config', action='append', default=[])
-    ap.add_argument('--bitrate', type=int, default=10000); ap.add_argument('--display', default=':97')
+    ap.add_argument('--bitrate', type=int, default=10000); ap.add_argument('--display', default=':97', help='`here` shows Nightjar on the X display of the caller, whose SOURCE_DISPLAY the host captures (bench-viewer.sh)')
+    ap.add_argument('--setting', action='append', default=[], metavar='KEY=JSON', help='a setting of Nightjar, e.g. vsync=false')
     args = ap.parse_args()
     args.work.mkdir(parents=True, exist_ok=True); work = args.work.resolve()
     profile(work / 'config', args.port, args.config)
@@ -49,14 +50,15 @@ def main():
     procs = []; stop = threading.Event(); seen = []
     try:
         host = subprocess.Popen([args.host_exe.resolve(), '--config-dir', str(work / 'config'), '--assets', str(pathlib.Path(__file__).resolve().parents[2] / 'rust/web/dist'),
-                                 '--bind', '127.0.0.1', '--no-tray'], stdout=log.open('w'), stderr=subprocess.STDOUT, env=dict(os.environ, BUTTERPOLLO_TIMING_RECORD=str(work / 'record')))
+                                 '--bind', '127.0.0.1', '--no-tray'], stdout=log.open('w'), stderr=subprocess.STDOUT, env=dict(os.environ, WAYLAND_DISPLAY=os.environ.get('SOURCE_DISPLAY') or os.environ.get('WAYLAND_DISPLAY', ''), BUTTERPOLLO_TIMING_RECORD=str(work / 'record')))
         procs.append(host); wait_ready(host, f'https://127.0.0.1:{args.port + 1}/api/csrf-token', log)
-        procs.append(subprocess.Popen(['Xvfb', args.display, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'], stderr=subprocess.DEVNULL)); time.sleep(1)
+        if args.display == 'here': args.display = os.environ['DISPLAY']
+        else: procs.append(subprocess.Popen(['Xvfb', args.display, '-screen', '0', f'{w}x{h}x24', '-nolisten', 'tcp'], stderr=subprocess.DEVNULL)); time.sleep(1)
         env = dict(os.environ, DISPLAY=args.display, SDL_VIDEODRIVER='x11', PULSE_SINK='rl_client_sink', NIGHTJAR_CONFIG_DIR=str(work / 'nj'),
                    NIGHTJAR_AUTOSTREAM=f'127.0.0.1:{args.port}', NIGHTJAR_AUTOSTREAM_SECONDS=str(args.seconds), NIGHTJAR_AUTOSTREAM_START_SECONDS='40', NIGHTJAR_TIMING_CSV=str(timing))
         env.pop('WAYLAND_DISPLAY', None)
         # Nightjar fills every setting this file leaves out with its default.
-        (work / 'nj/settings.json').write_text(json.dumps({'width': int(w), 'height': int(h), 'fps': int(fps), 'bitrate_kbps': args.bitrate, 'codec': {'h264': 'H264', 'hevc': 'Hevc', 'av1': 'Av1', 'pyrowave': 'PyroWave', 'auto': 'Auto'}[args.codec]}))
+        (work / 'nj/settings.json').write_text(json.dumps({'width': int(w), 'height': int(h), 'fps': int(fps), 'bitrate_kbps': args.bitrate, 'codec': {'h264': 'H264', 'hevc': 'Hevc', 'av1': 'Av1', 'pyrowave': 'PyroWave', 'auto': 'Auto'}[args.codec], **{k: json.loads(v) for k, v in (x.split('=', 1) for x in args.setting)}}))
         threading.Thread(target=approve, args=(args.port, '1234', stop, seen), daemon=True).start()
         used, started = cpu(host.pid), time.monotonic()
         client = subprocess.Popen([args.nightjar.resolve()], stdout=njlog.open('w'), stderr=subprocess.STDOUT, env=env); procs.append(client)

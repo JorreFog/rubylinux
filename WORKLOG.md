@@ -89,3 +89,16 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
 - Agent B: KWin, Sway and Weston show pixel-exact pictures through the driver; KWin's HDR and VRR state arrives; the DKMS package
   works in a booted guest except that removal left the module loaded (fixed, to be repeated).
 - 03:22 The container restarted. Work on disk was kept; guests and builds had to start again.
+
+### 04:20 — merges, browser streaming, and a review of the untestable GPU path
+
+- Merged Agent A's capture through KWin's and GNOME's own screen casts and the portal, and virtual displays made by KWin; Agent
+  B's driver fixes. One name clash inside a log macro broke the merged build; fixed.
+- NVENC and Vulkan now convert with our own compute shader: FFmpeg 9 has neither the format nor the colour matrix that the
+  earlier route asked for, so it would have failed at the start of every stream on the user's RTX 4080 Super.
+- A separate reviewer read that path against FFmpeg 9.1's source. Fixed: a queue that may be NULL with newer drivers, a keyframe
+  at every small rate change, a Vulkan device leaked per stream, one failed picture ruling out GPU buffers for good, missing
+  HDR10 metadata, a capture loop that could spin, real-time priority during the slow start. None of it has run on NVIDIA.
+- Browser streaming works for the first time here, with moving picture and sound.
+- The sound "loss" at 1080p60 was the test's own tone generator, starved in both hosts; it has a buffer now.
+- Building the CachyOS package with makepkg in the Arch root: running.

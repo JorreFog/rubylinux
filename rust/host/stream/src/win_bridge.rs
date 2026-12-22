@@ -184,7 +184,18 @@ pub(crate) fn probe_packed(
     stream: &Negotiated,
     stop: &dyn Fn() -> bool,
 ) -> Result<()> {
-    butterpollo_win_graphics::codec_probe::packed_with(config, stream, stop, &HostUserLauncher)
+    // Nothing encodes these modes on Linux; four probes that open an encoder held up the start.
+    #[cfg(target_os = "linux")]
+    let result = {
+        let _ = (config, stream, stop);
+        Err(anyhow::anyhow!(
+            "4:4:4 packed into 4:2:0 needs a Windows host"
+        ))
+    };
+    #[cfg(not(target_os = "linux"))]
+    let result =
+        butterpollo_win_graphics::codec_probe::packed_with(config, stream, stop, &HostUserLauncher);
+    result
 }
 
 pub(crate) fn probe_pyrowave(config: &Config, stop: &dyn Fn() -> bool) -> Result<u32> {

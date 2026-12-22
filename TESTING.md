@@ -39,6 +39,18 @@ CachyOS hardware.** Kernel tests run linux-cachyos in QEMU with software CPU emu
 | `cargo test -p rubylight-linux-desktop --lib` | passed: 3 (recorded sway and Hyprland answers; the KWin script has not run in KWin yet) |
 | capture into GPU buffers; VA-API, NVENC, Vulkan and Quick Sync encoding | not run: no GPU |
 
+Again at 04:16 on the merged branch: `rubylight-linux-encode` passed 10, 2 ignored; `-wlcapture` passed 7. The conversion
+shader for NVENC and Vulkan gives the exact codes on FFmpeg 6.1 and 9.1 with a software Vulkan driver (lavapipe), without a
+message from Khronos' validation layer. **Not run:** NVENC, CUDA, and importing a real GPU's buffer.
+
+## Console and browser streaming
+
+| Command | Outcome |
+| --- | --- |
+| `console.cjs`: every console page in Chromium, desktop and phone size, with the Linux wording | passed: 28 of 28 pages |
+| `webrtc.cjs`: Chromium signs in, picks H.264 at 720p, starts the desktop | passed: moving picture and sound, no packet lost. 40 fps with the PC full of other builds; rate to be repeated |
+| Browser keyboard and mouse reaching a window | not run |
+
 ## Two GPUs: the game on one, the encoder on the other
 
 The decisions are pure functions and tested: `rubylight-linux-wlcapture` `share::tests`,

@@ -221,6 +221,12 @@ impl Capture {
             }
         }
         state.make_buffers(&handle, options)?;
+        if options.dmabuf.is_some() {
+            // A compositor ends the connection over a buffer its GPU refuses; memory still works.
+            queue
+                .roundtrip(&mut state)
+                .map_err(|e| Error::Buffer(format!("the compositor refused a GPU buffer: {e}")))?;
+        }
         let mut capture = Self {
             state,
             queue,
