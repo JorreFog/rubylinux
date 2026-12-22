@@ -606,6 +606,9 @@ pub struct Pacer {
     /// Leave a picture out rather than hold back all that follow it
     /// (`with_leaving_out`).
     leaves_out: bool,
+    /// The picture that gives way, and until when. The wait can end early, by
+    /// when it may have its credit: claimed late, it would leave the debt.
+    gave_way: Option<(Instant, Instant)>,
     /// Credit a faster source may be lent, in frames, to repay a deficit.
     grace: f64,
     grace_at: Instant,
@@ -666,6 +669,7 @@ impl Pacer {
             static_period: Duration::from_millis(50),
             patient_repeats: false,
             leaves_out: false,
+            gave_way: None,
             grace: Self::GRACE_CAP,
             grace_at: now,
         }
@@ -1526,6 +1530,12 @@ impl Pacer {
                 return Pace::WaitUntil(deadline);
             }
         }
+        if let Some((_, until)) = self
+            .gave_way
+            .filter(|(picture, until)| *picture == presented && now < *until)
+        {
+            return Pace::WaitUntil(until);
+        }
         if now >= allowed {
             return Pace::Claim;
         }
@@ -1533,6 +1543,7 @@ impl Pacer {
             .and_then(|interval| self.gives_way(now, presented, interval))
             .filter(|next| *next > allowed)
         {
+            self.gave_way = Some((presented, next));
             return Pace::WaitUntil(next);
         }
         // A 1:1 source has no surplus pictures to wait for. But WGC can publish

@@ -681,6 +681,39 @@ fn a_picture_beyond_the_stream_rate_costs_one_and_holds_none_back() {
 }
 
 #[test]
+fn a_picture_gives_way_also_when_its_wait_ends_early() {
+    let start = Instant::now();
+    let period = Duration::from_secs(1) / 120;
+    let mut pacer = Pacer::new(start, period).with_leaving_out(true);
+    let mut now = start;
+    let mut waits = None;
+    // Pictures half a period apart use up the credit.
+    for _ in 0..8 {
+        match pacer.decide(now, now, Some(period)) {
+            Pace::WaitUntil(until) if until > now + period => {
+                waits = Some((now, until));
+                break;
+            }
+            Pace::WaitUntil(allowed) => pacer.claimed(allowed),
+            Pace::Claim => pacer.claimed(now),
+        }
+        now += period / 2;
+    }
+    let (again, until) = waits.expect("no picture gave way");
+    for eighths in 1..9 {
+        let woken = again + period * eighths / 8;
+        assert!(matches!(
+            pacer.decide(woken, again, Some(period)),
+            Pace::WaitUntil(at) if at == until
+        ));
+    }
+    assert!(matches!(
+        pacer.decide(until, again, Some(period)),
+        Pace::Claim
+    ));
+}
+
+#[test]
 fn a_picture_without_credit_is_still_claimed_when_none_follows() {
     let start = Instant::now();
     let period = Duration::from_secs(1) / 120;

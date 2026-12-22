@@ -160,12 +160,16 @@ fn raise(thread: i32, priority: i32) -> Option<usize> {
 #[derive(Debug)]
 pub struct Helpers {
     name: &'static str,
-    raised: Vec<(i32, usize)>,
+    raised: Vec<i32>,
 }
+/// Helper threads that are realtime: the thread, its place in `REALTIME`, and how many need it.
+/// Encoders on one graphics device share the driver's thread.
+static HELPERS: Mutex<Vec<(i32, usize, usize)>> = Mutex::new(Vec::new());
 impl Helpers {
-    /// The threads called `name` that nobody raised yet. `priority` has to be above that of the
+    /// The threads called `name`, realtime until the last holder is gone. `priority` has to be above that of the
     /// threads which wait for them: equal ones take turns only every 100 ms.
     pub fn realtime(name: &'static str, priority: i32) -> Self {
+        let mut helpers = HELPERS.lock().unwrap_or_else(|e| e.into_inner());
         let raised = std::fs::read_dir("/proc/self/task")
             .into_iter()
             .flatten()
@@ -173,11 +177,14 @@ impl Helpers {
             .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
             .filter(|thread| is_called(*thread, name))
             .filter(|thread| {
-                !REALTIME
-                    .iter()
-                    .any(|slot| slot.load(Ordering::Acquire) == *thread)
+                if let Some(helper) = helpers.iter_mut().find(|helper| helper.0 == *thread) {
+                    helper.2 += 1;
+                    return true;
+                }
+                let slot = raise(*thread, priority);
+                helpers.extend(slot.map(|slot| (*thread, slot, 1)));
+                slot.is_some()
             })
-            .filter_map(|thread| Some((thread, raise(thread, priority)?)))
             .collect();
         Self { name, raised }
     }
@@ -187,12 +194,21 @@ impl Helpers {
 }
 impl Drop for Helpers {
     fn drop(&mut self) {
-        for (thread, slot) in &self.raised {
+        let mut helpers = HELPERS.lock().unwrap_or_else(|e| e.into_inner());
+        for thread in &self.raised {
+            let Some(at) = helpers.iter().position(|helper| helper.0 == *thread) else {
+                continue;
+            };
+            helpers[at].2 -= 1;
+            if helpers[at].2 > 0 {
+                continue;
+            }
+            let (_, slot, _) = helpers.swap_remove(at);
             // It may have ended with what it worked for, and its number may be another's now.
             if is_called(*thread, self.name) {
                 let _ = set_policy(*thread, libc::SCHED_OTHER | RESET_ON_FORK, 0);
             }
-            REALTIME[*slot].store(0, Ordering::Release);
+            REALTIME[slot].store(0, Ordering::Release);
         }
     }
 }
@@ -349,14 +365,17 @@ mod tests {
             .unwrap();
         let thread = told.recv().unwrap();
         assert_eq!(Helpers::realtime("no such thread", 5).count(), 0);
-        let raised = Helpers::realtime("test helper", 5);
+        let mut raised = Helpers::realtime("test helper", 5);
         if raised.count() == 0 {
             eprintln!("not run: no realtime priority here");
         } else {
             assert_eq!(of(thread), libc::SCHED_RR);
-            // A second stream leaves it to the first.
-            assert_eq!(Helpers::realtime("test helper", 5).count(), 0);
+            // It stays realtime until the last of two streams has ended, whichever that is.
+            let second = Helpers::realtime("test helper", 5);
+            assert_eq!(second.count(), 1);
+            drop(raised);
             assert_eq!(of(thread), libc::SCHED_RR);
+            raised = second;
         }
         drop(raised);
         assert_eq!(of(thread), libc::SCHED_OTHER);

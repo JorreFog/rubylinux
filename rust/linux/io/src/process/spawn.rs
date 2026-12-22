@@ -113,6 +113,8 @@ pub(super) fn outside_unit(program: &std::ffi::OsStr) -> Command {
 /// app that asked for it nor that of the host reaches it: a launcher that was not running yet
 /// becomes the one every later game shares.
 pub(super) fn not_owned(command: &str) -> String {
+    // It may have been written to stay in the background already.
+    let command = command.trim_end().trim_end_matches('&');
     format!("{} env -u {MARKER} {command} &", scope().join(" "))
 }
 
