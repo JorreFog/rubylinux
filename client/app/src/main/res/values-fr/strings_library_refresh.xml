@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_search">Rechercher des jeux</string>
+    <string name="library_options">Options bibliothèque</string>
+    <string name="library_more_for">Plus d’options pour %1$s</string>
+    <string name="library_play">Jouer</string>
+    <string name="library_open">Ouvrir la bibliothèque</string>
+    <string name="library_loading">Chargement de votre bibliothèque…</string>
+    <string name="library_refresh">Actualiser la bibliothèque</string>
+    <string name="library_retry">Réessayer</string>
+    <string name="library_show_hidden">Afficher les jeux masqués</string>
+    <string name="library_hide_hidden">Masquer les jeux masqués</string>
+    <string name="library_no_matches">Aucun jeu ne correspond à votre recherche.</string>
+    <string name="library_clear_search">Effacer la recherche</string>
+    <string name="library_all_hidden">Tous les jeux sont masqués</string>
+    <string name="library_no_apps">Aucune application partagée</string>
+    <string name="library_offline">Ce PC est hors ligne. Votre bibliothèque enregistrée reste disponible. Reconnectez-vous pour jouer.</string>
+    <string name="library_hidden_notice">Jeu masqué de votre bibliothèque</string>
+    <string name="library_undo">Annuler</string>
+    <plurals name="library_results">
+        <item quantity="one">%1$d jeu sur %2$d</item>
+        <item quantity="many">%1$d jeux sur %2$d</item>
+        <item quantity="other">%1$d jeux sur %2$d</item>
+    </plurals>
+    <plurals name="library_showing_hidden">
+        <item quantity="one">%1$d jeu · masqués inclus</item>
+        <item quantity="many">%1$d de jeux · masqués inclus</item>
+        <item quantity="other">%1$d jeux · masqués inclus</item>
+    </plurals>
+    <string name="library_empty_hint">Sur le PC, ajoutez un jeu ou une application dans l’application de streaming, puis actualisez la liste ici.</string>
+</resources>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_mouse_emulation_fixed_step">Schrittweise Controller-Maus</string>
+    <string name="summary_checkbox_mouse_emulation_fixed_step">Im Controller-Mausmodus X halten, um den Cursor in festen Pixelschritten für kleine UI-Ziele zu bewegen. Y wechselt die Schrittgröße (1–128 px).</string>
+    <string name="title_checkbox_capture_system_keys">Systemtasten senden</string>
+    <string name="title_checkbox_back_as_meta">Tastatur-Zurück sendet Windows-Taste</string>
+    <string name="summary_checkbox_back_as_meta">Belegt die Zurück-Taste einer physischen Tastatur mit der Windows-Taste statt Esc. Androids Zurück-Geste und Kontrollzentrum-Kürzel funktionieren weiter.</string>
+    <string name="title_checkbox_right_alt_as_meta">Rechte Alt-Taste als Windows-Taste</string>
+    <string name="summary_checkbox_right_alt_as_meta">Belegt Rechte Alt-Taste als Windows-/Command-Taste. Aus lassen, wenn du AltGr für Sonderzeichen brauchst.</string>
+    <string name="title_checkbox_keyboard_follows_text_fields">Tastatur bei Textfeldern automatisch öffnen</string>
+    <string name="summary_checkbox_keyboard_follows_text_fields">Öffnet die Bildschirmtastatur automatisch, wenn auf dem PC ein Textfeld fokussiert ist, und schließt sie danach. Erfordert PC-Unterstützung.</string>
+
+    <string name="controller_test_title">Controller-Test</string>
+    <string name="controller_test_summary">Teste Tastendrücke, Stick-Bewegungen, Trigger, Vibration, Lichter und Bewegungssensoren live.</string>
+    <string name="controller_test_open">Controller testen</string>
+    <string name="controller_test_hint">Drücke Tasten und bewege die Sticks. Mit dem Steuerkreuz und A bewegst du dich auch auf dieser Seite; halte B oder Zurück eine Sekunde lang, um sie zu verlassen.</string>
+    <string name="controller_test_waiting">Verbinde einen Controller und drücke eine beliebige Taste.</string>
+    <string name="controller_test_waiting_short">Noch kein Controller.</string>
+    <string name="controller_test_usb_device">USB-Controller %1$s (Nightjar-USB-Treiber)</string>
+    <string name="controller_test_buttons">Tasten</string>
+    <string name="controller_test_pressed">Gedrückt: %1$s</string>
+    <string name="controller_test_pressed_none">Nichts gedrückt</string>
+    <string name="controller_test_sticks">Sticks und Trigger</string>
+    <string name="controller_test_stick_values">Linker Stick  %1$+.2f %2$+.2f\nRechter Stick %3$+.2f %4$+.2f\nLT %5$d %%  RT %6$d %%</string>
+    <string name="controller_test_rumble">Vibration</string>
+    <string name="controller_test_rumble_strong">Starker Motor</string>
+    <string name="controller_test_rumble_weak">Schwacher Motor</string>
+    <string name="controller_test_rumble_all">Beide Motoren</string>
+    <string name="controller_test_rumble_any">Vibrieren</string>
+    <string name="controller_test_rumble_left_trigger">Linker Trigger</string>
+    <string name="controller_test_rumble_right_trigger">Rechter Trigger</string>
+    <string name="controller_test_rumble_stop">Stopp</string>
+    <string name="controller_test_rumble_disabled_note">„Vibration ausschalten“ ist an, Streams vibrieren also nicht. Diese Tests schon.</string>
+    <string name="controller_test_lights">Leuchten</string>
+    <string name="controller_test_light_red">Rot</string>
+    <string name="controller_test_light_green">Grün</string>
+    <string name="controller_test_light_blue">Blau</string>
+    <string name="controller_test_light_off">Aus</string>
+    <string name="controller_test_light_reset">Zurücksetzen</string>
+    <string name="controller_test_motion">Bewegungssensoren</string>
+    <string name="controller_test_motion_values">Gyroskop\n%1$s\nBeschleunigungssensor\n%2$s</string>
+    <string name="controller_test_waiting_motion">Bewege den Controller</string>
+    <string name="controller_test_touchpad">Touchpad</string>
+    <string name="controller_test_touch_none">Berühre das Touchpad, um die Position zu sehen.</string>
+    <string name="controller_test_touch_at">Finger bei %1$d %% von links, %2$d %% von oben</string>
+    <string name="controller_test_misc">Teilen</string>
+    <string name="controller_test_not_available">Bei diesem Controller nicht verfügbar.</string>
+    <string name="controller_test_needs_android_12">Erfordert Android 12 oder neuer.</string>
+
+    <!-- USB Switch Pro driver -->
+    <string name="title_usb_switch_pro">Switch Pro per USB</string>
+    <string name="summary_usb_switch_pro">Nutzt den Nightjar-USB-Treiber für Gyro, Vibration, Home- und Aufnahmetaste beim kabelgebundenen Switch Pro. Bluetooth nutzt Standard-Android-Eingabe.</string>
+    <string name="usb_switch_pro_denied">Kein USB-Zugriff; der Switch Pro Controller nutzt weiter Androids Eingabe.\nVerbinde das Kabel erneut.</string>
+    <string name="title_seekbar_mouse_emulation_sensitivity">Empfindlichkeit der Controller-Maus</string>
+    <string name="summary_seekbar_mouse_emulation_sensitivity">Cursortempo im Controller-Mausmodus. Niedrigere Werte erleichtern präzises Zielen.</string>
+</resources>

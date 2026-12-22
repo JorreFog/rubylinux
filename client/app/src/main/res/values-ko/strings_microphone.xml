@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_enable_mic">마이크 전달</string>
+    <string name="summary_checkbox_enable_mic">음성 채팅을 위해 이 기기의 마이크를 PC로 전달합니다. 음소거는 제어 센터에서 전환하며, PC 지원이 필요합니다.</string>
+    <string name="mic_permission_denied">마이크 접근이 허용되지 않아 마이크가 꺼져 있습니다. PC를 통해 대화하려면 Android 설정에서 허용하세요.</string>
+    <string name="mic_status_sending">마이크: 전송 중</string>
+    <string name="mic_status_muted">마이크: 음소거됨</string>
+    <string name="mic_status_not_offered">마이크: PC에서 지원하지 않음</string>
+    <string name="mic_status_unavailable">마이크: 사용할 수 없음</string>
+    <string name="mic_status_no_permission">마이크: 권한 필요</string>
+    <string name="title_list_mic_echo_cancel">에코 제거</string>
+    <string name="summary_list_mic_echo_cancel">스트림 소리가 마이크로 다시 울려 들어가는 현상을 방지합니다. 자동은 헤드폰 사용 시 꺼지며, 에코가 계속 들리면 켜기를 선택하세요.</string>
+    <string name="mic_echo_auto">자동</string>
+    <string name="mic_echo_on">켜기</string>
+    <string name="mic_echo_off">끄기</string>
+    <string name="title_checkbox_mic_noise_suppression">소음 억제</string>
+    <string name="summary_checkbox_mic_noise_suppression">마이크에서 팬 소음 같은 일정한 배경 잡음을 줄입니다.</string>
+    <string name="title_checkbox_mic_auto_gain">자동 게인</string>
+    <string name="summary_checkbox_mic_auto_gain">목소리가 너무 작거나 클 때 마이크 음량을 자동으로 고르게 맞춥니다.</string>
+    <string name="title_seekbar_mic_gain">마이크 게인</string>
+    <string name="summary_seekbar_mic_gain">PC로 보내기 전 마이크 음량을 조절합니다.</string>
+    <string name="title_checkbox_mic_button">마이크 버튼</string>
+    <string name="summary_checkbox_mic_button">한 번 탭해 마이크를 음소거하거나 해제하는 드래그 가능한 플로팅 버튼을 스트림 위에 표시합니다.</string>
+    <string name="mic_button_mute">마이크 음소거</string>
+    <string name="mic_button_unmute">마이크 음소거 해제</string>
+    <string name="stream_mic_button_show">마이크 버튼 표시</string>
+    <string name="stream_mic_button_hide">마이크 버튼 숨기기</string>
+    <string name="mic_effects_missing">이 기기에 없음: %1$s. 마이크는 이 처리 없이 전송됩니다.</string>
+    <string name="mic_effect_not_on_device">이 기기에 없음</string>
+    <string name="mic_failed">마이크가 작동을 멈춰 음소거되었습니다. 다시 시도하려면 음소거를 해제하세요.</string>
+    <string name="title_list_mic_input_device">마이크 입력</string>
+    <string name="summary_list_mic_input_device">전송할 Android 마이크 입력을 선택합니다. 자동 모드에서는 내장 마이크를 사용해 기존 Bluetooth 헤드폰의 스테레오 음질을 유지합니다.</string>
+    <string name="mic_input_auto">자동</string>
+    <string name="mic_input_builtin">내장 마이크</string>
+    <string name="mic_input_wired">유선 헤드셋</string>
+    <string name="mic_input_usb">USB 마이크</string>
+    <string name="mic_input_bluetooth">Bluetooth 헤드셋</string>
+    <string name="title_checkbox_mic_allow_bluetooth">Bluetooth 헤드셋 마이크 허용</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">기존 Bluetooth 헤드셋(HFP/SCO)에서 음성을 캡처합니다. 활성화되면 기존 Bluetooth 게임 오디오가 스테레오에서 모노 핸즈프리 품질로 전환되며, LE Audio 헤드셋은 스테레오를 유지합니다.</string>
+    <string name="stream_mic_input_menu">마이크 입력</string>
+    <string name="mic_input_sheet_active">활성 입력: %1$s</string>
+    <string name="mic_input_sheet_not_connected">연결되지 않음</string>
+    <string name="mic_input_sheet_a2dp_protected">내장 마이크를 사용하여 기존 Bluetooth 헤드폰의 스테레오 음질을 유지합니다.</string>
+    <string name="mic_input_sheet_bt_sco_active">기존 Bluetooth 헤드셋 마이크가 활성화되었습니다(게임 오디오는 모노 핸즈프리 프로필 사용).</string>
+    <string name="mic_input_sheet_bt_blocked">기존 Bluetooth 헤드셋에서 녹음하려면 아래의 \"Bluetooth 헤드셋 마이크 허용\"을 켜세요.</string>
+    <string name="mic_input_sheet_bt_tradeoff">활성화하면 기존 Bluetooth 헤드셋 마이크를 사용할 수 있지만, 음소거 해제 중 기존 Bluetooth 오디오가 스테레오(A2DP)에서 모노(HFP)로 전환됩니다. LE Audio는 스테레오를 유지합니다.</string>
+</resources>

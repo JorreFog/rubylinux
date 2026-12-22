@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_checkbox_enable_mic">Encaminhamento de microfone</string>
+    <string name="summary_checkbox_enable_mic">Envia o microfone deste dispositivo para o PC no chat de voz. Ative ou silencie pela Central de controle; requer suporte do PC.</string>
+    <string name="mic_permission_denied">O acesso ao microfone não foi permitido, então o microfone permanece desligado. Permita nas configurações do Android para falar pelo PC.</string>
+    <string name="mic_status_sending">Microfone: enviando</string>
+    <string name="mic_status_muted">Microfone: silenciado</string>
+    <string name="mic_status_not_offered">Microfone: não oferecido pelo PC</string>
+    <string name="mic_status_unavailable">Microfone: indisponível</string>
+    <string name="mic_status_no_permission">Microfone: permissão necessária</string>
+    <string name="title_list_mic_echo_cancel">Cancelamento de eco</string>
+    <string name="summary_list_mic_echo_cancel">Evita que o áudio da transmissão volte com eco pelo microfone. Automático desativa com fones; escolha Ativado se o eco continuar.</string>
+    <string name="mic_echo_auto">Automático</string>
+    <string name="mic_echo_on">Ligado</string>
+    <string name="mic_echo_off">Desligado</string>
+    <string name="title_checkbox_mic_noise_suppression">Supressão de ruído</string>
+    <string name="summary_checkbox_mic_noise_suppression">Reduz ruídos contínuos de fundo, como ventoinhas, no microfone.</string>
+    <string name="title_checkbox_mic_auto_gain">Ganho automático</string>
+    <string name="summary_checkbox_mic_auto_gain">Equilibra automaticamente o volume do microfone se sua voz ficar muito baixa ou muito alta.</string>
+    <string name="title_seekbar_mic_gain">Ganho do microfone</string>
+    <string name="summary_seekbar_mic_gain">Ajusta o volume do microfone antes de enviar ao PC.</string>
+    <string name="title_checkbox_mic_button">Botão do microfone</string>
+    <string name="summary_checkbox_mic_button">Mostra um botão flutuante arrastável sobre a transmissão para silenciar ou ativar o microfone com um toque.</string>
+    <string name="mic_button_mute">Silenciar microfone</string>
+    <string name="mic_button_unmute">Reativar microfone</string>
+    <string name="stream_mic_button_show">Mostrar botão do microfone</string>
+    <string name="stream_mic_button_hide">Ocultar botão do microfone</string>
+    <string name="mic_effects_missing">Não disponível neste dispositivo: %1$s. O microfone é enviado sem esse processamento.</string>
+    <string name="mic_effect_not_on_device">Não disponível neste dispositivo</string>
+    <string name="mic_failed">O microfone parou de funcionar e agora está silenciado. Ative-o para tentar de novo.</string>
+    <string name="title_list_mic_input_device">Entrada de microfone</string>
+    <string name="summary_list_mic_input_device">Escolha qual entrada de microfone do Android enviar. Automático mantém fones Bluetooth clássicos em estéreo usando o microfone integrado.</string>
+    <string name="mic_input_auto">Automático</string>
+    <string name="mic_input_builtin">Microfone integrado</string>
+    <string name="mic_input_wired">Headset com fio</string>
+    <string name="mic_input_usb">Microfone USB</string>
+    <string name="mic_input_bluetooth">Headset Bluetooth</string>
+    <string name="title_checkbox_mic_allow_bluetooth">Permitir microfone de headset Bluetooth</string>
+    <string name="summary_checkbox_mic_allow_bluetooth">Captura de headsets Bluetooth clássicos (HFP/SCO). Enquanto ativo, o áudio de jogo Bluetooth clássico muda de estéreo para mono viva-voz; headsets LE Audio continuam em estéreo.</string>
+    <string name="stream_mic_input_menu">Entrada de microfone</string>
+    <string name="mic_input_sheet_active">Entrada ativa: %1$s</string>
+    <string name="mic_input_sheet_not_connected">Não conectado</string>
+    <string name="mic_input_sheet_a2dp_protected">Fones Bluetooth clássicos continuam em estéreo (usando o microfone integrado).</string>
+    <string name="mic_input_sheet_bt_sco_active">O microfone Bluetooth clássico está ativo (o áudio do jogo usa perfil mono viva-voz).</string>
+    <string name="mic_input_sheet_bt_blocked">Ative \"Permitir microfone de headset Bluetooth\" abaixo para capturar de um headset Bluetooth clássico.</string>
+    <string name="mic_input_sheet_bt_tradeoff">Permite captura em headsets Bluetooth clássicos, reduzindo o áudio Bluetooth clássico de estéreo (A2DP) para mono (HFP) enquanto ativo. LE Audio continua em estéreo.</string>
+</resources>

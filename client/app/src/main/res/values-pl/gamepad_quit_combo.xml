@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="title_list_gamepad_quit_combo">Skrót wyjścia ze strumienia</string>
+    <string name="summary_list_gamepad_quit_combo">Przytrzymaj tę kombinację, aby wyjść ze strumienia bez otwierania Centrum sterowania. Wybierz kombinację, której gry nie używają.</string>
+    <string name="gamepad_quit_combo_off">Wyłączone</string>
+    <string name="stream_controller_mouse">Mysz z kontrolera</string>
+    <string name="title_list_guide_menu_hold">Przytrzymanie Guide dla Centrum sterowania</string>
+    <string name="summary_list_guide_menu_hold">Czas przytrzymania przycisku Guide do otwarcia Centrum sterowania (krótkie naciśnięcie trafia do komputera). Wyłącz, jeśli gry używają długiego naciśnięcia Guide.</string>
+</resources>

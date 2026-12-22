@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_view">檢視</string>
+    <string name="home_view_layout">版面配置</string>
+    <string name="home_view_layout_grid">格狀</string>
+    <string name="home_view_layout_rows">列</string>
+    <string name="home_view_layout_list">清單</string>
+    <string name="home_view_group">分組方式</string>
+    <string name="home_view_group_store">商店</string>
+    <string name="home_view_group_type">類型</string>
+    <string name="home_view_group_none">無</string>
+    <string name="console_row_games">遊戲</string>
+    <string name="home_view_size">卡片大小</string>
+    <string name="home_view_size_small">小</string>
+    <string name="home_view_size_medium">中</string>
+    <string name="home_view_size_large">大</string>
+    <string name="console_list_not_played">尚未玩過</string>
+    <string name="console_list_played_today">今天玩過</string>
+    <string name="console_list_played_yesterday">昨天玩過</string>
+    <plurals name="console_list_played_days">
+        <item quantity="other">%d 天前玩過</item>
+    </plurals>
+    <string name="home_view_group_collection">收藏集</string>
+    <string name="console_row_no_collection">未分類</string>
+    <string name="console_filter_hidden">已隱藏</string>
+    <string name="home_view_group_installation">安裝狀態</string>
+    <string name="home_view_sort">排序方式</string>
+    <string name="home_view_sort_title">標題</string>
+    <string name="home_view_sort_last_played">最近遊玩</string>
+    <string name="home_view_sort_playtime">遊戲時數</string>
+    <string name="home_view_order_ascending">遞增</string>
+    <string name="home_view_order_descending">遞減</string>
+    <string name="home_view_sort_host_order">主機順序</string>
+    <string name="home_games">遊戲</string>
+    <string name="home_work">工作</string>
+    <string name="home_workspaces">工作區</string>
+</resources>

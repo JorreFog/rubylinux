@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_section_display">Hiển thị &amp; hình ảnh</string>
+    <string name="settings_display_adaptive">Tần số quét biến thiên</string>
+    <string name="settings_display_no_upscaling">Không nâng cấp độ phân giải</string>
+    <string name="settings_section_audio">Âm thanh</string>
+    <string name="settings_section_streaming">Stream</string>
+    <string name="settings_section_streaming_summary">Lớp phủ, hình trong hình và khôi phục mạng</string>
+    <string name="settings_category_refresh">Tần số quét</string>
+    <string name="settings_category_image">Hình ảnh</string>
+    <string name="settings_category_pc_display">Màn hình PC</string>
+    <string name="settings_category_usb">USB</string>
+    <string name="settings_category_keyboard">Bàn phím</string>
+    <string name="settings_category_diagnostics">Chẩn đoán</string>
+    <string name="settings_needs_host_support">Cần PC hỗ trợ</string>
+    <string name="settings_help_summary">Hướng dẫn thiết lập, cách ghép đôi và xử lý lỗi thường gặp.</string>
+    <string name="settings_latency_benchmark_summary">Đo độ trễ giải mã và hiển thị video cục bộ trên thiết bị này mà không cần kết nối PC.</string>
+    <string name="upscaling_hdr_short">Không dùng với HDR</string>
+    <string name="upscaling_pyrowave_short">PyroWave dùng SGSR</string>
+    <string name="settings_touch_mode_help">Bàn di chuột: kéo để di chuyển con trỏ, chạm để nhấp.\nBàn di chuột (cử chỉ như touchpad): thêm chạm-kéo, cuộn hai ngón và quán tính vuốt.\nChuột trực tiếp: nhấp ngay nơi bạn chạm.\nCảm ứng đa điểm: gửi cảm ứng gốc (quay về Chuột trực tiếp nếu không hỗ trợ).\nCon trỏ cục bộ: vẽ con trỏ cục bộ theo ngón tay; chạm để nhấp.\nTắt cảm ứng: bỏ qua cảm ứng khi chơi bằng tay cầm.</string>
+    <string name="resolution_screen">Kích thước màn hình (%1$s)</string>
+    <string name="resolution_screen_cutout">Kích thước màn hình, tránh vùng khuyết camera (%1$s)</string>
+    <string name="resolution_screen_portrait">Kích thước màn hình, chiều dọc (%1$s)</string>
+    <string name="resolution_screen_cutout_portrait">Kích thước màn hình, chiều dọc, tránh vùng khuyết camera (%1$s)</string>
+    <string name="fps_screen">Tần số quét màn hình (%1$d FPS)</string>
+    <string name="resolution_screen_percent">%1$s kích thước màn hình (%2$s)</string>
+</resources>

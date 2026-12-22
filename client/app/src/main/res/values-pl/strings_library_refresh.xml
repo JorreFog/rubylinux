@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="library_search">Szukaj gier</string>
+    <string name="library_options">Opcje biblioteki</string>
+    <string name="library_more_for">Więcej opcji dla %1$s</string>
+    <string name="library_play">Graj</string>
+    <string name="library_open">Otwórz bibliotekę</string>
+    <string name="library_loading">Wczytywanie biblioteki…</string>
+    <string name="library_refresh">Odśwież bibliotekę</string>
+    <string name="library_retry">Spróbuj ponownie</string>
+    <string name="library_show_hidden">Pokaż ukryte gry</string>
+    <string name="library_hide_hidden">Ukryj ukryte gry</string>
+    <string name="library_no_matches">Żadna gra nie pasuje do wyszukiwania.</string>
+    <string name="library_clear_search">Wyczyść wyszukiwanie</string>
+    <string name="library_all_hidden">Wszystkie gry są ukryte</string>
+    <string name="library_no_apps">Brak udostępnionych aplikacji</string>
+    <string name="library_offline">Ten komputer jest offline. Zapisana biblioteka nadal tu jest. Połącz się ponownie, aby grać.</string>
+    <string name="library_hidden_notice">Gra ukryta w bibliotece</string>
+    <string name="library_undo">Cofnij</string>
+    <plurals name="library_results">
+        <item quantity="one">Gry: %1$d z %2$d</item>
+        <item quantity="few">Gry: %1$d z %2$d</item>
+        <item quantity="many">Gry: %1$d z %2$d</item>
+        <item quantity="other">Gry: %1$d z %2$d</item>
+    </plurals>
+    <plurals name="library_showing_hidden">
+        <item quantity="one">%1$d gra · z ukrytymi</item>
+        <item quantity="few">%1$d gry · z ukrytymi</item>
+        <item quantity="many">%1$d gier · z ukrytymi</item>
+        <item quantity="other">%1$d gry · z ukrytymi</item>
+    </plurals>
+    <string name="library_empty_hint">Dodaj grę lub aplikację w aplikacji do strumieniowania na komputerze, a następnie odśwież tutaj listę.</string>
+</resources>

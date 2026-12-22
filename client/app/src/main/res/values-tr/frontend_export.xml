@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="frontend_export_menu">Başlatıcıya oyun ekle</string>
+    <string name="frontend_export_roms_title">ROM klasörünüzü seçin</string>
+    <string name="frontend_export_roms_message">ES-DE veya başka bir ön yüz için bu klasöre oyun kısayolları ekleyin.</string>
+    <string name="frontend_export_esde_title">ES-DE klasörünüzü seçin</string>
+    <string name="frontend_export_esde_message">%1$s ve oyun kapakları ES-DE’ye eklensin mi?\nDiğer ön yüzler için atlayın.</string>
+    <string name="frontend_export_pick">Klasör seç</string>
+    <string name="frontend_export_skip">Atla</string>
+    <string name="frontend_export_no_apps">Bu bilgisayarın oyunlarını bir kez açın, ardından tekrar deneyin.</string>
+    <string name="frontend_export_no_picker">Bu cihazda klasör seçici yok.</string>
+    <string name="frontend_export_working">Oyunlar ekleniyor…</string>
+    <plurals name="frontend_export_done">
+        <item quantity="one">%1$d oyun dışa aktarıldı.</item>
+        <item quantity="other">%1$d oyun dışa aktarıldı.</item>
+    </plurals>
+    <string name="frontend_export_failed">Oyunlar eklenemedi.\nYerel bir klasör veya SD kart klasörü seçin.</string>
+    <string name="scut_invalid_entry">Oyun dosyası kullanılamıyor.\nOyunları %1$s içinde yeniden ekleyin.</string>
+    <string name="frontend_export_update">Oyunları güncelle</string>
+    <string name="frontend_setup_title">Kurulum yönergeleri</string>
+    <string name="frontend_setup_copy">Başlatma komutunu kopyala</string>
+    <string name="frontend_setup_beacon">Beacon’da Custom platform ekleyin. Player app olarak %1$s, ROMs folder olarak dışa aktarılan butterpollo klasörünü seçin. Uzantılara .art ekleyin. Advanced altında dosya işleme için Default seçin, Use custom launch seçeneğini açın ve aşağıdaki komutu yapıştırın. Kaydedip platformu tarayın.</string>
+    <string name="frontend_setup_esde">Nightjar sistemini yüklemek için ES-DE’yi yeniden başlatın. Yapılandırma klasörünü atladıysanız sistemi ve önbellekteki kapakları eklemek için sonraki dışa aktarmada seçin.</string>
+    <string name="frontend_setup_daijisho">Dışa aktarılan butterpollo klasöründeki .art dosyaları için platform oluşturun. Aşağıdaki intent bağımsız değişkenleriyle bir Android oynatıcı ekleyip klasörü tarayın.</string>
+    <string name="frontend_setup_pegasus">Dışa aktarılan butterpollo klasörünü ve .art dosyalarını kullanın. Koleksiyon meta verilerinde aşağıdaki başlatma komutunu ayarlayın.</string>
+    <string name="frontend_sync_title">%1$s · Eşitleniyor</string>
+    <string name="frontend_sync_stop">Eşitlemeyi durdur</string>
+    <string name="frontend_sync_summary">Eşitleniyor: %1$s</string>
+    <string name="frontend_sync_note">Bilgisayarın oyunları değiştiğinde %1$s bu klasörü güncel tutar.</string>
+    <string name="frontend_sync_failed">%2$s için %1$s oyunları artık eşitlenmiyor: klasöre erişilemiyor. Bilgisayarın ayarlarından klasörü yeniden seçin.</string>
+    <string name="frontend_sync_failed_message">Klasöre erişilemediği için bu oyunlar artık eşitlenmiyor. Klasörü yeniden seçin veya eşitlemeyi durdurun.</string>
+    <string name="frontend_sync_failed_summary">Eşitleme durdu, klasöre erişilemiyor: %1$s</string>
+    <string name="frontend_sync_unavailable">Bu klasör erişime yalnızca bu seferlik izin verdiği için %1$s onu eşitleyemiyor. Güncel kalması için yerel veya SD karttaki bir klasör seçin.</string>
+</resources>

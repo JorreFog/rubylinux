@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Compact performance overlay: "● 119.9 FPS · 8 ms RTT · 0.1% loss" -->
+    <string name="overlay_compact">Compact</string>
+    <string name="overlay_compact_fps">%1$s FPS</string>
+    <string name="overlay_compact_screen_hz">%1$s Hz screen</string>
+    <string name="overlay_compact_rtt">%1$s ms RTT</string>
+    <string name="overlay_compact_loss">%1$s%% loss</string>
+    <!-- Micro performance overlay: "● 120 · 8ms · 0%" -->
+    <string name="overlay_micro">Micro</string>
+    <string name="overlay_micro_rtt">%1$sms</string>
+    <string name="overlay_micro_loss">%1$s%%</string>
+    <string name="overlay_opacity_section">Opacity</string>
+    <string name="overlay_compact_waiting">Waiting for video</string>
+    <string name="link_notice_lowered">PC lowered the bitrate to %1$s Mbps: network</string>
+    <string name="link_notice_keep">The PC lowered the bitrate to %1$s Mbps. To keep your bitrate, open the Control Center and turn on Keep my bitrate.</string>
+    <string name="link_notice_lowered_only">The PC lowered the bitrate to %1$s Mbps for the network.</string>
+    <string name="stream_keep_bitrate">Keep my bitrate</string>
+    <string name="stream_keep_bitrate_off">The PC decides from the next stream; this stream keeps its bitrate.</string>
+    <string name="overlay_health_good">Stream good</string>
+    <string name="overlay_health_fair">Stream struggling</string>
+    <string name="overlay_health_poor">Stream poor</string>
+    <string name="overlay_health_unknown">Stream starting</string>
+
+    <!-- Stream menu: a quick row, then sections; the page opens in the same sheet. -->
+    <string name="stream_section_input">Input</string>
+    <string name="stream_section_display">Display</string>
+    <string name="stream_section_quality">Quality</string>
+    <string name="stream_section_host">PC</string>
+    <string name="stream_microphone">Microphone</string>
+    <string name="stream_cursor_show">Show mouse cursor</string>
+    <string name="stream_cursor_hide">Hide mouse cursor</string>
+    <string name="stream_overlay_page">Overlay and diagnostics</string>
+    <string name="stream_diagnostics">Stream &amp; device diagnostics</string>
+    <string name="diagnostics_copy">Copy diagnostics</string>
+    <string name="diagnostics_copied">Diagnostics copied</string>
+    <string name="stream_picture_in_picture">Picture-in-picture</string>
+    <string name="stream_quit_game">Quit game</string>
+    <string name="stream_quit_game_confirm">Quit the game on the PC?\nUnsaved progress is lost.</string>
+    <string name="stream_end_session">End session</string>
+    <string name="stream_end_session_confirm">End the session on the PC?\nThe PC gets its screen and sound back. The game keeps running there.</string>
+    <string name="stream_close_game">Quit game</string>
+    <string name="stream_close_game_confirm">Quit the game on the PC?\nUnsaved progress is lost.</string>
+    <string name="stream_choice_selected">Selected</string>
+    <string name="stream_choice_not_selected">Not selected</string>
+    <string name="stream_web_ui_leaves">Opening the browser leaves the stream; the game keeps running on the PC.</string>
+
+    <!-- First-stream hint: "To open the Control Center, swipe back from the screen edge or press …"; the controller's
+         %1$s is the chosen "Buttons to show/hide the Control Center", as its list names it. -->
+    <string name="stream_menu_hint">To open the Control Center, %1$s.</string>
+    <string name="stream_menu_hint_swipe">swipe back from the screen edge</string>
+    <string name="stream_menu_hint_buttons">swipe up from the bottom and tap Back</string>
+    <string name="stream_menu_hint_back">press Back</string>
+    <string name="stream_menu_hint_controller">press %1$s on the controller</string>
+    <string name="stream_menu_hint_keyboard">press %1$s</string>
+    <string name="stream_menu_hint_or">%1$s or %2$s</string>
+    <string name="stream_menu_hint_list">%1$s, %2$s</string>
+    <string name="stream_menu_hint_close">Tap to close</string>
+
+    <!-- Messages a stream used to show in English only. -->
+    <string name="stream_h264_decoder_missing">This device can’t decode H.264 video in hardware, which streaming needs.</string>
+    <string name="perf_overlay_vrr">Panel: %1$.2f Hz · render: %2$.2f Hz · VRR: %3$s</string>
+    <string name="perf_overlay_vrr_max_hz">max Hz</string>
+    <string name="sheet_back">Back</string>
+    <!-- The stream menu's grid, its shortcuts and their editor. -->
+    <string name="stream_menu_return">Return to stream</string>
+    <string name="stream_menu_more">More</string>
+    <string name="stream_menu_shortcuts">Shortcuts</string>
+    <string name="stream_menu_start_menu">Start menu</string>
+    <string name="stream_shortcut_pick_keys">Pick 1–8 keys.</string>
+    <string name="stream_menu_model_failed">The Control Center could not be laid out: %1$s</string>
+    <string name="stream_menu_button_show">Show menu button</string>
+    <string name="stream_menu_button_hide">Hide menu button</string>
+    <string name="stream_menu_settings">Control Center</string>
+    <string name="title_floating_menu_button">Floating menu button</string>
+    <string name="summary_floating_menu_button">Show a draggable on-screen button that opens the Control Center with one tap.</string>
+    <!-- A stream menu tile's short name, the same on desktop Nightjar (nightjar-policy's stream_menu::label); two lines at most in a compact tile. -->
+    <string name="stream_tile_keyboard">Keyboard</string>
+    <string name="stream_tile_pc_keyboard">PC keyboard</string>
+    <string name="stream_tile_mouse">Mouse</string>
+    <string name="stream_tile_overlay">Overlay</string>
+    <string name="stream_tile_shortcuts">Shortcuts</string>
+    <string name="stream_tile_microphone">Microphone</string>
+    <string name="stream_tile_touch_mode">Touch mode</string>
+    <string name="stream_tile_onscreen_controls">On-screen controls</string>
+    <string name="stream_tile_quality">Quality</string>
+    <string name="stream_tile_video_output">Video output</string>
+    <string name="stream_tile_zoom">Zoom</string>
+    <string name="stream_tile_send_clipboard">Send clipboard</string>
+    <string name="stream_tile_get_clipboard">Get clipboard</string>
+    <string name="stream_tile_pc_commands">PC commands</string>
+    <string name="stream_tile_diagnostics">Diagnostics</string>
+    <string name="stream_tile_session_graphics">Session and graphics</string>
+    <string name="stream_tile_suspend_game">Suspend game</string>
+    <string name="stream_tile_resume_game">Resume game</string>
+    <string name="stream_tile_more">More</string>
+    <string name="stream_tile_return">Return to stream</string>
+    <string name="stream_tile_add_shortcut">Add shortcut</string>
+    <string name="stream_tile_disconnect">Disconnect</string>
+    <string name="stream_tile_end_session">End session</string>
+    <string name="stream_tile_close_game">Quit game</string>
+    <string name="stream_tile_quit_game">Quit game</string>
+    <string name="stream_shortcut_key_unsupported">%1$s can’t be part of a shortcut: tap it to take it out.</string>
+    <string name="stream_shortcut_no_keyboard">Shortcut not sent: this device may not send keyboard input to the PC.</string>
+    <string name="stream_shortcut_not_sent">Shortcut not sent: the stream isn’t taking input right now.</string>
+    <string name="stream_leave_and_quit">Leave and quit</string>
+    <string name="stream_leave_and_quit_confirm">This game is set to quit on disconnect. Unsaved progress will be lost.</string>
+
+    <!-- Live privacy curtain control in Control Center. -->
+    <string name="stream_privacy_curtain">Privacy curtain</string>
+    <string name="stream_privacy_curtain_off">Off</string>
+    <string name="stream_privacy_curtain_blank">Blank</string>
+    <string name="stream_privacy_curtain_poster">Poster</string>
+    <string name="stream_privacy_curtain_checking">Checking…</string>
+    <string name="stream_privacy_curtain_changed">Privacy curtain: %1$s</string>
+    <string name="stream_privacy_curtain_unavailable">Privacy curtain cannot be changed right now.</string>
+    <string name="stream_privacy_curtain_failed">Could not update privacy curtain: %1$s</string>
+
+    <!-- In-stream local audio volume and quick mute. -->
+    <string name="stream_audio_volume">Stream volume</string>
+    <string name="stream_audio_mute">Mute audio</string>
+    <string name="stream_audio_muted">Muted</string>
+    <string name="stream_audio_volume_percent">%1$d%%</string>
+
+    <!-- Live mid-stream monitor switcher in Control Center Picture tab. -->
+    <string name="stream_switch_display">Switch display</string>
+    <string name="stream_switch_display_item">Display %1$d</string>
+    <string name="stream_switch_display_item_res">Display %1$d · %2$d × %3$d</string>
+    <string name="stream_switch_display_primary">Primary</string>
+    <string name="stream_switch_display_active">Active</string>
+    <string name="stream_switch_display_done">Switched to %1$s</string>
+    <string name="stream_switch_display_failed">Could not switch display: %1$s</string>
+
+    <!-- In-stream pure video surface screenshot capture. -->
+    <string name="stream_screenshot">Screenshot</string>
+    <string name="stream_screenshot_saved">Screenshot saved to Pictures/Nightjar</string>
+    <string name="stream_screenshot_failed">Could not save screenshot.</string>
+
+    <!-- Saved DVR clips browser on paired hosts. -->
+    <string name="dvr_clips_title">Saved clips</string>
+    <string name="dvr_clips_on_pc">Clips on %1$s</string>
+    <string name="dvr_clips_quota">%1$s of %2$s used</string>
+    <string name="dvr_clips_loading">Loading saved clips…</string>
+    <string name="dvr_clips_empty">No saved clips on this PC yet.</string>
+    <string name="dvr_clips_downloading">Downloading %1$s…</string>
+    <string name="dvr_clips_save">Save to Movies</string>
+    <string name="dvr_clips_save_and_share">Save &amp; share</string>
+    <string name="dvr_clips_saved">Saved to Movies/Nightjar: %1$s</string>
+    <string name="dvr_clips_share_title">Share clip</string>
+    <string name="dvr_clips_delete">Delete clip</string>
+    <string name="dvr_clips_delete_confirm">Delete %1$s from %2$s? This cannot be undone.</string>
+    <string name="dvr_clips_deleted">Clip deleted</string>
+    <string name="dvr_clips_delete_permission">Turn on Host control for this device on the PC to delete clips.</string>
+    <string name="dvr_clips_load_more">Load more</string>
+    <string name="dvr_clips_kind_replay">Replay</string>
+    <string name="dvr_clips_kind_manual">Recording</string>
+    <string name="dvr_clips_recovered">Recovered</string>
+    <string name="dvr_clips_failed">Could not load clips: %1$s</string>
+    <string name="dvr_clips_download_failed">Could not save clip: %1$s</string>
+    <string name="dvr_clips_delete_failed">Could not delete clip: %1$s</string>
+    <string name="dvr_clips_no_share_app">No app found to share this video.</string>
+    <string name="stream_privacy_curtain_unread">Couldn\'t read · Retry</string>
+    <string name="stream_audio_passthrough_volume">Passthrough</string>
+    <string name="dvr_clips_downloading_progress">Downloading %1$s… %2$d%% (%3$s / %4$s)</string>
+    <string name="dvr_clips_cancelling">Cancelling…</string>
+    <string name="dvr_clips_download_cancelled">Download cancelled</string>
+</resources>
