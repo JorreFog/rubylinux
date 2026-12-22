@@ -50,3 +50,13 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
 - 01:50-02:05 Linux graphics services written by the integrator (timers, telemetry, windows of sway, Hyprland, X11
   and KWin, images, AC3, driver-panel glue); Agent A wrote capture, cursor and encoder glue on `encode`. Both merged.
 - 01:55 Agent B: the module loads, streams test frames and unloads on `linux-cachyos` 7.3.9-1 in QEMU.
+
+### 02:27 — first streams
+
+- `butterpollo` links and runs on Linux (merged from `port/app`).
+- Web console in Chromium against the Linux host: 14 pages on two screen sizes, 28 of 28 pass (`tests/linux/console.cjs`).
+- First stream (debug build, x264, loaded machine): pairing, permissions, launch and input pass, 310 of 310 pictures decode;
+  **fails** the frame rate (38 of 60) and the tone (39 % of the sound lost). Causes found: one slice, so one core coded each
+  picture; and a 120-sample request that put PipeWire on 64-sample cycles. Both changed, not yet measured again.
+- Nightjar pairs by PIN, streams H.264 and plays encrypted sound; same two causes, so also a **fail** on pictures shown.
+- Frame Warp's motion pass has a CPU version; upstream's tests for the shader pass on it (11).
