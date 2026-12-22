@@ -1639,6 +1639,7 @@ static int ioctl_create(void *context, void *arg, struct rvd_fds *fds)
 			goto err_unlock;
 		}
 		picked = slot;
+		io->reattached = 0;
 		display->slot = slot;
 		display->id = ++rvd->next_id;
 		display->generation = ++rvd->next_generation;

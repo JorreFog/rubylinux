@@ -46,7 +46,7 @@ if [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host); else accel=(-accel tcg,th
 timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "$cpus" -m "$memory" \
 	-nodefaults -display none -no-reboot -serial "file:$run/console" \
 	-kernel "$kernel" \
-	-append "root=/dev/vda rw init=/usr/bin/guest-init console=ttyS0 net.ifnames=0 quiet loglevel=4 panic=-1 $append" \
+	-append "root=/dev/vda rw init=/usr/bin/guest-init console=ttyS0 net.ifnames=0 quiet loglevel=4 panic=-1 oops=panic $append" \
 	-drive "file=$vm/guest.img,format=raw,if=virtio,cache=unsafe,snapshot=$snapshot" \
 	-virtfs "local,path=$run,mount_tag=run,security_model=none" \
 	-virtfs "local,path=$share,mount_tag=share,security_model=none,readonly=on" \
