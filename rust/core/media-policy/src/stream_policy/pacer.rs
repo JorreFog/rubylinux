@@ -603,6 +603,9 @@ pub struct Pacer {
     /// Leave a source at the stream rate a whole missed frame before its
     /// unchanged picture is encoded again (`with_patient_repeats`).
     patient_repeats: bool,
+    /// Leave a picture out rather than hold back all that follow it
+    /// (`with_leaving_out`).
+    leaves_out: bool,
     /// Credit a faster source may be lent, in frames, to repay a deficit.
     grace: f64,
     grace_at: Instant,
@@ -662,6 +665,7 @@ impl Pacer {
             claimed_picture: None,
             static_period: Duration::from_millis(50),
             patient_repeats: false,
+            leaves_out: false,
             grace: Self::GRACE_CAP,
             grace_at: now,
         }
@@ -681,6 +685,27 @@ impl Pacer {
     pub fn with_patient_repeats(mut self, patient: bool) -> Self {
         self.patient_repeats = patient;
         self
+    }
+    /// A source at the stream rate that sent one picture more than it, such as a
+    /// window's that was sent twice or a game's that its limiter let through at
+    /// once, leaves the stream in debt. Each picture then waited for its credit,
+    /// up to 5 ms, for the next 40 to 80 of them, and the client had one more
+    /// to show than its display had refreshes, so that all of them waited one
+    /// refresh longer. Now the first picture without credit gives way to the
+    /// next one, which pays the debt.
+    pub fn with_leaving_out(mut self, leaves_out: bool) -> Self {
+        self.leaves_out = leaves_out;
+        self
+    }
+    /// How long a picture without credit waits for the next one of a source at
+    /// the stream rate to take its place.
+    fn gives_way(&self, now: Instant, presented: Instant, interval: Duration) -> Option<Instant> {
+        let at_rate =
+            !self.faster && !self.phase_locked && interval.abs_diff(self.period) <= self.period / 8;
+        let short = Self::CLAIM_CREDIT - self.credit(now);
+        // A shorter wait is over before the next picture, and does not show.
+        (self.leaves_out && at_rate && short > 1. / 16.)
+            .then(|| presented + interval + self.period / 4)
     }
     /// Whether the newest capture only extends the focus window's latest
     /// picture (`Freshness::extends_picture`).
@@ -1503,6 +1528,12 @@ impl Pacer {
         }
         if now >= allowed {
             return Pace::Claim;
+        }
+        if let Some(next) = source_interval
+            .and_then(|interval| self.gives_way(now, presented, interval))
+            .filter(|next| *next > allowed)
+        {
+            return Pace::WaitUntil(next);
         }
         // A 1:1 source has no surplus pictures to wait for. But WGC can publish
         // a second composition of the picture we just claimed. Spending the

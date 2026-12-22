@@ -148,6 +148,7 @@ impl SessionThread<'_> {
                 .with_static_period(rates.static_period)
                 // Measured on Linux only; Windows keeps its repeats.
                 .with_patient_repeats(cfg!(target_os = "linux"))
+                .with_leaving_out(cfg!(target_os = "linux"))
                 .with_prediction(predictive)
                 .with_hybrid(hybrid_pacing)
                 .with_prediction_floor(if vrr {
@@ -329,6 +330,8 @@ impl SessionThread<'_> {
                     .device_lost(loss, &latest.warnings, Instant::now())?;
                 *encoder = None;
             }
+            #[cfg(target_os = "linux")]
+            crate::stream::client_refresh::steer(h, s, &stream);
             if Instant::now() >= live_at {
                 live_at = Instant::now() + Duration::from_millis(250);
                 // Release retained GPU work whose fences completed since

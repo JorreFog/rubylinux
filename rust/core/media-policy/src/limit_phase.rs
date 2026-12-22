@@ -1,162 +1,306 @@
 //! Steers a frame limiter so that a game's pictures reach the client just before its latch.
 //!
 //! At the display's exact rate ([`crate::client_refresh`]) pictures keep their place within a
-//! refresh, but which place is chance: each then waits anywhere from nothing to a whole refresh
-//! for its latch. The capture cannot move them without holding them. The limiter can: a limit a
-//! little lower brings each picture a little later, until the client's reports (control message
-//! 0x5530) say that they are ready just before the latch.
+//! refresh, but which place is chance, and a late frame moves it for good: MangoHud counts each
+//! frame from the one before. Each picture then waits anywhere from nothing to a whole refresh for
+//! its latch, or misses it. The capture cannot move them without holding them. The limiter can: a
+//! limit a little lower brings each picture a little later.
+//!
+//! Where the latch is, the client's reports say (control message 0x5530), twice a second and with
+//! an error of a millisecond. Where the pictures are, the times they were sent say, at once. So the
+//! reports only keep the latch's place in the host's clock, and the limit follows the pictures.
+//!
+//! Each change of the limit costs a frame: MangoHud starts its limiter anew and lets the next one
+//! through without a wait. It comes early by what the game leaves of a frame time, and those after
+//! it with it. So the limit is left alone while the pictures are near their place. To move them it
+//! is changed twice, there and back, and the two jumps, measured each time, are part of the way.
 use crate::framegen::Rate;
 use rubylight_protocol::phase_lock::Report;
-use std::time::{Duration, Instant};
+use std::{collections::VecDeque, time::Instant};
 
-/// How long before the latch the early edge of the pictures is held. On an Odin 2 Portal at 120 Hz,
-/// 3 ms showed 99.8 % of them one refresh after the other; at 2 ms whole groups missed the latch.
-const MARGIN_NS: i64 = 3_000_000;
-/// Correction for each millisecond off the target, in parts per million: two fifths of the error
-/// a second.
-const GAIN: f64 = 400.;
-/// What a lasting error adds to the correction each second. It takes up what the measured rate
-/// and the limiter's own are off.
-const TRIM: f64 = GAIN * 0.4 / 4.;
-/// The most the limit moves, 0.24 Hz at 120 Hz: a frame time changes by 17 µs. A display's rate
-/// was found 0.1 % from the one measured hours before.
-const MOST: f64 = 2_000.;
-/// Without a report for this long, the last ones are no longer compared with.
-const TIMEOUT: Duration = Duration::from_secs(3);
+/// How long before the latch the early edge of the pictures is held, in milliseconds. On an Odin 2
+/// Portal at 120 Hz, 3 ms showed 99.8 % of them one refresh after the other; at 2 ms whole groups
+/// missed the latch.
+const MARGIN: f64 = 3.;
+/// Pictures this much closer to the latch are moved, and this much further from it.
+const CLOSER: f64 = 0.8;
+const FURTHER: f64 = 1.4;
+/// The most the pictures are moved, in milliseconds a second: the limit changes by 0.5 % and a
+/// frame time at 120 Hz by 42 µs.
+const FASTEST: f64 = 5.;
+/// The most a display and a limiter are taken to be off their rates, in the same unit. A display's
+/// rate was found 0.1 % from the one measured hours before.
+const OFF_RATE: f64 = 2.;
+/// MangoHud looks for a changed file every 0.1 s and then waits 0.1 s: a change takes this long in
+/// the mean, and this long at most.
+const TAKES: f64 = 0.15;
+const TAKES_AT_MOST: f64 = 0.2;
+/// Without a report for this long, the latch's place is no longer known.
+const TIMEOUT: f64 = 3.;
+/// Sent frames that say where the pictures are now.
+const NOW: usize = 12;
+const EVERY: f64 = 0.1;
+/// Sent frames remembered: a report covers up to 256.
+const FRAMES: usize = 256;
 
+/// Where the latch is: the lead of a picture sent at a whole number of refreshes.
+#[derive(Clone, Copy)]
+struct Latch {
+    lead: f64,
+    /// How the lead grows, in milliseconds a second: the display is off the rate assumed.
+    drift: f64,
+    at: f64,
+    target: f64,
+    reports: u32,
+    /// Reports in a row that say another place: one of them is a late burst on Wi-Fi.
+    strays: u32,
+}
+
+/// The pictures since the limit was last left alone, to learn how far off it is.
+#[derive(Clone, Copy)]
+struct Hold {
+    since: f64,
+    first: f64,
+    last: f64,
+}
+
+/// Places within a refresh are in milliseconds, times in seconds since `epoch`. A limit is given as
+/// how much later each second it brings the pictures than `base`, in milliseconds.
 #[derive(Default)]
 pub struct LimitPhase {
-    /// The errors of the last reports: a late burst on Wi-Fi moves one of them.
-    errors: [f64; 3],
-    seen: usize,
-    trim: f64,
-    offset: f64,
-    last: Option<Instant>,
-    fresh: bool,
+    epoch: Option<Instant>,
+    sent: VecDeque<f64>,
+    base: Rate,
+    /// The display's refresh in milliseconds: one of its refreshes at `base`, or an even part.
+    period: f64,
+    latch: Option<Latch>,
+    /// The limit in force, and the one at which the pictures keep their place.
+    limit: f64,
+    level: f64,
+    /// 1 while the pictures are moved later, -1 earlier, 0 while they are left.
+    moving: f64,
+    /// When the limit was changed, and how early the pictures were to be once that took effect,
+    /// until it is compared.
+    changed: f64,
+    before: Option<f64>,
+    /// How much later within a refresh the pictures are after a change of the limit.
+    jump: f64,
+    hold: Option<Hold>,
+    outside: u32,
+    /// Moves that did not last, and when the next may start.
+    in_vain: i32,
+    rest: f64,
+    looked: f64,
+}
+
+/// `value` as a place within the refresh that starts at `from`.
+fn within(value: f64, from: f64, period: f64) -> f64 {
+    from + (value - from).rem_euclid(period)
+}
+fn nearest(value: f64, period: f64) -> f64 {
+    within(value, -period / 2., period)
 }
 
 impl LimitPhase {
-    pub fn report(&mut self, report: &Report, now: Instant) {
-        let period = i64::from(report.period_ns);
-        let spread = i64::from(report.spread_ns);
-        // Pictures ready at any time within a refresh: the game is not at its limit.
-        if period <= 0 || spread > period / 2 {
-            return;
+    fn seconds(&self, at: Instant) -> f64 {
+        self.epoch.map_or(0., |epoch| {
+            at.saturating_duration_since(epoch).as_secs_f64()
+        })
+    }
+    /// A frame has left the host.
+    pub fn sent(&mut self, at: Instant) {
+        self.epoch.get_or_insert(at);
+        if self.sent.len() == FRAMES {
+            self.sent.pop_front();
         }
-        let elapsed = self.last.map(|last| now.saturating_duration_since(last));
-        if elapsed.is_none_or(|elapsed| elapsed > TIMEOUT) {
-            self.seen = 0;
+        self.sent.push_back(self.seconds(at));
+    }
+    /// `at_120` milliseconds, less on a faster display.
+    fn scaled(&self, at_120: f64) -> f64 {
+        at_120.min(at_120 * self.period * 0.12)
+    }
+    /// The middle place of the last frames, and how far apart most of them are.
+    fn place(&self, frames: usize) -> Option<(f64, f64)> {
+        let last = *self.sent.back()? * 1e3;
+        if frames == 0 || frames > self.sent.len() {
+            return None;
         }
-        self.last = Some(now);
-        // Short of half a refresh, or early pictures would read as late ones.
-        let target = MARGIN_NS.max(spread / 2).min(period * 2 / 5);
-        let mut error = (i64::from(report.lead_ns) - target).rem_euclid(period);
-        if error > period / 2 {
-            error -= period;
-        }
-        self.errors[self.seen % 3] = error as f64 / 1e6;
-        self.seen += 1;
-        if self.seen < 3 {
-            return;
-        }
-        let mut errors = self.errors;
-        errors.sort_by(f64::total_cmp);
-        let (error, spread) = (errors[1], errors[2] - errors[0]);
-        // Around half a refresh off, the errors of one place have both signs.
-        if spread > period as f64 / 2e6 {
-            return;
-        }
-        let seconds = elapsed.map_or(0., |elapsed| elapsed.min(TIMEOUT).as_secs_f64());
-        self.trim = (self.trim + TRIM * error * seconds).clamp(-MOST, MOST);
-        self.offset = (GAIN * error + self.trim).clamp(-MOST, MOST);
-        self.fresh = true;
+        // Around the last one, as a cluster can lie across the start of a refresh.
+        let mut around: Vec<f64> = self
+            .sent
+            .range(self.sent.len() - frames..)
+            .map(|at| nearest(at * 1e3 - last, self.period))
+            .collect();
+        around.sort_by(f64::total_cmp);
+        let spread = around[frames * 9 / 10] - around[frames / 10];
+        Some(((last + around[frames / 2]) % self.period, spread))
     }
 
-    /// The limit to set instead of `rate`, once after each report that says one.
-    pub fn take(&mut self, rate: Rate) -> Option<Rate> {
-        std::mem::take(&mut self.fresh)
-            .then(|| Rate((f64::from(rate.0) * (1. - self.offset / 1e6)).round() as u32))
+    pub fn report(&mut self, report: &Report, now: Instant) {
+        // Pictures ready at any time within a refresh: the game is not at its limit.
+        if self.base.0 == 0 || report.period_ns == 0 || report.spread_ns > report.period_ns / 2 {
+            return;
+        }
+        let base = 1e6 / f64::from(self.base.0);
+        let refreshes = (base * 1e6 / f64::from(report.period_ns)).round().max(1.);
+        if self.period != base / refreshes {
+            self.period = base / refreshes;
+            self.latch = None;
+        }
+        let frames = usize::from(report.frames).min(self.sent.len());
+        // Moved in between, they say nothing about one place.
+        let Some((place, _)) = self
+            .place(frames)
+            .filter(|(_, spread)| *spread <= self.scaled(2.5))
+        else {
+            return;
+        };
+        let (at, period) = (self.seconds(now), self.period);
+        let lead = f64::from(report.lead_ns) / 1e6 + place;
+        // Short of half a refresh, or early pictures would read as late ones.
+        let target = MARGIN
+            .max(f64::from(report.spread_ns) / 2e6)
+            .min(period * 0.4);
+        let stray = self.scaled(1.5);
+        let new = Latch {
+            lead,
+            drift: 0.,
+            at,
+            target,
+            reports: 1,
+            strays: 0,
+        };
+        let Some(latch) = self.latch.as_mut().filter(|latch| at - latch.at < TIMEOUT) else {
+            self.latch = Some(new);
+            return;
+        };
+        let elapsed = at - latch.at;
+        let expected = latch.lead + latch.drift * elapsed;
+        let error = nearest(lead - expected, period);
+        if error.abs() > stray {
+            latch.strays += 1;
+            if latch.strays == 3 {
+                *latch = Latch {
+                    drift: latch.drift,
+                    ..new
+                };
+            }
+            return;
+        }
+        latch.reports += 1;
+        latch.lead = expected + error * (1. / f64::from(latch.reports)).max(0.2);
+        if latch.reports > 4 {
+            let drift = latch.drift + 0.03 * error / elapsed.max(0.2);
+            latch.drift = drift.clamp(-OFF_RATE, OFF_RATE);
+        }
+        (latch.at, latch.target, latch.strays) = (at, target, 0);
+    }
+
+    /// Whether [`Self::take`] is to look again, ten times a second.
+    pub fn due(&mut self, now: Instant) -> bool {
+        let at = self.seconds(now);
+        let due = at >= self.looked + EVERY;
+        if due {
+            self.looked = at;
+        }
+        due
+    }
+    /// The limit to set now, where it is to change. `base` is the one in force without this.
+    pub fn take(&mut self, base: Rate, now: Instant) -> Option<Rate> {
+        let at = self.seconds(now);
+        if self.base != base {
+            // The limiter was set to it. The latch keeps its place only at the same rate.
+            *self = Self {
+                epoch: self.epoch,
+                sent: std::mem::take(&mut self.sent),
+                base,
+                jump: self.jump,
+                looked: at,
+                changed: at,
+                ..Self::default()
+            };
+        }
+        // Moved for longer than a whole refresh takes: the reports or the frames stopped.
+        if self.moving != 0. && at > self.changed + TIMEOUT {
+            self.before = None;
+            return Some(self.change(at, self.level, 0.));
+        }
+        let latch = self
+            .latch
+            .filter(|latch| latch.reports >= 2 && at - latch.at < TIMEOUT)?;
+        let last = NOW as f64 * 1e3 / f64::from(base.0);
+        if at < self.changed + TAKES_AT_MOST + last {
+            return None;
+        }
+        let (place, spread) = self.place(NOW)?;
+        if self.sent[self.sent.len() - NOW] < at - 1.6 * last || spread > self.scaled(3.5) {
+            return None;
+        }
+        // How much later the pictures should come.
+        let early = latch.lead + latch.drift * (at - latch.at) - place - latch.target;
+        if let Some(before) = self.before.take() {
+            let moved = (self.limit - self.level) * (at - self.changed - TAKES);
+            let error = nearest(before - moved - early - self.jump, self.period);
+            self.jump = (self.jump + error / 2.).rem_euclid(self.period);
+        }
+        // The way that does not cross the latch, unless they are only just too close to it.
+        let closest = 1. - latch.target;
+        if self.moving != 0. {
+            let left = within(
+                (early - self.jump) * self.moving,
+                -self.scaled(0.5),
+                self.period,
+            );
+            let meanwhile = (self.limit - self.level) * TAKES;
+            if left > meanwhile.abs() {
+                return None;
+            }
+            self.before = Some(early - meanwhile);
+            return Some(self.change(at, self.level, 0.));
+        }
+        let early = within(early, closest.min(0.), self.period);
+        let jumped = self.scaled(0.8);
+        match &mut self.hold {
+            Some(hold) if (early - hold.last).abs() < jumped => hold.last = early,
+            hold => {
+                *hold = Some(Hold {
+                    since: at,
+                    first: early,
+                    last: early,
+                });
+            }
+        }
+        if early > -self.scaled(CLOSER) && early < self.scaled(FURTHER) {
+            self.outside = 0;
+            return None;
+        }
+        self.outside += 1;
+        if self.outside < 2 || at < self.rest {
+            return None;
+        }
+        if let Some(hold) = self.hold.filter(|hold| at - hold.since > 0.8) {
+            let held = at - hold.since;
+            let drift = (hold.last - hold.first) / held * (held / 3.).min(1.);
+            self.level = (self.level + drift).clamp(-OFF_RATE, OFF_RATE);
+        }
+        // A game that is not at its limit does not follow it: try less and less often.
+        self.in_vain = if at - self.changed > 3. {
+            0
+        } else {
+            (self.in_vain + 1).min(6)
+        };
+        self.rest = at + 0.25 * f64::from(1 << self.in_vain);
+        let way = within(early - 2. * self.jump, closest.min(0.), self.period);
+        let speed = (way.abs() * 2.).clamp(1., FASTEST);
+        self.before = Some(early);
+        Some(self.change(at, self.level + speed * way.signum(), way.signum()))
+    }
+    fn change(&mut self, at: f64, limit: f64, moving: f64) -> Rate {
+        (self.changed, self.limit, self.moving) = (at, limit, moving);
+        (self.hold, self.outside) = (None, 0);
+        Rate((f64::from(self.base.0) * (1. - limit / 1e3)).round() as u32)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LATCH: f64 = 1. / 119.77;
-
-    /// A game limited to `limit` whose limiter runs `off` ppm fast, to a display latching every
-    /// `LATCH`, for `seconds`. Returns the early edge of each report in milliseconds.
-    fn run(start: f64, off: f64, seconds: f64, steer: bool) -> Vec<f64> {
-        let base = Rate(119_770);
-        let (mut limit, mut phase) = (base, LimitPhase::default());
-        let epoch = Instant::now();
-        let (mut at, mut seed, mut leads) = (start, 7_u32, Vec::new());
-        let mut slacks = Vec::new();
-        while at < seconds {
-            at += 1. / (f64::from(limit.0) / 1000. * (1. + off / 1e6));
-            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-            let ready = at + 0.001 * f64::from(seed >> 16) / 65_536.;
-            slacks.push((ready / LATCH).ceil() * LATCH - ready);
-            if slacks.len() < 60 {
-                continue;
-            }
-            // Around the first one, as a cluster can lie across the latch.
-            let first = slacks[0];
-            let mut around: Vec<f64> = slacks
-                .drain(..)
-                .map(|s| (s - first + LATCH * 1.5).rem_euclid(LATCH) - LATCH / 2.)
-                .collect();
-            around.sort_by(f64::total_cmp);
-            let mut lead = (first + around[6]).rem_euclid(LATCH);
-            if lead > LATCH / 2. {
-                lead -= LATCH;
-            }
-            leads.push(lead * 1e3);
-            let report = Report {
-                frames: 60,
-                period_ns: 8_333_333,
-                lead_ns: (lead * 1e9) as i32,
-                spread_ns: ((around[54] - around[6]) * 1e9) as u32,
-            };
-            phase.report(&report, epoch + Duration::from_secs_f64(at));
-            if let Some(rate) = phase.take(base).filter(|_| steer) {
-                assert!(rate.0.abs_diff(base.0) <= 240, "{rate:?}");
-                limit = rate;
-            }
-        }
-        leads
-    }
-
-    #[test]
-    fn pictures_settle_just_before_the_latch_from_any_place_in_a_refresh() {
-        for start in [0., 0.002, 0.004, 0.006, 0.008] {
-            for off in [-900., -300., 0., 300., 900.] {
-                let leads = run(start, off, 60., true);
-                for lead in &leads[leads.len() / 2..] {
-                    assert!((2.5..3.6).contains(lead), "{start} {off}: {lead}");
-                }
-            }
-        }
-        // Not steered, they stay where they started.
-        let left = run(0.002, 0., 60., false);
-        assert!((left[0] - left[left.len() - 1]).abs() < 0.3);
-        assert!(!(2.5..3.6).contains(&left[left.len() - 1]));
-    }
-
-    #[test]
-    fn a_game_below_its_limit_is_left_alone() {
-        let mut phase = LimitPhase::default();
-        let start = Instant::now();
-        for index in 0..20 {
-            let report = Report {
-                frames: 45,
-                period_ns: 8_333_333,
-                lead_ns: index * 400_000,
-                spread_ns: 6_600_000,
-            };
-            phase.report(&report, start + Duration::from_millis(500) * index as u32);
-        }
-        assert_eq!(phase.take(Rate(119_770)), None);
-    }
-}
+mod tests;
