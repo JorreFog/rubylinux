@@ -266,10 +266,12 @@ fn paced_lead(lead: u32, late_us: u32) -> u32 {
     ((lead * 7 + late) / 8).min(PACED_LEAD_MAX_US)
 }
 
-/// Keeps the screen from blanking and locking while it is captured. The desktop also drops the
+/// Keeps the screen from blanking and locking while it is captured, and other programs'
+/// notifications from covering the picture; Plasma keeps those in its history. The desktop also drops the
 /// request when the host's connection ends, so a crash leaves nothing behind.
 pub struct DisplayAwake {
     cookie: Option<u32>,
+    quiet: Option<u32>,
     /// The guard stays on the thread that made it, as upstream's.
     _thread: std::marker::PhantomData<std::rc::Rc<()>>,
 }
@@ -286,6 +288,19 @@ fn screen_saver<T: serde::Serialize + zbus::zvariant::DynamicType>(
         body,
     )?)
 }
+fn notifications<T: serde::Serialize + zbus::zvariant::DynamicType>(
+    method: &str,
+    body: &T,
+) -> Result<zbus::Message> {
+    const NAME: &str = "org.freedesktop.Notifications";
+    Ok(dbus::session()?.call_method(
+        Some(NAME),
+        "/org/freedesktop/Notifications",
+        Some(NAME),
+        method,
+        body,
+    )?)
+}
 impl DisplayAwake {
     pub fn enter() -> Result<Self> {
         // Not worth failing a stream for: a compositor without a screen saver has none to stop.
@@ -294,8 +309,18 @@ impl DisplayAwake {
         if let Err(error) = &cookie {
             tracing::debug!(%error, "the desktop offers no way to keep the screen on");
         }
+        let hints = std::collections::HashMap::<&str, zbus::zvariant::Value<'_>>::new();
+        let quiet = notifications(
+            "Inhibit",
+            &("rubylight", "The desktop is being streamed", hints),
+        )
+        .and_then(|reply| Ok(reply.body().deserialize::<u32>()?));
+        if let Err(error) = &quiet {
+            tracing::debug!(%error, "the desktop offers no way to hold notifications back");
+        }
         Ok(Self {
             cookie: cookie.ok(),
+            quiet: quiet.ok(),
             _thread: std::marker::PhantomData,
         })
     }
@@ -306,6 +331,11 @@ impl Drop for DisplayAwake {
             && let Err(error) = screen_saver("UnInhibit", &(cookie,))
         {
             tracing::debug!(%error, "letting the screen blank again failed");
+        }
+        if let Some(cookie) = self.quiet
+            && let Err(error) = notifications("UnInhibit", &(cookie,))
+        {
+            tracing::debug!(%error, "letting notifications through again failed");
         }
     }
 }
