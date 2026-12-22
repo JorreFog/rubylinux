@@ -99,10 +99,14 @@ pub(super) fn handle_qos_packet(
                 match sync.on_payload(Instant::now(), payload) {
                     Some(report) => {
                         s.client_refresh.lock().unwrap().report(&report);
-                        s.limit_phase
-                            .lock()
-                            .unwrap()
-                            .report(&report, Instant::now());
+                        // Otherwise the lock itself places the pictures, and the game's
+                        // limit has no say in when they arrive.
+                        if sync.standing_aside() {
+                            s.limit_phase
+                                .lock()
+                                .unwrap()
+                                .report(&report, Instant::now());
+                        }
                         tracing::debug!(
                             lead_ns = report.lead_ns,
                             spread_ns = report.spread_ns,
