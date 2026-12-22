@@ -18,7 +18,6 @@ mod microphone;
 pub mod notify;
 pub mod workstation;
 
-
 pub use microphone::{
     MicrophoneFormats, MicrophoneRoute, SavedDefaults, SteamMicrophoneGain,
     install_steam_microphone, match_steam_microphone_format, recover_microphone, steam_microphone,
@@ -79,8 +78,11 @@ fn read(directory: &Path, file: &str) -> Option<Journal> {
     serde_json::from_slice(&std::fs::read(directory.join(file)).ok()?).ok()
 }
 fn save(directory: &Path, file: &str, journal: &Journal) -> Result<()> {
-    butterpollo_session::state::atomic_write(&directory.join(file), &serde_json::to_vec_pretty(journal)?)
-        .context("saving the audio devices to restore")
+    butterpollo_session::state::atomic_write(
+        &directory.join(file),
+        &serde_json::to_vec_pretty(journal)?,
+    )
+    .context("saving the audio devices to restore")
 }
 fn forget(directory: &Path, file: &str) -> Result<()> {
     match std::fs::remove_file(directory.join(file)) {
@@ -163,14 +165,22 @@ fn desired_capture_only(config: &Config, host_audio: bool) -> bool {
     host_audio || !config.boolean("stream_audio", true)
 }
 fn desired_sink(config: &Config, host_audio: bool) -> &str {
-    config.get(if host_audio { "audio_sink" } else { "virtual_sink" }, "")
+    config.get(
+        if host_audio {
+            "audio_sink"
+        } else {
+            "virtual_sink"
+        },
+        "",
+    )
 }
 /// The sink the user named, by node name or by the name sound settings show.
 fn find<'a>(available: &'a [Endpoint], wanted: &str) -> Option<&'a Endpoint> {
-    available
-        .iter()
-        .find(|e| e.id == wanted)
-        .or_else(|| available.iter().find(|e| e.name.eq_ignore_ascii_case(wanted)))
+    available.iter().find(|e| e.id == wanted).or_else(|| {
+        available
+            .iter()
+            .find(|e| e.name.eq_ignore_ascii_case(wanted))
+    })
 }
 /// Makes the host's sink with `channels`, which replaces one of another layout.
 fn own_sink(connection: &Arc<Connection>, channels: usize) -> Result<VirtualSink> {
@@ -375,7 +385,10 @@ impl Route {
                 .default(pw::Default::Sink)
                 .context("no audio output is available");
         }
-        if nodes.iter().any(|node| node.is_sink() && node.name == self.sink) {
+        if nodes
+            .iter()
+            .any(|node| node.is_sink() && node.name == self.sink)
+        {
             return Ok(self.sink.clone());
         }
         if config.boolean("auto_capture_sink", true) && !self.virtual_sink {

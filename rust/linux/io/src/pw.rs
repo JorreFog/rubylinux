@@ -336,7 +336,12 @@ impl Connection {
             "default.configured.audio.sink"
         };
         let value = name.map(|name| serde_json::json!({ "name": name }).to_string());
-        self.metadata(0, key, value.as_ref().map(|_| "Spa:String:JSON"), value.as_deref())
+        self.metadata(
+            0,
+            key,
+            value.as_ref().map(|_| "Spa:String:JSON"),
+            value.as_deref(),
+        )
     }
     /// Moves a program's stream to the sink with `serial`, or back to where it would go.
     pub(crate) fn move_stream(&self, node: u32, serial: Option<u64>) -> Result<()> {
@@ -355,8 +360,11 @@ impl Connection {
         description: &str,
         channels: usize,
     ) -> Result<VirtualSink> {
-        let (c_name, description, position) =
-            (text(name)?, text(description)?, text(&position_text(channels))?);
+        let (c_name, description, position) = (
+            text(name)?,
+            text(description)?,
+            text(&position_text(channels))?,
+        );
         let mut error = 0;
         // SAFETY: the texts live through the call.
         let proxy = unsafe {
@@ -378,7 +386,11 @@ impl Connection {
             connection: self.clone(),
         })
     }
-    pub(crate) fn stream(self: &Arc<Self>, open: Open<'_>, sink: Arc<dyn Samples>) -> Result<Stream> {
+    pub(crate) fn stream(
+        self: &Arc<Self>,
+        open: Open<'_>,
+        sink: Arc<dyn Samples>,
+    ) -> Result<Stream> {
         let target = open.target.map(text).transpose()?;
         let name = text(open.name)?;
         let user = Box::new(User {
@@ -390,13 +402,20 @@ impl Connection {
             // raises a client's data thread itself.
             static RAISED: crate::sched::Raised = crate::sched::Raised::realtime(20);
         }
-        unsafe extern "C" fn data(user: *mut c_void, samples: *mut f32, frames: u32, channels: u32) {
+        unsafe extern "C" fn data(
+            user: *mut c_void,
+            samples: *mut f32,
+            frames: u32,
+            channels: u32,
+        ) {
             RAISED.with(|_| ());
             // SAFETY: the user data outlives the stream; the buffer holds that many samples.
             unsafe {
                 let samples =
                     std::slice::from_raw_parts_mut(samples, frames as usize * channels as usize);
-                (*user.cast::<User>()).samples.process(samples, channels as usize);
+                (*user.cast::<User>())
+                    .samples
+                    .process(samples, channels as usize);
             }
         }
         unsafe extern "C" fn state(user: *mut c_void, state: c_int, error: *const c_char) {
@@ -435,9 +454,16 @@ impl Connection {
             )
         };
         let Some(raw) = NonNull::new(raw) else {
-            let said = user.failed.lock().unwrap_or_else(PoisonError::into_inner).take();
+            let said = user
+                .failed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take();
             let error = std::io::Error::from_raw_os_error(-error);
-            bail!("opening an audio stream: {}", said.unwrap_or_else(|| error.to_string()));
+            bail!(
+                "opening an audio stream: {}",
+                said.unwrap_or_else(|| error.to_string())
+            );
         };
         Ok(Stream {
             raw,

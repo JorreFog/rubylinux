@@ -16,7 +16,8 @@ use crate::heads::{APPLY, Change, Head, Mode, nearest};
 use anyhow::{Context, Result, bail, ensure};
 use std::{sync::OnceLock, time::Instant};
 use wayland_client::{
-    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop, event_created_child,
+    Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
+    event_created_child,
     protocol::wl_registry::{self, WlRegistry},
 };
 
@@ -59,7 +60,10 @@ impl Outputs {
             });
         &mut self.listed[at].1
     }
-    fn mode(&mut self, mode: &KdeOutputDeviceModeV2) -> Option<&mut (KdeOutputDeviceModeV2, Mode, bool)> {
+    fn mode(
+        &mut self,
+        mode: &KdeOutputDeviceModeV2,
+    ) -> Option<&mut (KdeOutputDeviceModeV2, Mode, bool)> {
         self.listed
             .iter_mut()
             .flat_map(|(_, listed)| &mut listed.modes)
@@ -282,9 +286,8 @@ pub(super) fn available() -> bool {
     // Not remembered while the compositor cannot be reached.
     match NEW_ENOUGH.get() {
         Some(known) => *known,
-        None => Session::open().is_ok_and(|session| {
-            *NEW_ENOUGH.get_or_init(|| session.outputs.manager.is_some())
-        }),
+        None => Session::open()
+            .is_ok_and(|session| *NEW_ENOUGH.get_or_init(|| session.outputs.manager.is_some())),
     }
 }
 pub(super) fn heads() -> Result<Vec<Head>> {
@@ -379,7 +382,10 @@ pub(super) fn add_mode(name: &str, wanted: Mode) -> Result<()> {
     session.configure(|outputs, configuration, queue| {
         let (device, listed) = outputs.named(name)?;
         ensure!(listed.custom, "KWin takes no modes for {name}");
-        let manager = outputs.manager.as_ref().context("KWin's protocol is gone")?;
+        let manager = outputs
+            .manager
+            .as_ref()
+            .context("KWin's protocol is gone")?;
         let modes = manager.create_mode_list(queue, ());
         if modes.version() >= EXACT {
             // No cable carries it: a blank of any length does, and the clock gives the exact rate.

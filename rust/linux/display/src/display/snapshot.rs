@@ -32,7 +32,10 @@ impl Snapshot {
     }
     pub fn decode(value: &serde_json::Value) -> Result<Self> {
         let snapshot: Self = serde_json::from_value(value.clone())?;
-        ensure!(snapshot.version == 1, "unsupported display snapshot version");
+        ensure!(
+            snapshot.version == 1,
+            "unsupported display snapshot version"
+        );
         ensure!(!snapshot.nodes.is_empty(), "the display snapshot is empty");
         Ok(snapshot)
     }

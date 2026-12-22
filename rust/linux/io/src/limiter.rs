@@ -36,11 +36,7 @@ impl Lease {
         Ok(Self)
     }
 }
-pub fn retarget_rate(
-    _config: &Config,
-    _policy: &Policy,
-    on_done: impl FnOnce() + Send + 'static,
-) {
+pub fn retarget_rate(_config: &Config, _policy: &Policy, on_done: impl FnOnce() + Send + 'static) {
     on_done();
 }
 pub fn active_rate() -> Option<Rate> {

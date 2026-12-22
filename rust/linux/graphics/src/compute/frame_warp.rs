@@ -411,8 +411,15 @@ fn compare(
                 };
                 let (code, then) = (&current[y], &old[y]);
                 let (beside, beside_then) = (shifted(code), shifted(then));
-                let [changed, side, under, side_then, under_then, side_step, under_step] =
-                    &mut flags;
+                let [
+                    changed,
+                    side,
+                    under,
+                    side_then,
+                    under_then,
+                    side_step,
+                    under_step,
+                ] = &mut flags;
                 differ(changed, code, then, limit);
                 differ(side, code, &beside, limit);
                 differ(under, code, &current[other], limit);

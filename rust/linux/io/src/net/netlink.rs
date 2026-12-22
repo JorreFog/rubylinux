@@ -8,7 +8,11 @@ pub(super) fn socket(groups: u32, nonblocking: bool) -> std::io::Result<OwnedFd>
     let flags = libc::SOCK_CLOEXEC | if nonblocking { libc::SOCK_NONBLOCK } else { 0 };
     // SAFETY: a new socket owned from here on; the address is a live local of its own size.
     unsafe {
-        let fd = libc::socket(libc::AF_NETLINK, libc::SOCK_RAW | flags, libc::NETLINK_ROUTE);
+        let fd = libc::socket(
+            libc::AF_NETLINK,
+            libc::SOCK_RAW | flags,
+            libc::NETLINK_ROUTE,
+        );
         if fd < 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -70,7 +74,20 @@ pub(super) fn route(peer: IpAddr) -> Option<PeerRoute> {
         IpAddr::V6(ip) => (libc::AF_INET6 as u8, ip.octets().to_vec()),
     };
     // rtmsg: family, dst_len, src_len, tos, table, protocol, scope, type, flags.
-    let mut body = vec![family, (octets.len() * 8) as u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut body = vec![
+        family,
+        (octets.len() * 8) as u8,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+    ];
     attribute(&mut body, libc::RTA_DST, &octets);
     let mut request = Vec::with_capacity(16 + body.len());
     request.extend(((16 + body.len()) as u32).to_ne_bytes());

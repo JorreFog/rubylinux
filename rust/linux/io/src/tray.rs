@@ -24,8 +24,8 @@ pub use notices::{
     guest_join_ended, launch_error, notices_due, notify, notify_guest_join, notify_pairing,
     pairing_request_ended, release_overdue_notices, try_notify,
 };
-use status::{Item, Status};
 pub use status::WorkStatus;
+use status::{Item, Status};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -411,7 +411,10 @@ fn layout(lines: &[Line], id: i32, depth: i32, names: &[String]) -> Layout {
             .unwrap_or_default(),
     };
     if id == 0 {
-        properties.insert("children-display".into(), Value::from("submenu").try_into().unwrap());
+        properties.insert(
+            "children-display".into(),
+            Value::from("submenu").try_into().unwrap(),
+        );
     }
     let children = if depth == 0 {
         vec![]
@@ -605,10 +608,7 @@ fn register_on_watcher(bus: &Connection) {
         ),
     }
     for change in &mut changes {
-        if change
-            .args()
-            .is_ok_and(|args| args.new_owner().is_some())
-        {
+        if change.args().is_ok_and(|args| args.new_owner().is_some()) {
             let _ = register();
         }
     }

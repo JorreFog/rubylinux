@@ -14,8 +14,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let connection = wayland_client::Connection::connect_to_env().ok();
     let mut made = None;
-    if let Some(mode) = arguments.get(1).and_then(|name| name.strip_prefix("virtual:")) {
-        let numbers: Vec<u32> = mode.split(['x', '@']).filter_map(|n| n.parse().ok()).collect();
+    if let Some(mode) = arguments
+        .get(1)
+        .and_then(|name| name.strip_prefix("virtual:"))
+    {
+        let numbers: Vec<u32> = mode
+            .split(['x', '@'])
+            .filter_map(|n| n.parse().ok())
+            .collect();
         let [width, height, hertz] = numbers[..] else {
             return Err("virtual:WIDTHxHEIGHT@HERTZ".into());
         };
@@ -27,13 +33,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (width, height),
         )?;
         println!("{} made after {:?}", output.name(), began.elapsed());
-        let mode = desktop::Mode { width, height, refresh_mhz: hertz * 1000 };
+        let mode = desktop::Mode {
+            width,
+            height,
+            refresh_mhz: hertz * 1000,
+        };
         desktop::add_mode(output.name(), mode)?;
         println!("mode listed after {:?}", began.elapsed());
-        desktop::apply(&[desktop::Change { mode: Some(mode), ..desktop::Change::of(output.name()) }])?;
+        desktop::apply(&[desktop::Change {
+            mode: Some(mode),
+            ..desktop::Change::of(output.name())
+        }])?;
         println!("mode set after {:?}", began.elapsed());
         for head in desktop::heads()? {
-            println!("  {} {:?} at {:?} primary {}", head.name, head.mode, head.position, head.primary);
+            println!(
+                "  {} {:?} at {:?} primary {}",
+                head.name, head.mode, head.position, head.primary
+            );
         }
         made = Some(output);
     }
@@ -53,7 +69,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(way) => Capture::open_way(way, &options),
         None => Capture::open(&options),
     }?;
-    println!("{} opened after {:?}", capture.protocol(), started.elapsed());
+    println!(
+        "{} opened after {:?}",
+        capture.protocol(),
+        started.elapsed()
+    );
     let seconds = arguments.get(2).and_then(|s| s.parse().ok()).unwrap_or(3);
     let end = Instant::now() + Duration::from_secs(seconds);
     let (mut count, mut last, mut sums) = (0, 0, std::collections::HashSet::new());

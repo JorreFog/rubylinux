@@ -450,7 +450,10 @@ mod tests {
 
     #[test]
     fn a_process_keeps_one_identity_and_loses_it_on_exit() {
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let started = creation_time(child.id());
         assert_ne!(started, 0);
         assert!(started <= now() && now() - started < 50_000_000);

@@ -64,10 +64,10 @@ impl Render {
             .samples
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        let _ = self
-            .queue
-            .wanted
-            .wait_timeout(queue, timeout.clamp(Duration::from_millis(1), Duration::from_secs(1)));
+        let _ = self.queue.wanted.wait_timeout(
+            queue,
+            timeout.clamp(Duration::from_millis(1), Duration::from_secs(1)),
+        );
     }
     /// Moves what the device has room for from `playout`. Returns the samples written.
     pub fn fill(&mut self, playout: &mut Playout) -> Result<usize> {

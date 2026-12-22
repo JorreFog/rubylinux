@@ -12,14 +12,14 @@ mod spawn;
 pub mod suspend;
 pub mod suspend_watch;
 
-pub(crate) use control::{Event, wait_any};
 pub use control::{CommandCancellation, HostShutdown, StopSignal, request_stop};
+pub(crate) use control::{Event, wait_any};
 pub(crate) use inspect::pids;
-pub(crate) use inspect::{family, quoted, words};
 pub use inspect::{
     AudioProcess, Usage, command_arguments, command_target, creation_time, environment_of,
     find_program, image_path, now, processes, shell_command, stop_processes, usage,
 };
+pub(crate) use inspect::{family, quoted, words};
 pub use security::*;
 pub use session::*;
 pub use spawn::{PipedChild, Process, user_environment};

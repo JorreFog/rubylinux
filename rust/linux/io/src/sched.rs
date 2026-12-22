@@ -53,10 +53,23 @@ extern "C" fn overrun(_signal: i32) {
         // The kernel moved the soft limit a second up when it sent the signal.
         let mut limit: libc::rlimit64 = std::mem::zeroed();
         let none = std::ptr::null::<libc::rlimit64>();
-        if libc::syscall(libc::SYS_prlimit64, 0, libc::RLIMIT_RTTIME, none, &raw mut limit) == 0 {
+        if libc::syscall(
+            libc::SYS_prlimit64,
+            0,
+            libc::RLIMIT_RTTIME,
+            none,
+            &raw mut limit,
+        ) == 0
+        {
             limit.rlim_cur = RT_SOFT_US;
             let unused = std::ptr::null_mut::<libc::rlimit64>();
-            libc::syscall(libc::SYS_prlimit64, 0, libc::RLIMIT_RTTIME, &raw const limit, unused);
+            libc::syscall(
+                libc::SYS_prlimit64,
+                0,
+                libc::RLIMIT_RTTIME,
+                &raw const limit,
+                unused,
+            );
         }
         OVERRUNS.fetch_add(1, Ordering::Release);
         *libc::__errno_location() = errno;
@@ -163,7 +176,8 @@ impl Raised {
             unsafe {
                 let before = libc::getpriority(libc::PRIO_PROCESS, thread as u32);
                 let raised_to = [-15, -11, -5].into_iter().find(|nice| {
-                    *nice < before && libc::setpriority(libc::PRIO_PROCESS, thread as u32, *nice) == 0
+                    *nice < before
+                        && libc::setpriority(libc::PRIO_PROCESS, thread as u32, *nice) == 0
                 });
                 raised.nice = raised_to.map(|_| before);
             }

@@ -64,7 +64,10 @@ fn hyprland(command: &str) -> Result<()> {
     socket.write_all(command.as_bytes())?;
     let mut answer = String::new();
     socket.read_to_string(&mut answer)?;
-    ensure!(answer.trim() == "ok", "Hyprland refused \"{command}\": {answer}");
+    ensure!(
+        answer.trim() == "ok",
+        "Hyprland refused \"{command}\": {answer}"
+    );
     Ok(())
 }
 /// New windows open on this display from now on.

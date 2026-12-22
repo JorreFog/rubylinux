@@ -24,11 +24,11 @@ pub use modes::{
 pub use monitor::Monitor;
 pub use retained::Retained;
 pub use snapshot::Snapshot;
-pub(crate) use topology::{change_nodes, node_of};
 pub use topology::{
     Topology, active_device_ids, active_displays, apply_layout, edid_refresh, monitors,
     restore_positions, shown_primary,
 };
+pub(crate) use topology::{change_nodes, node_of};
 pub use virtual_display::{
     RenderAdapter, RenderResolver, VirtualDisplay, VirtualOptions, configured_render_adapter_with,
     ensure_virtual_display_available, joinable_mode, virtual_display_available,

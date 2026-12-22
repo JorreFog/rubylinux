@@ -31,7 +31,10 @@ pub fn open_unfollowed(path: &Path, folder: bool) -> std::io::Result<File> {
         // A FIFO in the file's place must not block the open.
         flags |= libc::O_NONBLOCK;
     }
-    let file = OpenOptions::new().read(true).custom_flags(flags).open(path)?;
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(flags)
+        .open(path)?;
     let kind = file.metadata()?;
     if kind.is_dir() != folder || (!folder && !kind.is_file()) {
         return Err(std::io::Error::other(if folder {
@@ -83,15 +86,18 @@ pub fn account_name(sid: &str) -> Option<String> {
             buffer.len(),
             &mut found,
         );
-        (result == 0 && !found.is_null())
-            .then(|| CStr::from_ptr(record.pw_name).to_string_lossy().into_owned())
+        (result == 0 && !found.is_null()).then(|| {
+            CStr::from_ptr(record.pw_name)
+                .to_string_lossy()
+                .into_owned()
+        })
     }
 }
 
 /// Give only the host's user access to `folder` and the files in it.
 pub fn restrict_to_administrators(folder: &Path) -> Result<()> {
-    let checked = open_unfollowed(folder, true)
-        .with_context(|| format!("opening {}", folder.display()))?;
+    let checked =
+        open_unfollowed(folder, true).with_context(|| format!("opening {}", folder.display()))?;
     checked.set_permissions(Permissions::from_mode(0o700))?;
     for entry in std::fs::read_dir(folder)?.flatten() {
         if entry.file_type().is_ok_and(|kind| kind.is_file())

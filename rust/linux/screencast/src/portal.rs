@@ -94,7 +94,13 @@ fn permission(options: &Options) -> Option<std::path::PathBuf> {
         .as_deref()
         .unwrap_or("any")
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
         .collect();
     Some(folder.join(format!("screen-{name}")))
 }
@@ -136,15 +142,20 @@ pub(crate) fn cast(options: &Options) -> Result<Cast, Error> {
         .and_then(|value| String::try_from(value).ok())
         .ok_or_else(|| Error::Refused("the portal opened no session".into()))?;
     let session = Session {
-        path: OwnedObjectPath::try_from(handle)
-            .map_err(|e| Error::Refused(e.to_string()))?,
+        path: OwnedObjectPath::try_from(handle).map_err(|e| Error::Refused(e.to_string()))?,
         connection: connection.clone(),
     };
     let known = permission(options);
-    let kept = known.as_deref().and_then(|path| fs::read_to_string(path).ok());
+    let kept = known
+        .as_deref()
+        .and_then(|path| fs::read_to_string(path).ok());
     let modes: u32 = portal.get_property("AvailableCursorModes").unwrap_or(1);
     // 1 hides the pointer, 2 draws it.
-    let pointer = if options.cursor && modes & 2 != 0 { 2u32 } else { 1 };
+    let pointer = if options.cursor && modes & 2 != 0 {
+        2u32
+    } else {
+        1
+    };
     request(&connection, Duration::from_secs(10), |token| {
         let mut wanted = HashMap::from([
             ("handle_token", Value::from(token)),

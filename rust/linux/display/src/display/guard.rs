@@ -92,7 +92,9 @@ impl Guard {
         let (lease, attached_existing) = virtual_display::lease(id, mode, options)?;
         let (monitor, generation, mode) = {
             let display = lock_unpoisoned(&lease);
-            let monitor = display.monitor()?.context("the virtual display is not on")?;
+            let monitor = display
+                .monitor()?
+                .context("the virtual display is not on")?;
             (monitor, display.generation, display.modes())
         };
         if !attached_existing
@@ -126,7 +128,11 @@ impl Guard {
             }
         })?;
         let current = modes::of(&monitor.head).context("the display has no mode")?;
-        let current = (current.dmPelsWidth, current.dmPelsHeight, current.refresh_mhz);
+        let current = (
+            current.dmPelsWidth,
+            current.dmPelsHeight,
+            current.refresh_mhz,
+        );
         let turned = monitor.head.transform & 1 == 1;
         let guard = Self {
             output: monitor.display_name.clone(),
@@ -238,7 +244,10 @@ impl Guard {
     /// Set the stream's mode on an owned virtual display again, after a step that may have
     /// given it another, such as a layout.
     pub fn apply_virtual_mode(&self, stage: &str) {
-        let Some(lease) = self.virtual_display.as_ref().filter(|_| !self.attached_existing)
+        let Some(lease) = self
+            .virtual_display
+            .as_ref()
+            .filter(|_| !self.attached_existing)
         else {
             return;
         };
@@ -250,7 +259,11 @@ impl Guard {
                 let shown = now.is_some_and(|now| {
                     timing_matches(mode, (now.dmPelsWidth, now.dmPelsHeight, now.refresh_mhz))
                 });
-                if shown { Ok(()) } else { set_timing(&monitor, mode) }
+                if shown {
+                    Ok(())
+                } else {
+                    set_timing(&monitor, mode)
+                }
             }
             Ok(None) => Ok(()),
             Err(error) => Err(error),
@@ -400,10 +413,7 @@ impl Guard {
         Ok(made)
     }
     /// The state a paused virtual display must still have for a resume that changes nothing.
-    pub fn virtual_warm_state<'a>(
-        &self,
-        monitors: &'a [Monitor],
-    ) -> Option<VirtualWarmState<'a>> {
+    pub fn virtual_warm_state<'a>(&self, monitors: &'a [Monitor]) -> Option<VirtualWarmState<'a>> {
         let lease = self.virtual_display.as_ref()?;
         if lock_unpoisoned(lease).generation != self.generation {
             return None;
@@ -479,7 +489,10 @@ fn give_back(before: &Head, applied: &Change) -> Result<()> {
     if applied.transform.is_some_and(|turn| turn == now.transform) {
         change.transform = Some(before.transform);
     }
-    if applied.scale.is_some_and(|scale| (scale - now.scale).abs() < 0.005) {
+    if applied
+        .scale
+        .is_some_and(|scale| (scale - now.scale).abs() < 0.005)
+    {
         change.scale = Some(before.scale);
     }
     if applied.hdr.is_some() && applied.hdr == now.hdr {

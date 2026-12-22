@@ -27,7 +27,9 @@ pub use interfaces::{
     lan_addresses, lan_interfaces, local_mac, routed_link, routed_link_bps, routed_mtu,
     routed_same_link, tcp_owner, unicast_addresses,
 };
-pub(crate) use interfaces::{adapter_addresses, default_metric, hardware, physical_names, sysfs, wireless};
+pub(crate) use interfaces::{
+    adapter_addresses, default_metric, hardware, physical_names, sysfs, wireless,
+};
 pub use qos::{QosFlow, warm_up_qos};
 pub use reply::ReplySocket;
 

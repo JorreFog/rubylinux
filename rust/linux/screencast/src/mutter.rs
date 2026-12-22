@@ -1,11 +1,7 @@
 //! GNOME: Mutter's own interface, which asks nobody: programs of the user's session may use it,
 //! as GNOME's remote desktop does.
 use crate::{Cast, Error, Options};
-use std::{
-    collections::HashMap,
-    sync::mpsc,
-    time::Duration,
-};
+use std::{collections::HashMap, sync::mpsc, time::Duration};
 use zbus::{
     blocking::{Connection, Proxy},
     zvariant::{OwnedObjectPath, Value},

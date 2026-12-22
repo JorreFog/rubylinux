@@ -211,7 +211,8 @@ fn edid(connector: &str) -> Vec<u8> {
             // card1-DP-1
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            name.split_once('-').is_some_and(|(_, own)| own == connector)
+            name.split_once('-')
+                .is_some_and(|(_, own)| own == connector)
         })
         .and_then(|entry| std::fs::read(entry.path().join("edid")).ok())
         .unwrap_or_default()

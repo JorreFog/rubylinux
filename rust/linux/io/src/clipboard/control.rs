@@ -76,7 +76,10 @@ impl Drop for Control {
     fn drop(&mut self) {
         // Ends the thread: its next event is the last.
         self.shared.ended.store(true, Ordering::Release);
-        let _ = self.connection.display().sync(&self.connection.new_event_queue::<Ignore>().handle(), ());
+        let _ = self
+            .connection
+            .display()
+            .sync(&self.connection.new_event_queue::<Ignore>().handle(), ());
         let _ = self.connection.flush();
     }
 }
@@ -226,9 +229,19 @@ macro_rules! speak {
         }
     };
 }
-speak!(ext, wayland_protocols::ext::data_control::v1::client,
-    ext_data_control_manager_v1::ExtDataControlManagerV1, ext_data_control_device_v1::ExtDataControlDeviceV1,
-    ext_data_control_offer_v1::ExtDataControlOfferV1, ext_data_control_source_v1::ExtDataControlSourceV1);
-speak!(wlr, wayland_protocols_wlr::data_control::v1::client,
-    zwlr_data_control_manager_v1::ZwlrDataControlManagerV1, zwlr_data_control_device_v1::ZwlrDataControlDeviceV1,
-    zwlr_data_control_offer_v1::ZwlrDataControlOfferV1, zwlr_data_control_source_v1::ZwlrDataControlSourceV1);
+speak!(
+    ext,
+    wayland_protocols::ext::data_control::v1::client,
+    ext_data_control_manager_v1::ExtDataControlManagerV1,
+    ext_data_control_device_v1::ExtDataControlDeviceV1,
+    ext_data_control_offer_v1::ExtDataControlOfferV1,
+    ext_data_control_source_v1::ExtDataControlSourceV1
+);
+speak!(
+    wlr,
+    wayland_protocols_wlr::data_control::v1::client,
+    zwlr_data_control_manager_v1::ZwlrDataControlManagerV1,
+    zwlr_data_control_device_v1::ZwlrDataControlDeviceV1,
+    zwlr_data_control_offer_v1::ZwlrDataControlOfferV1,
+    zwlr_data_control_source_v1::ZwlrDataControlSourceV1
+);

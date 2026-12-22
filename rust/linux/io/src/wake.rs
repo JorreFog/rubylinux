@@ -462,7 +462,10 @@ pub fn wake_console_if_idle(reason: &str) -> bool {
         Ok(seconds) if should_wake(seconds) => match wake_console(reason) {
             Ok(()) => true,
             Err(error) => {
-                tracing::warn!(error = format!("{error:#}"), "the display could not be woken");
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "the display could not be woken"
+                );
                 false
             }
         },

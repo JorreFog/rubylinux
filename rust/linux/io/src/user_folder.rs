@@ -345,7 +345,9 @@ impl UserFolder {
             let Ok(name) = entry.file_name().into_string() else {
                 continue;
             };
-            if !metadata.is_file() || is_part(&name) || file_transfer::check_stored_name(&name).is_err()
+            if !metadata.is_file()
+                || is_part(&name)
+                || file_transfer::check_stored_name(&name).is_err()
             {
                 continue;
             }
@@ -575,7 +577,15 @@ mod tests {
             // Another request's sweep leaves an upload in flight alone.
             UserFolder::at(root.path().join("in")).unwrap();
             assert!(part.part_path().unwrap().exists());
-            assert_eq!(folder.list().unwrap().iter().filter(|f| f.name == expected).count(), 0);
+            assert_eq!(
+                folder
+                    .list()
+                    .unwrap()
+                    .iter()
+                    .filter(|f| f.name == expected)
+                    .count(),
+                0
+            );
             assert_eq!(part.finish().unwrap(), expected);
         }
         assert_eq!(folder.list().unwrap().len(), 2);
@@ -595,7 +605,11 @@ mod tests {
         drop(part);
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
         // A part a stopped host left goes with the next open.
-        fs::write(root.path().join(hidden(&file_transfer::part_name("c"))), "x").unwrap();
+        fs::write(
+            root.path().join(hidden(&file_transfer::part_name("c"))),
+            "x",
+        )
+        .unwrap();
         UserFolder::at(root.path().to_path_buf()).unwrap();
         assert_eq!(fs::read_dir(folder.path()).unwrap().count(), 0);
     }

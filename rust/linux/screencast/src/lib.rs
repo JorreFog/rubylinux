@@ -11,12 +11,12 @@ mod portal;
 mod stream;
 
 pub use kwin::VirtualOutput;
-pub use stream::{Error, Frame, PlaneLayout};
 use std::{
     os::fd::{BorrowedFd, OwnedFd},
     path::PathBuf,
     time::{Duration, Instant},
 };
+pub use stream::{Error, Frame, PlaneLayout};
 
 #[derive(Clone, Debug, Default)]
 pub struct Options {

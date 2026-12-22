@@ -177,16 +177,28 @@ mod tests {
         std::os::unix::fs::symlink(temp.path().join("outside/secret"), root.join("link")).unwrap();
         let share = SharedFolder::open(&root).unwrap();
         assert_eq!(share.open_file(&["sub", "file"]).unwrap().1, 5);
-        for names in [&["out", "secret"][..], &["link"], &["..", "outside", "secret"]] {
+        for names in [
+            &["out", "secret"][..],
+            &["link"],
+            &["..", "outside", "secret"],
+        ] {
             assert!(share.open_file(names).is_err(), "{names:?}");
         }
         assert!(share.entries(&["out"]).is_err());
         assert!(share.upload_folder(&["out"]).is_err());
-        let names: Vec<_> = share.entries(&[]).unwrap().into_iter().map(|e| e.name).collect();
+        let names: Vec<_> = share
+            .entries(&[])
+            .unwrap()
+            .into_iter()
+            .map(|e| e.name)
+            .collect();
         assert_eq!(names, ["sub"]);
         fs::hard_link(root.join("sub/file"), root.join("sub/hard")).unwrap();
         assert!(share.open_work_file(&["sub", "file"]).is_err());
         let folder = share.upload_folder(&["sub"]).unwrap();
-        assert_eq!(share.create_part(&folder, "new").unwrap().finish().unwrap(), "new");
+        assert_eq!(
+            share.create_part(&folder, "new").unwrap().finish().unwrap(),
+            "new"
+        );
     }
 }

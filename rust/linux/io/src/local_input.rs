@@ -60,7 +60,10 @@ static LAST_INPUT: Mutex<Option<Instant>> = Mutex::new(None);
 
 /// When the PC's own mouse or keyboard was last used, while the monitor runs.
 pub(crate) fn last_input() -> Option<Instant> {
-    let hub = HUB.lock().unwrap_or_else(PoisonError::into_inner).upgrade()?;
+    let hub = HUB
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .upgrade()?;
     if !hub.healthy.load(Ordering::Acquire) {
         return None;
     }
@@ -142,7 +145,11 @@ fn open(name: &str) -> std::io::Result<Option<Device>> {
 fn scan(devices: &mut HashMap<String, Device>) -> (usize, usize) {
     let (mut events, mut refused) = (0, 0);
     let mut present = std::collections::HashSet::new();
-    for entry in std::fs::read_dir("/dev/input").into_iter().flatten().flatten() {
+    for entry in std::fs::read_dir("/dev/input")
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
         let Ok(name) = entry.file_name().into_string() else {
             continue;
         };
@@ -252,11 +259,7 @@ fn pump(hub: Weak<Hub>, stop: Event, folder: OwnedFd, mut devices: HashMap<Strin
             let mut buffer = [0u8; 4096];
             // SAFETY: drains into a live buffer of the passed length.
             while unsafe {
-                libc::read(
-                    folder.as_raw_fd(),
-                    buffer.as_mut_ptr().cast(),
-                    buffer.len(),
-                )
+                libc::read(folder.as_raw_fd(), buffer.as_mut_ptr().cast(), buffer.len())
             } > 0
             {}
             scan(&mut devices);

@@ -38,9 +38,8 @@ fn switch_on() -> Result<Value> {
 }
 pub fn run(report: &std::path::Path) -> Result<bool> {
     let original = Snapshot::capture()?;
-    let check = switch_on().unwrap_or_else(|error| {
-        json!({"passed": false, "error": format!("{error:#}")})
-    });
+    let check =
+        switch_on().unwrap_or_else(|error| json!({"passed": false, "error": format!("{error:#}")}));
     let restored = original.restore();
     let passed = check["passed"] == true && restored.is_ok();
     let report_value = json!({

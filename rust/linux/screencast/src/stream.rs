@@ -96,7 +96,10 @@ pub(crate) struct Stream {
     fd: c_int,
 }
 fn text(message: &[u8]) -> String {
-    let end = message.iter().position(|b| *b == 0).unwrap_or(message.len());
+    let end = message
+        .iter()
+        .position(|b| *b == 0)
+        .unwrap_or(message.len());
     String::from_utf8_lossy(&message[..end]).into_owned()
 }
 impl Stream {

@@ -33,12 +33,7 @@ impl InterfaceChanges {
     }
 }
 
-fn watch(
-    socket: &OwnedFd,
-    stop: &crate::process::Event,
-    changed: impl Fn(),
-    quiet: impl Fn(),
-) {
+fn watch(socket: &OwnedFd, stop: &crate::process::Event, changed: impl Fn(), quiet: impl Fn()) {
     let mut window: Option<Instant> = None;
     loop {
         let mut polls = [socket.as_raw_fd(), stop.fd()].map(|fd| libc::pollfd {

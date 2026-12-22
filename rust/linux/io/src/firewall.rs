@@ -3,7 +3,10 @@ use anyhow::Result;
 use std::path::Path;
 
 fn quiet(program: &str, args: &[&str]) -> Option<(bool, String)> {
-    let output = std::process::Command::new(program).args(args).output().ok()?;
+    let output = std::process::Command::new(program)
+        .args(args)
+        .output()
+        .ok()?;
     Some((
         output.status.success(),
         String::from_utf8_lossy(&output.stdout).into_owned(),

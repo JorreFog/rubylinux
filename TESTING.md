@@ -72,6 +72,7 @@ Optimised build of the merged branch, software encoder, headless sway in the con
 | `bench.py` 720p60, one round | passed: picture age 11.7 ms median, 14.1 ms at 99 % (Sunshine 22.6 / 28.2), 60.2 new pictures a second, sound whole |
 | `nightjar.py` 1280x720x60, 12 s | passed: 662 pictures (55 a second) shown by the unmodified Nightjar |
 | `webrtc.cjs`, Chromium, 720p H.264 | passed: 56 fps, nothing lost, moving picture and sound |
+| Library tests after the last formatting, 05:33 | passed: `butterpollo-media-policy` 1,699, `rubylight-linux-graphics` 177, `-encode` 10, `-wlcapture` 7; 10 ignored |
 | `clients.py`: pause, resume, vanish, offline, second device, end, launch again | passed: 12 of 12 steps, descriptors 44 before and after |
 
 ## A 30-minute stream

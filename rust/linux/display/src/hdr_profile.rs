@@ -28,8 +28,9 @@ pub struct Calibration {
     pub profile: String,
     pub peak: u32,
 }
-type SessionUser =
-    fn(Box<dyn FnOnce() -> Result<Option<Calibration>>>) -> std::io::Result<Result<Option<Calibration>>>;
+type SessionUser = fn(
+    Box<dyn FnOnce() -> Result<Option<Calibration>>>,
+) -> std::io::Result<Result<Option<Calibration>>>;
 /// The Windows HDR Calibration app's profile, which there is none of.
 pub fn calibration_with(_as_session_user: SessionUser) -> Result<Option<Calibration>> {
     Ok(None)

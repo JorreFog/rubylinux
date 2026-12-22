@@ -101,7 +101,13 @@ pub fn matches(nodes: &[Node], applied: &[Node]) -> bool {
     let on = |all: &[Node]| -> BTreeSet<_> {
         let active = all.iter().filter(|node| node.active);
         active
-            .map(|n| (n.device_id.clone(), n.desired_position.x, n.desired_position.y))
+            .map(|n| {
+                (
+                    n.device_id.clone(),
+                    n.desired_position.x,
+                    n.desired_position.y,
+                )
+            })
             .collect()
     };
     on(nodes) == on(applied)
@@ -140,7 +146,8 @@ impl Lease {
     }
     pub fn makes_primary(&self) -> bool {
         let first = with(|state| state.targets().first().cloned());
-        self.arrangement().makes_stream_main() && first == Some(lock_unpoisoned(&self.target).clone())
+        self.arrangement().makes_stream_main()
+            && first == Some(lock_unpoisoned(&self.target).clone())
     }
     /// Nothing is recalled when a display arrives, so nothing fails to be put back.
     pub fn repair_failure(&self) -> Option<&str> {
@@ -258,7 +265,9 @@ impl Lease {
 impl Drop for Lease {
     fn drop(&mut self) {
         with(|state| {
-            state.owners.retain(|owner| !Arc::ptr_eq(owner, &self.target));
+            state
+                .owners
+                .retain(|owner| !Arc::ptr_eq(owner, &self.target));
             if state.owners.is_empty() {
                 put_back(state);
             } else if let Err(error) = state.lay_out() {

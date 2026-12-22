@@ -44,7 +44,11 @@ pub(crate) fn slept_ms() -> Result<u64> {
         };
         // SAFETY: the out-pointer is live.
         let result = unsafe { libc::clock_gettime(clock, &mut time) };
-        ensure!(result == 0, "read the boot clock: {}", std::io::Error::last_os_error());
+        ensure!(
+            result == 0,
+            "read the boot clock: {}",
+            std::io::Error::last_os_error()
+        );
         Ok(time.tv_sec * 1000 + time.tv_nsec / 1_000_000)
     };
     // Awake time first, so a sleep between the two reads is never negative.
@@ -62,7 +66,9 @@ fn sleep(method: &str) -> Result<()> {
             return Ok(());
         }
     }
-    anyhow::bail!("the PC did not go to sleep: another program holds an inhibitor (see systemd-inhibit --list)")
+    anyhow::bail!(
+        "the PC did not go to sleep: another program holds an inhibitor (see systemd-inhibit --list)"
+    )
 }
 /// Suspends the PC; returns after it wakes.
 pub fn suspend() -> Result<()> {
@@ -95,7 +101,11 @@ pub fn on_resume(on_resume: impl Fn() + Send + Sync + 'static) -> Result<ResumeW
                 if watched.upgrade().is_none() {
                     return;
                 }
-                if signal.body().deserialize::<bool>().is_ok_and(|sleeping| !sleeping) {
+                if signal
+                    .body()
+                    .deserialize::<bool>()
+                    .is_ok_and(|sleeping| !sleeping)
+                {
                     on_resume();
                 }
             }

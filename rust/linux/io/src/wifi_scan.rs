@@ -12,7 +12,13 @@ fn power_save(name: &str) -> Option<bool> {
 }
 fn set(name: &str, on: bool) -> bool {
     Command::new("iw")
-        .args(["dev", name, "set", "power_save", if on { "on" } else { "off" }])
+        .args([
+            "dev",
+            name,
+            "set",
+            "power_save",
+            if on { "on" } else { "off" },
+        ])
         .output()
         .is_ok_and(|o| o.status.success())
 }

@@ -48,17 +48,13 @@ fn control() -> Result<Arc<Control>> {
     /// When the desktop refused last, so that each poll does not connect again.
     static REFUSED: Mutex<Option<Instant>> = Mutex::new(None);
     const AGAIN: Duration = Duration::from_secs(5);
-    const UNAVAILABLE: &str =
-        "this desktop gives background programs no access to the clipboard";
+    const UNAVAILABLE: &str = "this desktop gives background programs no access to the clipboard";
     let mut slot = lock(&CONTROL);
     if let Some(control) = slot.as_ref().filter(|control| control.alive()) {
         return Ok(control.clone());
     }
     let mut refused = lock(&REFUSED);
-    ensure!(
-        refused.is_none_or(|at| at.elapsed() >= AGAIN),
-        UNAVAILABLE
-    );
+    ensure!(refused.is_none_or(|at| at.elapsed() >= AGAIN), UNAVAILABLE);
     match Control::open() {
         Ok(control) => Ok(slot.insert(Arc::new(control)).clone()),
         Err(error) => {

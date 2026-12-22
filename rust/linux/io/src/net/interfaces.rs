@@ -257,7 +257,17 @@ fn default_routes() -> Vec<DefaultRoute> {
         .skip(1)
     {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        if let [interface, "00000000", gateway, flags, _, _, metric, "00000000", ..] = fields[..]
+        if let [
+            interface,
+            "00000000",
+            gateway,
+            flags,
+            _,
+            _,
+            metric,
+            "00000000",
+            ..,
+        ] = fields[..]
             && let (Ok(gateway), Ok(flags)) = (
                 u32::from_str_radix(gateway, 16),
                 u32::from_str_radix(flags, 16),
@@ -317,7 +327,11 @@ pub fn tcp_owner(
     remote: std::net::SocketAddrV4,
 ) -> Result<Option<u32>> {
     let hex = |a: std::net::SocketAddrV4| {
-        format!("{:08X}:{:04X}", u32::from_ne_bytes(a.ip().octets()), a.port())
+        format!(
+            "{:08X}:{:04X}",
+            u32::from_ne_bytes(a.ip().octets()),
+            a.port()
+        )
     };
     let hex6 = |a: std::net::SocketAddrV4| {
         let bytes = a.ip().to_ipv6_mapped().octets();
@@ -334,10 +348,9 @@ pub fn tcp_owner(
             .skip(1)
             .find_map(|line| {
                 let fields: Vec<&str> = line.split_whitespace().collect();
-                (fields.get(1) == Some(&local.as_str())
-                    && fields.get(2) == Some(&remote.as_str()))
-                .then(|| fields.get(9).map(|inode| (*inode).to_owned()))
-                .flatten()
+                (fields.get(1) == Some(&local.as_str()) && fields.get(2) == Some(&remote.as_str()))
+                    .then(|| fields.get(9).map(|inode| (*inode).to_owned()))
+                    .flatten()
             })
     };
     let inode = find("/proc/net/tcp", hex(local), hex(remote))
@@ -532,10 +545,7 @@ mod tests {
         for ip in own {
             assert!(!routed_same_link(SocketAddr::new(ip, 9)));
         }
-        assert_eq!(
-            routed_link("127.0.0.1:9".parse().unwrap()),
-            Link::default()
-        );
+        assert_eq!(routed_link("127.0.0.1:9".parse().unwrap()), Link::default());
         assert_eq!(routed_mtu("127.77.0.1:9".parse().unwrap()), None);
     }
 

@@ -206,9 +206,15 @@ impl Process {
         target.allowed()?;
         let mut command = outside_unit(program.as_os_str());
         command.args(args);
-        Self::start(command, None, &BTreeMap::new(), Lifetime::Detached, Stdio::null)?
-            .0
-            .reap_later();
+        Self::start(
+            command,
+            None,
+            &BTreeMap::new(),
+            Lifetime::Detached,
+            Stdio::null,
+        )?
+        .0
+        .reap_later();
         Ok(())
     }
     /// Starts a program the host does not own; its id.
@@ -394,10 +400,11 @@ mod tests {
     fn children_outlive_a_command_only_when_they_are_left_running() {
         for leave in [false, true] {
             let process =
-                Process::shell_leaving_children("sleep 41 & exit 0", None, false, &none())
-                    .unwrap();
+                Process::shell_leaving_children("sleep 41 & exit 0", None, false, &none()).unwrap();
             if leave {
-                process.wait_leaving_children(Duration::from_secs(5)).unwrap();
+                process
+                    .wait_leaving_children(Duration::from_secs(5))
+                    .unwrap();
             } else {
                 process.wait(Duration::from_secs(5)).unwrap();
             }
@@ -425,7 +432,12 @@ mod tests {
                 .unwrap();
         child.stdin.take().unwrap().write_all(b"hello").unwrap();
         let mut text = String::new();
-        child.stdout.take().unwrap().read_to_string(&mut text).unwrap();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
         assert_eq!(text, "hello");
         assert_eq!(child.process.wait(Duration::from_secs(5)).unwrap(), 0);
     }

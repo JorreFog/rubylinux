@@ -2,7 +2,7 @@
 //! only to programs whose installed desktop entry asks for `zkde_screencast_unstable_v1`, which
 //! Rubylight's does, and asks nobody then.
 use crate::{Cast, Error, Options, stream::wait};
-use std::{time::{Duration, Instant}};
+use std::time::{Duration, Instant};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum, delegate_noop,
     protocol::{

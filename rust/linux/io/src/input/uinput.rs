@@ -161,7 +161,9 @@ impl Device {
             "/dev/uinput cannot be opened; load the uinput module and let this user write to it (the package's udev rule does)",
         )?;
         let device = Self { file };
-        device.configure(description).context("creating a virtual input device")?;
+        device
+            .configure(description)
+            .context("creating a virtual input device")?;
         Ok(device)
     }
     fn set(&self, request: u64, value: u16) -> std::io::Result<()> {
@@ -261,7 +263,10 @@ impl Device {
             // SAFETY: the first `size` bytes are initialised events.
             let bytes = unsafe { std::slice::from_raw_parts(raw.as_ptr().cast::<u8>(), size) };
             let written = (&self.file).write(bytes)?;
-            ensure!(written == size, "the virtual input device took only part of a report");
+            ensure!(
+                written == size,
+                "the virtual input device took only part of a report"
+            );
         }
         Ok(())
     }
@@ -283,9 +288,19 @@ impl Device {
         unsafe {
             let mut upload: FfUpload = std::mem::zeroed();
             upload.request_id = request as u32;
-            check(libc::ioctl(self.fd(), UI_BEGIN_FF_UPLOAD as _, &raw mut upload)).ok()?;
+            check(libc::ioctl(
+                self.fd(),
+                UI_BEGIN_FF_UPLOAD as _,
+                &raw mut upload,
+            ))
+            .ok()?;
             upload.retval = 0;
-            check(libc::ioctl(self.fd(), UI_END_FF_UPLOAD as _, &raw const upload)).ok()?;
+            check(libc::ioctl(
+                self.fd(),
+                UI_END_FF_UPLOAD as _,
+                &raw const upload,
+            ))
+            .ok()?;
             Some(upload.effect)
         }
     }
@@ -295,9 +310,19 @@ impl Device {
         unsafe {
             let mut erase: FfErase = std::mem::zeroed();
             erase.request_id = request as u32;
-            check(libc::ioctl(self.fd(), UI_BEGIN_FF_ERASE as _, &raw mut erase)).ok()?;
+            check(libc::ioctl(
+                self.fd(),
+                UI_BEGIN_FF_ERASE as _,
+                &raw mut erase,
+            ))
+            .ok()?;
             erase.retval = 0;
-            check(libc::ioctl(self.fd(), UI_END_FF_ERASE as _, &raw const erase)).ok()?;
+            check(libc::ioctl(
+                self.fd(),
+                UI_END_FF_ERASE as _,
+                &raw const erase,
+            ))
+            .ok()?;
             Some(erase.effect_id as i16)
         }
     }
@@ -306,7 +331,10 @@ impl Device {
         let mut name = [0u8; 64];
         // SAFETY: the buffer has the 64 bytes the request names.
         check(unsafe { libc::ioctl(self.fd(), UI_GET_SYSNAME as _, name.as_mut_ptr()) }).ok()?;
-        let name = std::ffi::CStr::from_bytes_until_nul(&name).ok()?.to_str().ok()?;
+        let name = std::ffi::CStr::from_bytes_until_nul(&name)
+            .ok()?
+            .to_str()
+            .ok()?;
         std::fs::read_dir(format!("/sys/devices/virtual/input/{name}"))
             .ok()?
             .flatten()
@@ -362,6 +390,8 @@ mod tests {
         })
         .unwrap();
         assert!(device.event_node().is_some());
-        device.emit(&[Emit(EV_KEY, 183, 1), SYN, Emit(EV_KEY, 183, 0), SYN]).unwrap();
+        device
+            .emit(&[Emit(EV_KEY, 183, 1), SYN, Emit(EV_KEY, 183, 0), SYN])
+            .unwrap();
     }
 }

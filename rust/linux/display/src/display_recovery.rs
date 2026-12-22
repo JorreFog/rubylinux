@@ -30,7 +30,9 @@ impl Settings {
     fn of(head: &Head) -> Self {
         Self {
             name: head.name.clone(),
-            mode: head.mode.map(|mode| (mode.width, mode.height, mode.refresh_mhz)),
+            mode: head
+                .mode
+                .map(|mode| (mode.width, mode.height, mode.refresh_mhz)),
             scale: head.scale,
             transform: head.transform,
             hdr: head.hdr,
@@ -130,7 +132,10 @@ fn undo(left: &mut Journal, directory: &Path, hooks: Option<RecoveryHooks>) -> R
         left.layout = None;
     }
     left.displays.retain(|_, settings| {
-        !keep("display settings", rubylight_linux_desktop::apply(&[settings.change()]))
+        !keep(
+            "display settings",
+            rubylight_linux_desktop::apply(&[settings.change()]),
+        )
     });
     if !left.positions.is_empty() {
         let result = crate::display::Topology::query()
@@ -162,7 +167,9 @@ pub fn initialize_with(directory: &Path, hooks: RecoveryHooks) -> Result<Option<
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|error| {
             let aside = path.with_extension("corrupt.json");
             let _ = std::fs::rename(&path, aside);
-            trouble = Some(anyhow::Error::from(error).context("the display recovery journal is unreadable"));
+            trouble = Some(
+                anyhow::Error::from(error).context("the display recovery journal is unreadable"),
+            );
             Journal::default()
         }),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Journal::default(),
@@ -212,7 +219,8 @@ pub fn wait_and_recover_with(pid: u32, directory: &Path, hooks: RecoveryHooks) -
             };
             while libc::poll(&mut wait, 1, -1) < 0
                 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted
-            {}
+            {
+            }
             libc::close(handle);
         }
     }

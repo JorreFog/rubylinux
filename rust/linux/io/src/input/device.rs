@@ -1,6 +1,6 @@
 //! The virtual keyboard and mice every stream shares, and the way from `INPUT` records to them.
 use super::{
-    uinput::{Axis, Description, Device, EV_KEY, EV_REL, EV_ABS, Emit, SYN, available},
+    uinput::{Axis, Description, Device, EV_ABS, EV_KEY, EV_REL, Emit, SYN, available},
     wayland::Virtual,
     win::*,
 };
@@ -273,13 +273,20 @@ impl Devices {
         self.keys(&events)
     }
     fn unicode(&self, unit: u16) -> Result<()> {
-        let mut surrogate = self.surrogate.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut surrogate = self
+            .surrogate
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         if (0xd800..0xdc00).contains(&unit) {
             *surrogate = Some(unit);
             return Ok(());
         }
         let units = [surrogate.take().unwrap_or(unit), unit];
-        let units = if units[0] == unit { &units[1..] } else { &units[..] };
+        let units = if units[0] == unit {
+            &units[1..]
+        } else {
+            &units[..]
+        };
         for c in char::decode_utf16(units.iter().copied()).flatten() {
             self.type_character(c)?;
         }
@@ -367,7 +374,11 @@ impl Devices {
                 self.flush(&mut mouse).and_then(|()| {
                     waiting = 0;
                     if key.dwFlags & KEYEVENTF_UNICODE != KEYBD_EVENT_FLAGS(0) {
-                        if down { self.unicode(key.wScan) } else { Ok(()) }
+                        if down {
+                            self.unicode(key.wScan)
+                        } else {
+                            Ok(())
+                        }
                     } else if let Some(code) = evdev_key(&key) {
                         self.keys(&[(code, down)])
                     } else {

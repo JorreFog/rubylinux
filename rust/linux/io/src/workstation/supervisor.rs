@@ -27,8 +27,8 @@ pub mod share;
 
 type ProviderResult<T> = std::result::Result<T, ProviderError>;
 
-pub use super::identity::WorkerIdentity;
 use super::identity::ApprovedExecutable;
+pub use super::identity::WorkerIdentity;
 
 #[derive(Clone)]
 pub struct ApprovedApplication(Never);
@@ -142,8 +142,9 @@ pub fn provisioned_desktop(
     _link: service::WorkerLink,
     _playback: bool,
     _microphone: bool,
-) -> Result<SupervisedDesktop<impl VideoLauncher<Media = WorkstationMedia, Handle: Send> + Send + use<>>>
-{
+) -> Result<
+    SupervisedDesktop<impl VideoLauncher<Media = WorkstationMedia, Handle: Send> + Send + use<>>,
+> {
     let _would_be = SupervisedDesktop::new(
         Nowhere,
         matches!(sign_in, super::desktop::SignIn::LocalWindowsPrompt),

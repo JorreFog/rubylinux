@@ -74,7 +74,10 @@ mod tests {
 
     #[test]
     fn a_process_is_suspended_and_resumed_by_identity_only() {
-        let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut child = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let pid = child.id();
         let started = super::super::creation_time(pid);
         assert!(alive(pid, started));

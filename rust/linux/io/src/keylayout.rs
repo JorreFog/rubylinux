@@ -110,10 +110,8 @@ mod xkb {
     }
     pub type ContextNew = unsafe extern "C" fn(c_int) -> *mut c_void;
     pub type Unref = unsafe extern "C" fn(*mut c_void);
-    pub type KeymapNew =
-        unsafe extern "C" fn(*mut c_void, *const RuleNames, c_int) -> *mut c_void;
-    pub type Syms =
-        unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut *const u32) -> c_int;
+    pub type KeymapNew = unsafe extern "C" fn(*mut c_void, *const RuleNames, c_int) -> *mut c_void;
+    pub type Syms = unsafe extern "C" fn(*mut c_void, u32, u32, u32, *mut *const u32) -> c_int;
 }
 
 /// The unshifted keysym of each evdev key below 0x59 on an XKB layout.

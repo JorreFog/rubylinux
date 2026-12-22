@@ -39,12 +39,10 @@ impl Retained {
     }
     /// The output to capture, with a number that changes when it is another display.
     pub fn capture_target(&self) -> (String, u64) {
-        lock_unpoisoned(&self.shared.guard)
-            .as_ref()
-            .map_or_else(
-                || (self.output.clone(), 0),
-                |guard| (guard.output.clone(), guard.generation()),
-            )
+        lock_unpoisoned(&self.shared.guard).as_ref().map_or_else(
+            || (self.output.clone(), 0),
+            |guard| (guard.output.clone(), guard.generation()),
+        )
     }
     pub fn current_output(&self) -> String {
         self.capture_target().0
@@ -75,7 +73,15 @@ impl Retained {
         Self::create_rate(id, width, height, Rate(fps.saturating_mul(1000)), hdr)
     }
     pub fn create_rate(id: &str, width: u32, height: u32, rate: Rate, hdr: bool) -> Result<Self> {
-        Self::create_options(id, width, height, rate, hdr, &VirtualOptions::default(), None)
+        Self::create_options(
+            id,
+            width,
+            height,
+            rate,
+            hdr,
+            &VirtualOptions::default(),
+            None,
+        )
     }
     pub fn create_options(
         id: &str,

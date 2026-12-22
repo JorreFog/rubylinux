@@ -141,7 +141,6 @@ fn cursor_at(output: &str) -> Option<CursorAt> {
     CURSOR.get().and_then(|source| source(output))
 }
 
-
 /// Windows' cursor as fractions of the stream, for a client that follows it (automatic mouse
 /// mode, `butterpollo_input_policy::client_cursor::OsCursor`).
 #[derive(Clone, Copy, Debug, PartialEq)]

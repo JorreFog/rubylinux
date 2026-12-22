@@ -71,7 +71,11 @@ fn credentials(fd: &OwnedFd) -> Result<libc::ucred> {
             &mut size,
         )
     };
-    ensure!(result == 0, "read helper identity: {}", Error::last_os_error());
+    ensure!(
+        result == 0,
+        "read helper identity: {}",
+        Error::last_os_error()
+    );
     Ok(peer)
 }
 fn unique() -> Result<String> {
@@ -256,7 +260,10 @@ impl butterpollo_session::workstation::presentation::bridge::Port for Workstatio
     }
     fn try_receive(
         &mut self,
-    ) -> std::result::Result<Option<Vec<u8>>, butterpollo_session::workstation::provider::ProviderError> {
+    ) -> std::result::Result<
+        Option<Vec<u8>>,
+        butterpollo_session::workstation::provider::ProviderError,
+    > {
         match self.0 {}
     }
 }

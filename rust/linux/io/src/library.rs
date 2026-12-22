@@ -103,10 +103,8 @@ fn programs(folder: &Path, errors: &mut Vec<String>) -> (Vec<library::Program>, 
             if seen > GAME_FOLDER_ENTRIES {
                 return (found, true);
             }
-            let (Some(name), Ok(metadata)) = (
-                path.file_name(),
-                std::fs::symlink_metadata(&path),
-            ) else {
+            let (Some(name), Ok(metadata)) = (path.file_name(), std::fs::symlink_metadata(&path))
+            else {
                 continue;
             };
             let lower = name.to_string_lossy().to_lowercase();
@@ -524,10 +522,7 @@ fn titles(path: &Path) -> std::collections::BTreeMap<String, (String, Option<Str
                 .filter(|url| url.starts_with("https://"));
             Some((
                 game["app_name"].as_str()?.to_owned(),
-                (
-                    game["title"].as_str()?.to_owned(),
-                    cover.map(str::to_owned),
-                ),
+                (game["title"].as_str()?.to_owned(), cover.map(str::to_owned)),
             ))
         })
         .collect()
@@ -571,7 +566,14 @@ fn epic(folder: &Path) -> Result<Vec<Game>> {
         .filter(|(_, game)| game["is_dlc"] != true)
         .filter_map(|(id, game)| {
             let folder = game["install_path"].as_str()?;
-            heroic_game(Source::Epic, "legendary", id, game["title"].as_str(), folder, &known)
+            heroic_game(
+                Source::Epic,
+                "legendary",
+                id,
+                game["title"].as_str(),
+                folder,
+                &known,
+            )
         })
         .collect())
 }
@@ -658,8 +660,15 @@ fn menu_entry(id: &str, text: &str) -> Option<Game> {
     let (program, arguments) = words.split_first()?;
     let program = crate::process::find_program(program)?;
     let launcher = program.file_name()?.to_str()?.to_lowercase();
-    if ["steam", "steam-runtime", "steam-native", "lutris", "heroic", "bottles"]
-        .contains(&launcher.as_str())
+    if [
+        "steam",
+        "steam-runtime",
+        "steam-native",
+        "lutris",
+        "heroic",
+        "bottles",
+    ]
+    .contains(&launcher.as_str())
         && arguments.is_empty()
     {
         return None;
@@ -781,10 +790,9 @@ pub fn launch(
                 })?;
             (program, vec![uri.clone()])
         }
-        Launch::Program { program, arguments } => (
-            PathBuf::from(program),
-            crate::process::words(arguments),
-        ),
+        Launch::Program { program, arguments } => {
+            (PathBuf::from(program), crate::process::words(arguments))
+        }
     };
     // The launcher may already serve other games. Own only the new game
     // processes discovered by the tracker, never the shared launcher.
