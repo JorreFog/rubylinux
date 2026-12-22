@@ -82,7 +82,7 @@ def main():
                     for turn in range(args.repeat):
                         w, h, fps = mode.split('x')
                         case = work / f'{codec}-{mode}-{turn}'; case.mkdir(exist_ok=True)
-                        cenv = dict(env, BUTTERPOLLO_TEST_PORT=str(args.port), BUTTERPOLLO_TEST_CLIENT_EXE=str(args.client.resolve()),
+                        cenv = dict(env, BUTTERPOLLO_TEST_MATCH_DISPLAY='1', BUTTERPOLLO_TEST_PORT=str(args.port), BUTTERPOLLO_TEST_CLIENT_EXE=str(args.client.resolve()),
                                     BUTTERPOLLO_TEST_TIMING_CSV=str(case / 'frames.csv'), BUTTERPOLLO_TEST_MIN_FPS=str(round(int(fps) * args.min_fps_share)),
                                     BUTTERPOLLO_TEST_FIRST_FRAME=str(case / 'first.yuv'))
                         if not args.no_tone: cenv['BUTTERPOLLO_TEST_AUDIO_TONE'] = '1'

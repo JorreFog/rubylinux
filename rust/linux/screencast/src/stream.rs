@@ -241,7 +241,9 @@ impl Frame {
             })
         })
     }
-    /// Compositors hand a GPU buffer over before the GPU is done with it.
+    /// Compositors hand a GPU buffer over before the GPU is done with it, with a fence in the
+    /// buffer to wait for. NVIDIA's driver attaches none: KWin finishes drawing first there.
+    /// Not known of Mutter, and not tried on NVIDIA at all.
     fn wait_drawn(&self) {
         if let Some((fd, _)) = self.dmabuf().and_then(|mut planes| planes.next()) {
             wait(fd, 100);
