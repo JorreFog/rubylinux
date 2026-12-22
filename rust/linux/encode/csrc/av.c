@@ -10,6 +10,7 @@
 #include <limits.h>
 #include <pthread.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -247,6 +248,7 @@ static int memory_input(struct rl_av *e, char *error, size_t room)
 
 struct rl_av *rl_av_open(const struct rl_settings *s, char *error, size_t room)
 {
+	static atomic_int cuda_works;
 	struct rl_av *e = av_mallocz(sizeof(*e));
 	enum AVHWDeviceType type = AV_HWDEVICE_TYPE_NONE;
 	int ret;
@@ -284,13 +286,16 @@ struct rl_av *rl_av_open(const struct rl_settings *s, char *error, size_t room)
 					     AV_HWDEVICE_TYPE_DRM, e->device_name, NULL, 0);
 		if (ret >= 0) ret = av_hwdevice_ctx_create_derived(&e->device, type, base, 0);
 		av_buffer_unref(&base);
-	} else if (type == AV_HWDEVICE_TYPE_NONE) {
+	} else if (type == AV_HWDEVICE_TYPE_NONE || (type == AV_HWDEVICE_TYPE_CUDA && atomic_load(&cuda_works))) {
 		ret = 0;
 	} else {
 		ret = av_hwdevice_ctx_create(&e->device, type, type == AV_HWDEVICE_TYPE_VAAPI ? e->device_name : NULL,
 					     NULL, 0);
-		/* Only to know that there is one: NVENC gets the device its pictures are on. */
-		if (type == AV_HWDEVICE_TYPE_CUDA) av_buffer_unref(&e->device);
+		/* Only to know that there is one, and once, as it takes 0.1 s: NVENC gets the device its pictures are on. */
+		if (type == AV_HWDEVICE_TYPE_CUDA) {
+			av_buffer_unref(&e->device);
+			if (ret >= 0) atomic_store(&cuda_works, 1);
+		}
 	}
 	if (ret < 0) {
 		fail(error, room, "the GPU's encoder is not available", ret);
@@ -394,6 +399,20 @@ static int shared_vulkan(struct rl_av *e)
 	}
 	pthread_mutex_unlock(&lock);
 	return ret;
+}
+
+int rl_av_prepare(const char *device, char *error, size_t room)
+{
+	struct rl_av e = { .device_name = (char *)device };
+	int ret;
+
+	av_log_set_callback(log_message);
+	log_line[0] = 0;
+	ret = av_hwdevice_ctx_create(&e.drm, AV_HWDEVICE_TYPE_DRM, device, NULL, 0);
+	if (ret >= 0) ret = shared_vulkan(&e);
+	av_buffer_unref(&e.vulkan);
+	av_buffer_unref(&e.drm);
+	return ret < 0 ? fail(error, room, "opening the GPU with Vulkan", ret) : 0;
 }
 
 /* The way through Vulkan: the source is mapped into it and a shader of ours writes the planes. */

@@ -214,6 +214,22 @@ unsafe extern "C" fn emit(context: *mut c_void, piece: *const ffi::Piece) {
     }
 }
 
+/// Opens what NVENC needs to take GPU buffers from the render node `device`, and keeps it for the
+/// process. The first time takes about 0.3 s, which the first picture would take otherwise.
+pub fn prepare_nvenc(device: Option<&str>) -> Result<(), Error> {
+    let device = device
+        .map(CString::new)
+        .transpose()
+        .map_err(|_| Error("a setting contains a zero byte".into()))?;
+    let mut error = [0; ROOM];
+    let pointer = device.as_ref().map_or(ptr::null(), |t| t.as_ptr());
+    // SAFETY: the string lives through the call, which copies what it keeps.
+    match unsafe { ffi::rl_av_prepare(pointer, error.as_mut_ptr(), ROOM) } {
+        0.. => Ok(()),
+        _ => Err(text(&error)),
+    }
+}
+
 impl Encoder {
     /// Starts the encoder, or on a GPU its device: with GPU buffers the encoder itself starts
     /// with the first one.

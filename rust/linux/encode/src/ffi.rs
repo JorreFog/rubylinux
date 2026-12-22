@@ -82,6 +82,7 @@ unsafe extern "C" {
     pub fn rl_x264_bitrate(e: *mut X264, kbps: i32, vbv_kbits: i32) -> c_int;
     pub fn rl_x264_invalidate(e: *mut X264, from: i64) -> c_int;
 
+    pub fn rl_av_prepare(device: *const c_char, error: *mut c_char, room: usize) -> c_int;
     pub fn rl_av_open(settings: *const Settings, error: *mut c_char, room: usize) -> *mut Av;
     pub fn rl_av_close(e: *mut Av);
     pub fn rl_av_planes(e: *mut Av, planes: *mut Plane, error: *mut c_char, room: usize) -> c_int;

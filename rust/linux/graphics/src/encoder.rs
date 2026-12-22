@@ -69,6 +69,39 @@ fn takes_buffer(image: &GpuImage) -> bool {
         .maker()
         .is_some_and(|maker| route::import(image.gpu.key(), maker) != Import::Refused)
 }
+/// Opens what the encoder of a stream needs from the GPU while the client still connects, so that
+/// the first picture does not wait for it. The encoder does it itself when this fails.
+pub fn prepare(config: &Config) {
+    let name = config.get("adapter_name", "").to_owned();
+    let pnp_id = config.get("adapter_pnp_id", "").to_owned();
+    let setting = config.get("encoder", "auto").to_owned();
+    if software(config) {
+        return;
+    }
+    let work = move || {
+        let started = Instant::now();
+        let result = Device::for_probe("", &name, &pnp_id).and_then(|device| {
+            let backend =
+                encoder_policy::backend(&setting, device.vendor, &device.display.adapter)?;
+            if backend == "nvenc" {
+                let node = device.node.as_ref().map(|node| node.display().to_string());
+                native::prepare_nvenc(node.as_deref()).map_err(anyhow::Error::new)?;
+            }
+            Ok(())
+        });
+        let ms = started.elapsed().as_secs_f64() * 1000.;
+        match result {
+            Ok(()) => tracing::info!(ms, "GPU ready for the encoder"),
+            Err(error) => tracing::debug!(ms, error = %format!("{error:#}"), "GPU not prepared"),
+        }
+    };
+    if let Err(error) = std::thread::Builder::new()
+        .name("encoder-prepare".into())
+        .spawn(work)
+    {
+        tracing::debug!(%error, "GPU not prepared");
+    }
+}
 /// Encodes one picture's GPU buffer to see whether the GPU of its stream can read it.
 pub(crate) fn imports(image: &GpuImage) -> Result<()> {
     let buffer = image
@@ -196,7 +229,15 @@ fn open(
         options: chosen("sw_options"),
     };
     let started = Instant::now();
-    let encoder = native::Encoder::open(&settings).map_err(|error| {
+    let on_gpu = !in_software && image.is_some_and(takes_buffer);
+    // Here, as the stream takes a first picture that lasts this long for a stalled encoder.
+    let ready = if on_gpu && backend == "nvenc" {
+        native::prepare_nvenc(settings.device.as_deref())
+    } else {
+        Ok(())
+    };
+    let encoder = ready.and_then(|()| native::Encoder::open(&settings));
+    let encoder = encoder.map_err(|error| {
         let error = anyhow::Error::new(error);
         match backend {
             "software" => error.context(format!(
@@ -208,7 +249,6 @@ fn open(
             _ => types::amf_failed(error, &device.display.adapter),
         }
     })?;
-    let on_gpu = !in_software && image.is_some_and(takes_buffer);
     tracing::info!(
         encoder = settings.encoder_name(),
         width = settings.width,

@@ -45,6 +45,9 @@ int rl_x264_bitrate(struct rl_x264 *e, int32_t kbps, int32_t vbv_kbits);
 int rl_x264_invalidate(struct rl_x264 *e, int64_t from);
 
 struct rl_av;
+/* Opens what NVENC needs to take GPU buffers from `device`, a render node or NULL, and keeps it for the
+ * process: 0.3 s the first time, which the first picture would take otherwise. Nothing after that. */
+int rl_av_prepare(const char *device, char *error, size_t room);
 struct rl_av *rl_av_open(const struct rl_settings *settings, char *error, size_t room);
 void rl_av_close(struct rl_av *e);
 int rl_av_planes(struct rl_av *e, struct rl_plane planes[3], char *error, size_t room);
