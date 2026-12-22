@@ -48,6 +48,8 @@ struct rl_cast {
 	uint64_t modifiers[MODIFIERS];
 	uint32_t modifier_count, refresh, width, height;
 	bool dmabuf, wants_dmabuf, negotiated;
+	// Whether pictures marked as unchanged are left out, and whether one came before them.
+	bool skip_unchanged, complete;
 	uint64_t ids;
 	struct pw_buffer *newest;
 	struct spa_source *patience;
@@ -125,18 +127,23 @@ static void param_changed(void *data, uint32_t id, const struct spa_pod *param)
 	uint32_t type, subtype;
 	if (spa_format_parse(param, &type, &subtype) < 0 || type != SPA_MEDIA_TYPE_video || subtype != SPA_MEDIA_SUBTYPE_raw) return;
 	if (spa_format_video_raw_parse(param, &c->format) < 0) return fail(c, -EINVAL, "the desktop offers an unknown picture format");
+	c->complete = false;
 	c->dmabuf = spa_pod_find_prop(param, NULL, SPA_FORMAT_VIDEO_modifier) != NULL;
 	uint8_t room[1024];
 	struct spa_pod_builder b = SPA_POD_BUILDER_INIT(room, sizeof(room));
 	int types = c->dmabuf ? 1 << SPA_DATA_DmaBuf : 1 << SPA_DATA_MemFd;
-	const struct spa_pod *params[2];
+	const struct spa_pod *params[3];
 	params[0] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
 		SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(6, 3, 16),
 		SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int(types));
 	params[1] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
 		SPA_PARAM_META_type, SPA_POD_Id(SPA_META_Header),
 		SPA_PARAM_META_size, SPA_POD_Int(sizeof(struct spa_meta_header)));
-	pw_stream_update_params(c->stream, params, 2);
+	params[2] = spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamMeta, SPA_PARAM_Meta,
+		SPA_PARAM_META_type, SPA_POD_Id(SPA_META_VideoDamage),
+		SPA_PARAM_META_size, SPA_POD_CHOICE_RANGE_Int(16 * (int)sizeof(struct spa_meta_region),
+			(int)sizeof(struct spa_meta_region), 16 * (int)sizeof(struct spa_meta_region)));
+	pw_stream_update_params(c->stream, params, 3);
 }
 static void add_buffer(void *data, struct pw_buffer *buffer)
 {
@@ -176,16 +183,24 @@ static bool shows(struct pw_buffer *buffer)
 	// A pointer that moved comes without pixels.
 	return b->datas[0].type == SPA_DATA_DmaBuf || b->datas[0].chunk->size > 0;
 }
+// The desktop says that no part of the picture changed. KWin sends one of these whenever a window
+// draws that others cover: behind a game they passed for its frames and upset its pacing.
+static bool unchanged(struct pw_buffer *buffer)
+{
+	struct spa_meta_region *damage = spa_buffer_find_meta_data(buffer->buffer, SPA_META_VideoDamage, sizeof(*damage));
+	return damage && !spa_meta_region_is_valid(damage);
+}
 static void process(void *data)
 {
 	struct rl_cast *c = data;
 	struct pw_buffer *buffer;
 	bool got = false;
 	while ((buffer = pw_stream_dequeue_buffer(c->stream))) {
-		if (!shows(buffer)) {
+		if (!shows(buffer) || (c->skip_unchanged && c->complete && unchanged(buffer))) {
 			pw_stream_queue_buffer(c->stream, buffer);
 			continue;
 		}
+		c->complete = true;
 		if (c->newest) pw_stream_queue_buffer(c->stream, c->newest);
 		c->newest = buffer;
 		got = true;
@@ -245,7 +260,8 @@ void rl_cast_close(struct rl_cast *c)
 // `remote`: PipeWire's socket from the portal, which this takes; -1 for the user's own PipeWire.
 struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, uint32_t width,
 			     uint32_t height, const uint64_t *modifiers,
-			     uint32_t modifier_count, uint32_t patience_ms, char *message, size_t room)
+			     uint32_t modifier_count, uint32_t patience_ms, bool skip_unchanged,
+			     char *message, size_t room)
 {
 	pw_init(NULL, NULL);
 	const char *why = "PipeWire cannot be reached";
@@ -253,6 +269,7 @@ struct rl_cast *rl_cast_open(int remote, uint32_t node, uint32_t refresh, uint32
 	if (!c) goto out;
 	c->event = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
 	c->refresh = SPA_MIN(refresh, 1000u);
+	c->skip_unchanged = skip_unchanged;
 	c->width = width;
 	c->height = height;
 	c->modifier_count = SPA_MIN(modifier_count, (uint32_t)MODIFIERS);

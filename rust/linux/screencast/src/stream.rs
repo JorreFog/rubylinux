@@ -62,6 +62,7 @@ unsafe extern "C" {
         modifiers: *const u64,
         count: u32,
         patience_ms: u32,
+        skip_unchanged: bool,
         message: *mut c_char,
         room: usize,
     ) -> *mut c_void;
@@ -103,7 +104,7 @@ fn text(message: &[u8]) -> String {
     String::from_utf8_lossy(&message[..end]).into_owned()
 }
 impl Stream {
-    /// `unpaced`: the desktop takes 0 for "as they are drawn". `size`: no other than this.
+    /// `unpaced`: KWin, which takes 0 for "as they are drawn" and marks unchanged pictures. `size`: no other than this.
     pub fn open(
         remote: Option<OwnedFd>,
         node: u32,
@@ -129,6 +130,8 @@ impl Stream {
                 options.modifiers.as_ptr(),
                 options.modifiers.len() as u32,
                 PATIENCE_MS,
+                // Checked with KWin only, whose moved cursor counts as a change.
+                unpaced,
                 message.as_mut_ptr().cast(),
                 ROOM,
             )
