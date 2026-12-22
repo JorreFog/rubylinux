@@ -380,6 +380,8 @@ fn wait(
         }
         break;
     }
+    // The caller looks for a free buffer after this, so nothing is missed.
+    state.returns.seen();
     match guard.read() {
         Ok(_) => {}
         // Another reader was faster.

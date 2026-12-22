@@ -79,7 +79,9 @@ impl Source {
                 share: share.filter(|_| options.dmabuf.is_some()),
                 size: None,
             }),
-            Err(error) => Err(anyhow!("this desktop's screen cast is not available: {error}")),
+            Err(error) => Err(anyhow!(
+                "this desktop's screen cast is not available: {error}"
+            )),
         }
     }
     pub fn protocol(&self) -> &'static str {

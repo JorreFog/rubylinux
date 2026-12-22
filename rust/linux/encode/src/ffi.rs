@@ -1,6 +1,9 @@
 //! The C side, `csrc/encode.h`, field by field.
 use std::ffi::{c_char, c_int, c_void};
 
+/// `RL_REFUSED`
+pub const REFUSED: c_int = -0x7265;
+
 #[repr(C)]
 pub struct Settings {
     pub codec: *const c_char,

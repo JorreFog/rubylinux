@@ -79,8 +79,10 @@ impl Worker {
             .spawn(move || {
                 // Encoding on the CPU is long work, which must not hold up the real-time
                 // threads that capture and send.
-                let _priority = (settings.backend != native::Backend::Software)
-                    .then(crate::capture::Priority::new);
+                // On a GPU the first picture opens the device and the encoder, which may take
+                // longer than a real-time thread may run without a pause.
+                let mut waits_for_gpu = settings.backend != native::Backend::Software;
+                let mut _priority = None;
                 let mut encoding = Encoding {
                     imported: false,
                     kbps: settings.bitrate_kbps,
@@ -88,12 +90,17 @@ impl Worker {
                     writer: Writer::new(&settings, &stream),
                     encoder,
                     on_gpu,
+                    live_rate: settings.backend == native::Backend::Software
+                        && settings.codec == native::Codec::H264,
                     spent: Spent::default(),
                 };
                 while let Some((job, lost)) = state.next() {
                     let mut finished = false;
                     let result = encoding.run(job, lost, &state, &mut finished);
                     let failed = result.is_err();
+                    if !failed && std::mem::take(&mut waits_for_gpu) {
+                        _priority = Some(crate::capture::Priority::new());
+                    }
                     if let Err(error) = result {
                         let mut output = lock(&state.output);
                         if output.error.is_none() {
@@ -223,6 +230,8 @@ struct Encoding {
     encoder: native::Encoder,
     writer: Writer,
     on_gpu: bool,
+    /// The encoder takes a new rate without starting over.
+    live_rate: bool,
     /// The encoder read a GPU buffer before.
     imported: bool,
     kbps: u32,
@@ -249,6 +258,11 @@ impl Drop for Spent {
         );
     }
 }
+/// Whether a new rate is worth the keyframe that most encoders need for it. Less than a tenth
+/// is within what the link estimate moves by itself.
+fn worth_a_keyframe(from: u32, to: u32) -> bool {
+    from.abs_diff(to) * 10 >= from.max(1)
+}
 impl Encoding {
     fn run(
         &mut self,
@@ -257,7 +271,9 @@ impl Encoding {
         shared: &Shared,
         finished: &mut bool,
     ) -> Result<()> {
-        if (job.kbps, job.vbv_kbits) != (self.kbps, self.vbv_kbits) {
+        if (job.kbps, job.vbv_kbits) != (self.kbps, self.vbv_kbits)
+            && (self.live_rate || job.idr || worth_a_keyframe(self.kbps, job.kbps))
+        {
             self.encoder.set_bitrate(job.kbps, job.vbv_kbits)?;
             (self.kbps, self.vbv_kbits) = (job.kbps, job.vbv_kbits);
         }
@@ -328,7 +344,8 @@ impl Encoding {
                 // The first picture tells whether this GPU can read such buffers at all.
                 self.imported = result.is_ok();
                 let gpu = job.image.gpu.key();
-                if result.is_err() || route::import(gpu, maker) == Import::Untried {
+                let known = route::import(gpu, maker) != Import::Untried;
+                if !known && (result.is_ok() || self.encoder.refused_buffer()) {
                     route::learn(gpu, maker, result.is_ok());
                 }
             }

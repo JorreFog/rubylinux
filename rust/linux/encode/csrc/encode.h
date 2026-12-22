@@ -48,6 +48,8 @@ struct rl_av;
 struct rl_av *rl_av_open(const struct rl_settings *settings, char *error, size_t room);
 void rl_av_close(struct rl_av *e);
 int rl_av_planes(struct rl_av *e, struct rl_plane planes[3], char *error, size_t room);
+/* What rl_av_encode returns when this GPU cannot read the buffer */
+#define RL_REFUSED (-0x7265)
 int rl_av_encode(struct rl_av *e, const struct rl_dmabuf *image, int64_t number, int keyframe,
 		 rl_emit emit, void *context, char *error, size_t room);
 /* 1 when the encoder was started again and its next picture is a keyframe */

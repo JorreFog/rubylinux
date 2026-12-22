@@ -8,6 +8,7 @@
  */
 #include <errno.h>
 #include <limits.h>
+#include <pthread.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -77,6 +78,23 @@ static void set(void *options, const char *key, const char *value)
 {
 	/* Not every version of an encoder has every option. */
 	(void)av_opt_set(options, key, value, 0);
+}
+
+static int add_hdr(const struct rl_settings *s, AVFrame *frame);
+
+/* NVENC writes the display's metadata only when it is there as the encoder opens. */
+static int hdr_from_start(const struct rl_settings *s, AVCodecContext *c)
+{
+	int ret = 0;
+#if LIBAVCODEC_VERSION_MAJOR >= 61
+	AVFrame *frame = av_frame_alloc();
+
+	ret = frame ? add_hdr(s, frame) : AVERROR(ENOMEM);
+	for (int i = 0; frame && ret >= 0 && i < frame->nb_side_data; i++)
+		ret = av_frame_side_data_clone(&c->decoded_side_data, &c->nb_decoded_side_data, frame->side_data[i], 0);
+	av_frame_free(&frame);
+#endif
+	return ret;
 }
 
 static int open_codec(struct rl_av *e, AVBufferRef *frames, char *error, size_t room)
@@ -178,12 +196,16 @@ static int open_codec(struct rl_av *e, AVBufferRef *frames, char *error, size_t 
 		}
 		break;
 	}
-	if (e->options && (ret = av_set_options_string(c->priv_data, e->options, "=", ":")) < 0)
-		return fail(error, room, "encoder options", ret);
+	if (e->kind == NVENC && (ret = hdr_from_start(s, c)) < 0) goto failed;
+	if (e->options && (ret = av_set_options_string(c->priv_data, e->options, "=", ":")) < 0) goto failed;
 	log_line[0] = 0;
 	ret = avcodec_open2(c, e->codec, NULL);
-	if (ret < 0) return fail(error, room, e->codec->name, ret);
-	return 0;
+	if (ret >= 0) return 0;
+failed:
+	fail(error, room, e->codec->name, ret);
+	/* The next picture tries again, and says the same if it fails again. */
+	avcodec_free_context(&e->ctx);
+	return ret;
 }
 
 static int memory_input(struct rl_av *e, char *error, size_t room)
@@ -207,6 +229,7 @@ static int memory_input(struct rl_av *e, char *error, size_t room)
 			return fail(error, room, "GPU pictures", ret);
 		}
 	}
+	av_buffer_unref(&e->upload);
 	e->upload = frames;
 	ret = open_codec(e, frames, error, room);
 	if (ret < 0) return ret;
@@ -263,6 +286,8 @@ struct rl_av *rl_av_open(const struct rl_settings *s, char *error, size_t room)
 	} else {
 		ret = av_hwdevice_ctx_create(&e->device, type, type == AV_HWDEVICE_TYPE_VAAPI ? e->device_name : NULL,
 					     NULL, 0);
+		/* Only to know that there is one: NVENC gets the device its pictures are on. */
+		if (type == AV_HWDEVICE_TYPE_CUDA) av_buffer_unref(&e->device);
 	}
 	if (ret < 0) {
 		fail(error, room, "the GPU's encoder is not available", ret);
@@ -345,6 +370,28 @@ static int drm_input(struct rl_av *e, const struct rl_dmabuf *image, enum AVPixe
 	return 0;
 }
 
+/* One Vulkan device for each GPU as long as the process lives. A mapped picture of FFmpeg's keeps its
+ * device alive in a circle, so a new one for each encoder would stay behind, and it takes long to make. */
+static int shared_vulkan(struct rl_av *e)
+{
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	static struct { char *name; AVBufferRef *vulkan; } known[8];
+	const char *name = e->device_name ? e->device_name : "";
+	int ret = 0, i;
+
+	pthread_mutex_lock(&lock);
+	for (i = 0; i < 8 && known[i].name && strcmp(known[i].name, name); i++);
+	if (i < 8 && known[i].name) {
+		e->vulkan = av_buffer_ref(known[i].vulkan);
+	} else {
+		ret = av_hwdevice_ctx_create_derived(&e->vulkan, AV_HWDEVICE_TYPE_VULKAN, e->drm, 0);
+		if (ret >= 0 && i < 8 && (known[i].name = av_strdup(name)) && !(known[i].vulkan = av_buffer_ref(e->vulkan)))
+			av_freep(&known[i].name);
+	}
+	pthread_mutex_unlock(&lock);
+	return ret;
+}
+
 /* The way through Vulkan: the source is mapped into it and a shader of ours writes the planes. */
 static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *error, size_t room)
 {
@@ -357,7 +404,7 @@ static int make_convert(struct rl_av *e, const struct rl_dmabuf *image, char *er
 	if (ret < 0) return ret;
 	if (!e->vulkan) {
 		if (e->kind == VULKAN) e->vulkan = av_buffer_ref(e->device);
-		else ret = av_hwdevice_ctx_create_derived(&e->vulkan, AV_HWDEVICE_TYPE_VULKAN, e->drm, 0);
+		else ret = shared_vulkan(e);
 		if (ret < 0 || !e->vulkan) return fail(error, room, "opening the GPU with Vulkan", ret);
 	}
 	ret = av_hwframe_ctx_create_derived(&e->vulkan_frames, AV_PIX_FMT_VULKAN, e->vulkan, e->drm_frames, AV_HWFRAME_MAP_READ);
@@ -573,6 +620,10 @@ int rl_av_encode(struct rl_av *e, const struct rl_dmabuf *image, int64_t number,
 		e->by_dmabuf = 1;
 		ret = from_dmabuf(e, image, frame, error, room);
 		if (ret >= 0 && e->kind == NVENC) ret = to_cuda(e, frame, error, room);
+		if (ret < 0) {
+			ret = RL_REFUSED;
+			goto done;
+		}
 		if (ret >= 0 && !e->ctx) ret = open_codec(e, frame->hw_frames_ctx, error, room);
 		if (ret < 0) goto done;
 	} else {
@@ -643,7 +694,8 @@ int rl_av_bitrate(struct rl_av *e, int32_t kbps, int32_t vbv_kbits, char *error,
 		/* It compares these before each picture. */
 		e->ctx->bit_rate = e->ctx->rc_max_rate = (int64_t)kbps * 1000;
 		e->ctx->rc_buffer_size = vbv_kbits * 1000;
-		return 0;
+		/* libavcodec starts NVENC over with a keyframe for any change. */
+		return 1;
 	}
 	frames = e->ctx->hw_frames_ctx ? av_buffer_ref(e->ctx->hw_frames_ctx) : NULL;
 	avcodec_free_context(&e->ctx);
