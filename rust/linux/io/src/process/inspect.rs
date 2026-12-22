@@ -122,10 +122,33 @@ fn opens_through_shell(target: &str) -> bool {
 pub(crate) fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
+/// The link that `cmd /c start "" <link>` opens. Any other use of `cmd` stays as it is.
+fn windows_start(command: &str) -> Option<&str> {
+    let target = command_target(command);
+    if !["cmd", "cmd.exe"]
+        .iter()
+        .any(|cmd| target.eq_ignore_ascii_case(cmd))
+    {
+        return None;
+    }
+    let mut rest = command_arguments(command);
+    for word in ["/c", "start", "\"\""] {
+        let (head, tail) = rest.split_at_checked(word.len())?;
+        if !head.eq_ignore_ascii_case(word) || !tail.starts_with(char::is_whitespace) {
+            return None;
+        }
+        rest = tail.trim_start();
+    }
+    opens_through_shell(command_target(rest)).then_some(rest)
+}
 /// The command for the shell. URLs go to Steam itself when they are Steam's and it is installed,
 /// since `xdg-open` returns before the handler has them; other URLs and desktop entries are
 /// opened as the desktop opens them.
+///
+/// Synced libraries keep the command Windows starts a game with, `cmd /c start "" steam://...`:
+/// what it opens is opened here.
 pub fn shell_command(command: &str) -> String {
+    let command = windows_start(command).unwrap_or(command);
     let target = command_target(command);
     if target.is_empty() || !opens_through_shell(target) {
         return command.to_owned();
@@ -446,6 +469,14 @@ mod tests {
         assert_eq!(shell_command("game.x86_64 -f"), "game.x86_64 -f");
         assert!(shell_command("heroic://launch/x'y").ends_with("'heroic://launch/x'\\''y'"));
         assert!(shell_command("steam://rungameid/1").contains("'steam://rungameid/1'"));
+        // As the Steam library is synced on every system.
+        assert_eq!(
+            shell_command("cmd /c start \"\" steam://rungameid/1"),
+            shell_command("steam://rungameid/1")
+        );
+        for unchanged in ["cmd /c start \"\" notepad", "cmd /c steam://x/1", "cmd"] {
+            assert_eq!(shell_command(unchanged), unchanged);
+        }
     }
 
     #[test]
