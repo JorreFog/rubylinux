@@ -16,10 +16,10 @@ What does not work yet, and what nobody has tried: [known issues](linux-known-is
 ## Build and install the packages
 
 ```sh
-git clone https://github.com/JorreFog/rubylinux
+git clone -b claude/inspiring-turing-himbjj https://github.com/JorreFog/rubylinux   # the port is not on main yet
 cd rubylinux/packaging/arch
 ./build.sh            # runs makepkg; needs base-devel
-sudo pacman -U rubylight-*.pkg.tar.zst
+sudo pacman -U work/rubylight-*.pkg.tar.zst
 ```
 
 The virtual display is its own package, because it is a kernel module:
@@ -88,10 +88,20 @@ No graphics card was available during development, so do this first, in this ord
 4. **HEVC and AV1**, then 1440p or 4K at 120.
 5. **A virtual display.** On KDE Plasma it is KWin's own and needs no module. On sway or Hyprland install
    `rubylight-vdisplay-dkms`, and keep [the way back](linux-vdisplay-install.md) at hand: boot with
-   `modprobe.blacklist=rubylight_vdisplay` if the desktop does not come up.
+   `module_blacklist=rubylight_vdisplay` if the desktop does not come up.
 6. **HDR** only on sway or Hyprland with the module; KDE's and GNOME's captures have 8 bits.
 7. Compare with Sunshine, or with Vibepollo's Linux beta, on the same PC: `tests/linux/bench.py`, see
    [BENCHMARKS.md](../BENCHMARKS.md).
+
+### What to send back when a step fails
+
+The number of the step, what you saw, and this file. Look through it first: it can name your devices and addresses.
+
+```sh
+{ uname -r; echo "$XDG_CURRENT_DESKTOP $XDG_SESSION_TYPE"; nvidia-smi; pacman -Q rubylight ffmpeg pipewire
+  journalctl --user -u rubylight -b --no-pager | tail -2000
+  journalctl -k -b --no-pager | grep -iE 'rubylight|nvidia|drm'; } > ~/rubylight-report.txt 2>&1
+```
 
 ### Latency
 
@@ -120,7 +130,7 @@ the latest after the grace period. `sudo modprobe -r rubylight_vdisplay` removes
 refused while a compositor holds the device, so sign out first if it says that the module is in use.
 
 **The machine shows no picture after the module was installed.** Boot with
-`modprobe.blacklist=rubylight_vdisplay` on the kernel's command line, then remove the package.
+`module_blacklist=rubylight_vdisplay` on the kernel's command line, then remove the package.
 
 **No picture, or an encoder error.** `journalctl --user -u rubylight -b` has the reason in words. The
 console's Logs page shows the same.
