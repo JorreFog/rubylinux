@@ -197,7 +197,6 @@ pub(super) trait Pads {
     /// Takes over what the pads before these kept.
     fn remember(&mut self, _memory: PadMemory) {}
 }
-#[cfg(windows)]
 impl Pads for Gamepads {
     fn warnings(&mut self, warnings: Arc<butterpollo_session::session::Warnings>) {
         self.set_warnings(warnings);

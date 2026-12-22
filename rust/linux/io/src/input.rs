@@ -3,10 +3,10 @@
 //! code; what it hands over as `INPUT` records goes to uinput devices, or to a wlroots
 //! compositor's virtual devices when uinput is closed to this user.
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use butterpollo_input_policy::hid_keymap::HidKey;
 use butterpollo_input_policy::input::Input as Event;
-use butterpollo_input_policy::input_policy::gamepad_profile;
+use butterpollo_input_policy::input_policy::{VHF_AUTO, gamepad_profile};
 use rubylight_linux_desktop::{POINT, RECT};
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
@@ -18,15 +18,24 @@ mod device;
 #[path = "../../../windows/io/src/input/dispatch.rs"]
 mod dispatch;
 mod display_rect;
+#[path = "../../../windows/io/src/input/dualsense_pad.rs"]
+mod dualsense_pad;
+#[path = "../../../windows/io/src/input/gamepad_backend.rs"]
 mod gamepad_backend;
 #[path = "../../../windows/io/src/input/gamepad_thread.rs"]
 mod gamepad_thread;
+#[path = "../../../windows/io/src/input/gamepads.rs"]
 mod gamepads;
 #[path = "../../../windows/io/src/input/keyboard_mouse.rs"]
 mod keyboard_mouse;
+#[path = "../../../windows/io/src/input/steam_deck_pad.rs"]
+mod steam_deck_pad;
+#[path = "../../../windows/io/src/input/switch2_pad.rs"]
+mod switch2_pad;
 mod touch_pen;
 mod uinput;
-mod usbip;
+mod usbip_pad;
+mod vgamepad;
 mod wayland;
 mod win;
 
@@ -41,8 +50,9 @@ pub use gamepads::Gamepads;
 use keyboard_mouse::{
     EXPLICIT_EXTENDED_KEY, is_modifier, keyboard_identity, mapped_keyboard_identity,
 };
-pub use usbip::{UsbipDriver, invalidate_usbip_cache};
+pub use usbip_pad::{UsbipDriver, invalidate_usbip_cache};
 use win::*;
+use windows::Win32::Foundation::*;
 
 pub(crate) use device::nudge;
 
@@ -69,7 +79,7 @@ pub fn capabilities(config: &butterpollo_config::config::Config) -> u32 {
             config.get("gamepad", "auto"),
             "disabled" | "vhf_xbox" | "vhf_xbox_one" | "vigem_x360"
         )
-        && gamepads::available()
+        && vgamepad::available()
     {
         flags |= 2;
     }
