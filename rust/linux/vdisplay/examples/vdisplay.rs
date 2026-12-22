@@ -130,7 +130,10 @@ fn watch(display: &Display, options: &Options) -> Fallible<()> {
             let state = display.state()?;
             let cursor = display.cursor(0)?;
             if !options.quiet {
-                let image = cursor.image.as_ref().map(|image| (image.width, image.height));
+                let image = cursor
+                    .image
+                    .as_ref()
+                    .map(|image| (image.width, image.height));
                 println!(
                     "{state:?}\ncursor visible {} at {},{} hotspot {:?} image {} {image:?}",
                     cursor.visible, cursor.x, cursor.y, cursor.hotspot, cursor.image_serial
