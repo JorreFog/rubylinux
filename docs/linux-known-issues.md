@@ -70,6 +70,12 @@ To reproduce: run the test program of `rubylight-linux-io` in the guest with the
 
 The tests of `rust/host` (`butterpollo-stream`, `butterpollo`) and `tests/host` were not run, and the Windows build was not checked after the port changed shared files (`rust/host/stream/src/stream/capture_worker/stall.rs`, `rust/tests/moonlight_client.c` and the input tests).
 
-## 12. Some words are still about Windows
+## 12. Nightjar crashed once at its start (seen)
+
+On 22 December at 04:41, before pairing: SDL 3's PipeWire output, which Nightjar bundles, used a buffer that was not there
+(`PIPEWIRE_PlayDevice`, `SDL_pipewire.c:964`). It is not the host's code. If it comes back, start Nightjar with
+`SDL_AUDIODRIVER=pulseaudio`; that has not been tried.
+
+## 13. Some words are still about Windows
 
 Log lines and a few warnings name Windows or WASAPI, for example `Windows dropped 0.5-1 s of captured sound` and `WASAPI audio capture started`.
