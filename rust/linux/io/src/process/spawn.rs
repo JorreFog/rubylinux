@@ -211,6 +211,22 @@ impl Process {
             .reap_later();
         Ok(())
     }
+    /// Starts a program the host does not own; its id.
+    pub(crate) fn launch(
+        program: &Path,
+        args: &[String],
+        directory: Option<&Path>,
+        elevated: bool,
+        extras: &BTreeMap<String, String>,
+    ) -> Result<u32> {
+        Target::User { elevated }.allowed()?;
+        let mut command = outside_unit(program.as_os_str());
+        command.args(args);
+        let process = Self::start(command, directory, extras, Lifetime::Detached, Stdio::null)?.0;
+        let pid = process.pid;
+        process.reap_later();
+        Ok(pid)
+    }
     pub fn shell(
         command: &str,
         directory: Option<&Path>,

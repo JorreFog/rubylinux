@@ -79,6 +79,31 @@ pub fn command_arguments(command: &str) -> &str {
         .map_or("", |(_, rest)| rest)
         .trim()
 }
+/// The words of a command line with a shell's quoting, and nothing else of a shell's.
+pub(crate) fn words(line: &str) -> Vec<String> {
+    let mut words = vec![];
+    let mut word: Option<String> = None;
+    let mut quote = None;
+    let mut characters = line.chars();
+    while let Some(c) = characters.next() {
+        match (quote, c) {
+            (None, ' ' | '\t' | '\n') => words.extend(word.take()),
+            (None, '"' | '\'') => {
+                quote = Some(c);
+                word.get_or_insert_default();
+            }
+            (Some(open), _) if c == open => quote = None,
+            (None | Some('"'), '\\') => {
+                if let Some(next) = characters.next() {
+                    word.get_or_insert_default().push(next);
+                }
+            }
+            _ => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
 /// Whether the desktop must open the target through its association: a URL (`steam://`,
 /// `heroic://`) or a desktop entry.
 fn opens_through_shell(target: &str) -> bool {

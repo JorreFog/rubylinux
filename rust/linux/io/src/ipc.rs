@@ -243,6 +243,23 @@ impl Pipe {
     }
 }
 
+/// The pipe a workstation's pictures come through. Never made here
+/// ([`crate::workstation`]).
+pub struct WorkstationMedia(std::convert::Infallible);
+impl butterpollo_session::workstation::presentation::bridge::Port for WorkstationMedia {
+    fn try_send(
+        &mut self,
+        _data: &[u8],
+    ) -> std::result::Result<bool, butterpollo_session::workstation::provider::ProviderError> {
+        match self.0 {}
+    }
+    fn try_receive(
+        &mut self,
+    ) -> std::result::Result<Option<Vec<u8>>, butterpollo_session::workstation::provider::ProviderError> {
+        match self.0 {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

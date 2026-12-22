@@ -18,7 +18,7 @@ mod microphone;
 pub mod notify;
 pub mod workstation;
 
-pub(crate) use microphone::MICROPHONE;
+
 pub use microphone::{
     MicrophoneFormats, MicrophoneRoute, SavedDefaults, SteamMicrophoneGain,
     install_steam_microphone, match_steam_microphone_format, recover_microphone, steam_microphone,
@@ -79,7 +79,7 @@ fn read(directory: &Path, file: &str) -> Option<Journal> {
     serde_json::from_slice(&std::fs::read(directory.join(file)).ok()?).ok()
 }
 fn save(directory: &Path, file: &str, journal: &Journal) -> Result<()> {
-    crate::files::write_atomic(&directory.join(file), &serde_json::to_vec_pretty(journal)?)
+    butterpollo_session::state::atomic_write(&directory.join(file), &serde_json::to_vec_pretty(journal)?)
         .context("saving the audio devices to restore")
 }
 fn forget(directory: &Path, file: &str) -> Result<()> {
