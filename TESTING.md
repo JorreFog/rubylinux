@@ -63,6 +63,22 @@ in the host. Seen once; not reproduced on purpose.
 | `webrtc.cjs`: Chromium signs in, picks H.264 at 720p, starts the desktop | passed: moving picture and sound, no packet lost. 40 fps with the PC full of other builds; rate to be repeated |
 | Browser keyboard and mouse reaching a window | not run |
 
+## The CachyOS package
+
+`packaging/arch/PKGBUILD` built by an ordinary user in an Arch root with CachyOS's packages (FFmpeg 9.1, kernel headers not needed), from
+the committed source; 05:09 to 05:12 UTC.
+
+| Step | Outcome |
+| --- | --- |
+| `makepkg` | passed (`--nodeps`: the dependencies were installed already, pacman's own check of them was skipped): 19 MB, `check()` included |
+| `pacman -U` | passed. Its hooks could not reload udev or load modules, as nothing is booted in that root |
+| Stream from the installed host: H.264, 1280x720x30, sound, 10 s | passed, host ends with 0 |
+| Every console page, served from the package's own files | passed: 28 of 28 (a first run without `/sys` failed 3: no network card was visible) |
+| `pacman -R` | passed: no program, console or unit left |
+| The systemd user unit, udev rules and module loading on a booted CachyOS desktop | not run |
+
+The driver's package was tested in a booted guest: [its ledger](docs/linux-vdisplay-testing.md).
+
 ## Two GPUs: the game on one, the encoder on the other
 
 The decisions are pure functions and tested: `rubylight-linux-wlcapture` `share::tests`,
