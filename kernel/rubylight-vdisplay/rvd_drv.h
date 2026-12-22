@@ -61,6 +61,7 @@
 #define RVD_MAX_CURSOR		256
 #define RVD_MAX_GRACE_MS	(10 * 60 * 1000)
 #define RVD_MAX_HOLD		4
+#define RVD_MAX_BPC		16
 #define RVD_LUT_SIZE		1024
 #define RVD_STANDBY_NS		(NSEC_PER_SEC / 4)
 #define RVD_MAX_RATE_PPB	5000000

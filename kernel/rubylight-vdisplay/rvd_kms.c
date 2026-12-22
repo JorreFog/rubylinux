@@ -243,17 +243,28 @@ static int connector_atomic_check(struct drm_connector *connector,
 {
 	struct drm_connector_state *old = drm_atomic_get_old_connector_state(state, connector);
 	struct drm_connector_state *new = drm_atomic_get_new_connector_state(state, connector);
-	struct rvd_display *display = rvd_slot_display(connector_to_slot(connector));
-	bool hdr = !display || rvd_display_has(display, RVD_DISPLAY_HDR);
+	struct drm_crtc_state *crtc_state;
+	struct rvd_display *display;
+	bool hdr, changed;
 
+	/* As with planes, what was set before stays valid. */
+	changed = !drm_connector_atomic_hdr_metadata_equal(old, new) ||
+		  old->colorspace != new->colorspace;
+	if (!new->crtc || (!changed && old->max_bpc == new->max_bpc))
+		return 0;
+
+	display = rvd_slot_display(connector_to_slot(connector));
+	hdr = !display || rvd_display_has(display, RVD_DISPLAY_HDR);
 	rvd_display_put(display);
-	if (!new->crtc)
-		return 0;
-	if (hdr || (!new->hdr_output_metadata && new->colorspace == DRM_MODE_COLORIMETRY_DEFAULT))
-		return 0;
-	/* What was allowed when it was set stays, so that nothing else breaks. */
-	if (drm_connector_atomic_hdr_metadata_equal(old, new) && old->colorspace == new->colorspace)
-		return 0;
+	if (!changed || hdr ||
+	    (!new->hdr_output_metadata &&
+	     new->colorspace == DRM_MODE_COLORIMETRY_DEFAULT)) {
+		/* The same buffer looks different: hand it over again. */
+		crtc_state = drm_atomic_get_crtc_state(state, new->crtc);
+		if (IS_ERR(crtc_state))
+			return PTR_ERR(crtc_state);
+		return crtc_state->active ? drm_atomic_add_affected_planes(state, new->crtc) : 0;
+	}
 	drm_dbg_kms(connector->dev, "display without RVD_DISPLAY_HDR\n");
 	return -EINVAL;
 }
@@ -388,6 +399,25 @@ static struct rvd_slot *plane_to_slot(struct drm_plane *plane)
 	return &to_rvd(plane->dev)->slots[__ffs(plane->possible_crtcs)];
 }
 
+/*
+ * A display's flags limit what is newly set. What was set before stays valid, or
+ * a commit that only drags the plane along, even one that turns the output off,
+ * would fail.
+ */
+static bool plane_changes(const struct drm_atomic_commit *state, struct drm_plane *plane,
+			  const struct drm_crtc_state *crtc_state)
+{
+	const struct drm_plane_state *old = drm_atomic_get_old_plane_state(state, plane);
+	const struct drm_plane_state *new = drm_atomic_get_new_plane_state(state, plane);
+
+	return crtc_state->enable &&
+	       (old->fb != new->fb || old->crtc != new->crtc || old->rotation != new->rotation ||
+		old->crtc_x != new->crtc_x || old->crtc_y != new->crtc_y ||
+		old->crtc_w != new->crtc_w || old->crtc_h != new->crtc_h ||
+		old->src_x != new->src_x || old->src_y != new->src_y ||
+		old->src_w != new->src_w || old->src_h != new->src_h);
+}
+
 static int primary_check_untransformed(const struct drm_plane_state *state)
 {
 	const struct drm_framebuffer *fb = state->fb;
@@ -419,7 +449,8 @@ static int primary_atomic_check(struct drm_plane *plane, struct drm_atomic_commi
 		return -EINVAL;
 
 	display = rvd_slot_display(plane_to_slot(plane));
-	transform = !display || rvd_display_has(display, RVD_DISPLAY_TRANSFORM);
+	transform = !display || rvd_display_has(display, RVD_DISPLAY_TRANSFORM) ||
+		    !plane_changes(state, plane, crtc_state);
 	rvd_display_put(display);
 
 	ret = drm_atomic_helper_check_plane_state(new, crtc_state,
@@ -453,7 +484,8 @@ static int cursor_atomic_check(struct drm_plane *plane, struct drm_atomic_commit
 		return -EINVAL;
 
 	display = rvd_slot_display(plane_to_slot(plane));
-	wanted = !display || rvd_display_has(display, RVD_DISPLAY_CURSOR);
+	wanted = !display || rvd_display_has(display, RVD_DISPLAY_CURSOR) ||
+		 !plane_changes(state, plane, crtc_state);
 	rvd_display_put(display);
 	if (!wanted) {
 		drm_dbg_kms(plane->dev, "display without RVD_DISPLAY_CURSOR\n");
@@ -567,7 +599,14 @@ static int crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *st
 	bool color;
 	int ret;
 
-	if (new->color_mgmt_changed && (new->degamma_lut || new->ctm || new->gamma_lut)) {
+	if (new->active && new->color_mgmt_changed) {
+		/* The same buffer looks different: hand it over again. */
+		ret = drm_atomic_add_affected_planes(state, crtc);
+		if (ret)
+			return ret;
+	}
+	if (new->enable && new->color_mgmt_changed &&
+	    (new->degamma_lut || new->ctm || new->gamma_lut)) {
 		display = rvd_slot_display(crtc_to_slot(crtc));
 		color = !display || rvd_display_has(display, RVD_DISPLAY_COLOR);
 		rvd_display_put(display);
@@ -579,12 +618,7 @@ static int crtc_atomic_check(struct drm_crtc *crtc, struct drm_atomic_commit *st
 		    lut_size(new->gamma_lut) > COLOR_LUT_SIZE)
 			return -EINVAL;
 	}
-	if (new->active) {
-		ret = drm_atomic_helper_check_crtc_primary_plane(new);
-		if (ret)
-			return ret;
-	}
-	return drm_atomic_add_affected_planes(state, crtc);
+	return new->active ? drm_atomic_helper_check_crtc_primary_plane(new) : 0;
 }
 
 /* Flips */
@@ -947,7 +981,8 @@ static bool handover_output(struct rvd_slot *slot, struct drm_atomic_commit *sta
 		scan->max_bpc = conn->max_bpc;
 		changed = true;
 	}
-	if (new->color_mgmt_changed) {
+	if (scan->degamma != new->degamma_lut || scan->ctm != new->ctm ||
+	    scan->gamma != new->gamma_lut) {
 		drop[0] = scan->degamma;
 		drop[1] = scan->ctm;
 		drop[2] = scan->gamma;
@@ -1043,9 +1078,12 @@ static void handover(struct rvd_slot *slot, struct drm_atomic_commit *state,
 	frame->mode_height = new->mode.vdisplay;
 	frame->refresh_mhz = DIV_ROUND_CLOSEST_ULL((u64)own->refresh_num * 1000, own->refresh_den);
 	spin_lock_irqsave(&slot->lock, flags);
-	frame->colorspace = scan->colorspace;
+	/* A display without HDR ignores what a compositor may have left behind. */
+	if (!slot->display || rvd_display_has(slot->display, RVD_DISPLAY_HDR)) {
+		frame->colorspace = scan->colorspace;
+		frame->hdr = scan->hdr;
+	}
 	frame->max_bpc = scan->max_bpc;
-	frame->hdr = scan->hdr;
 	frame->color_serial = scan->color_serial;
 	spin_unlock_irqrestore(&slot->lock, flags);
 
@@ -1250,7 +1288,7 @@ static int slot_init(struct rvd_device *rvd, u32 index, const u64 *modifiers)
 	drm_connector_attach_hdr_output_metadata_property(connector);
 	/* The next one writes its default into the state. */
 	drm_atomic_helper_connector_reset(connector);
-	ret = drm_connector_attach_max_bpc_property(connector, 8, 16);
+	ret = drm_connector_attach_max_bpc_property(connector, 8, RVD_MAX_BPC);
 	if (ret)
 		return ret;
 	return drm_connector_attach_vrr_capable_property(connector);
@@ -1293,9 +1331,31 @@ int rvd_kms_init(struct rvd_device *rvd)
 	return 0;
 }
 
-/* No compositor is left that could remember an earlier monitor. */
+/*
+ * No compositor is left: nobody remembers an earlier monitor, and the next one
+ * does not inherit rotation, colour or HDR settings that it may not know of.
+ */
 void rvd_kms_forget(struct rvd_device *rvd)
 {
+	struct drm_modeset_acquire_ctx ctx;
+	struct drm_device *drm = &rvd->drm;
+	bool lit = false;
+	int ret;
+
+	DRM_MODESET_LOCK_ALL_BEGIN(drm, ctx, 0, ret);
+	for (u32 i = 0; i < RVD_SLOTS; i++)
+		lit |= rvd->slots[i].crtc.state->enable;
+	if (!lit) {
+		drm_mode_config_reset(drm);
+		for (u32 i = 0; i < RVD_SLOTS; i++) {
+			struct drm_connector_state *state = rvd->slots[i].connector.state;
+
+			state->max_requested_bpc = RVD_MAX_BPC;
+			state->max_bpc = RVD_MAX_BPC;
+		}
+	}
+	DRM_MODESET_LOCK_ALL_END(drm, ctx, ret);
+
 	for (u32 i = 0; i < RVD_SLOTS; i++) {
 		struct rvd_slot *slot = &rvd->slots[i];
 		unsigned long flags;
