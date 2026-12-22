@@ -57,7 +57,10 @@ struct Object {
 #[zbus::interface(name = "org.rubylight.Windows")]
 impl Object {
     fn report(&self, #[zbus(header)] header: zbus::message::Header<'_>, windows: String) {
-        if header.sender().is_none_or(|sender| sender.as_str() != self.kwin) {
+        if header
+            .sender()
+            .is_none_or(|sender| sender.as_str() != self.kwin)
+        {
             return;
         }
         match parse(&windows) {
@@ -137,7 +140,12 @@ fn start() -> Result<()> {
     ensure!(dbus::running(&bus, KWIN), "KWin is not running");
     let kwin = zbus::blocking::fdo::DBusProxy::new(&bus)?.get_name_owner(KWIN.try_into()?)?;
     let service = bus.unique_name().context("no name on the bus")?.to_string();
-    bus.object_server().at(PATH, Object { kwin: kwin.to_string() })?;
+    bus.object_server().at(
+        PATH,
+        Object {
+            kwin: kwin.to_string(),
+        },
+    )?;
     let script = SCRIPT
         .replace("SERVICE", &service)
         .replace("PATH", PATH)
@@ -151,7 +159,9 @@ pub(crate) fn watch() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
         if rubylight_linux_desktop::is_wayland()
-            && rubylight_linux_desktop::desktop_names().iter().any(|name| name == "kde")
+            && rubylight_linux_desktop::desktop_names()
+                .iter()
+                .any(|name| name == "kde")
             && let Err(error) = start()
         {
             tracing::warn!(error = %format!("{error:#}"), "KWin does not report its windows");
@@ -161,7 +171,11 @@ pub(crate) fn watch() {
 /// Gives a process' window the focus.
 pub fn activate(pid: u32) -> Result<()> {
     let bus = dbus::session()?;
-    run(&bus, "rubylight-activate", &ACTIVATE.replace("PID", &pid.to_string()))
+    run(
+        &bus,
+        "rubylight-activate",
+        &ACTIVATE.replace("PID", &pid.to_string()),
+    )
 }
 
 #[cfg(test)]

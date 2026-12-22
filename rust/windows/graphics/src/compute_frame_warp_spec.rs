@@ -2,9 +2,9 @@
 
 #[cfg(windows)]
 use super::super::*;
+use crate::capture::Pixel;
 #[cfg(not(windows))]
 use anyhow::Result;
-use crate::capture::Pixel;
 
 /// The largest thumbnail: `butterpollo_media_policy::frame_warp::THUMBNAIL_WIDTH`
 /// by the tallest `thumbnail_height`.

@@ -20,8 +20,7 @@ use crate::{
 use anyhow::{Context, Result, bail, ensure};
 use butterpollo_config::config::Config;
 use butterpollo_media_policy::{
-    WarningSink, encoder_focus, encoder_policy, hdr, recorded_warnings,
-    rtsp::Negotiated,
+    WarningSink, encoder_focus, encoder_policy, hdr, recorded_warnings, rtsp::Negotiated,
 };
 use rubylight_linux_encode as native;
 use std::{sync::Arc, time::Instant};
@@ -134,8 +133,8 @@ fn open(
             _ => types::amf_failed(error, &device.display.adapter),
         }
     })?;
-    let on_gpu = !in_software
-        && image.is_some_and(|image| matches!(image.texture.dmabuf(), Ok(Some(_))));
+    let on_gpu =
+        !in_software && image.is_some_and(|image| matches!(image.texture.dmabuf(), Ok(Some(_))));
     tracing::info!(
         encoder = settings.encoder_name(),
         width = settings.width,
@@ -168,8 +167,8 @@ fn open(
 /// The bits one picture may take beyond the steady rate: its own share, and what the setting
 /// adds.
 fn vbv(kbps: u32, rate_millihz: u32, increase: u32) -> u32 {
-    let share = u64::from(kbps) * 1000 * u64::from(100 + increase)
-        / (100 * u64::from(rate_millihz.max(1)));
+    let share =
+        u64::from(kbps) * 1000 * u64::from(100 + increase) / (100 * u64::from(rate_millihz.max(1)));
     share.clamp(1, u64::from(u32::MAX)) as u32
 }
 fn colour(stream: &Negotiated) -> native::Colour {
@@ -253,11 +252,7 @@ impl Encoder {
     pub fn new_gpu(config: &Negotiated, image: &GpuImage) -> Result<Self> {
         Self::new_gpu_options(config, image, &Config::default())
     }
-    pub fn new_gpu_options(
-        config: &Negotiated,
-        image: &GpuImage,
-        tuning: &Config,
-    ) -> Result<Self> {
+    pub fn new_gpu_options(config: &Negotiated, image: &GpuImage, tuning: &Config) -> Result<Self> {
         Self::new_gpu_reported(config, image, tuning, &recorded_warnings())
     }
     pub fn new_gpu_reported(

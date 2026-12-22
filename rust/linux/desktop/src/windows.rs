@@ -69,8 +69,11 @@ pub fn focused() -> Option<Window> {
 /// Gives a process' window the focus. False when it has none or the desktop does not allow it.
 pub fn activate(pid: u32) -> bool {
     let done = if let Some(path) = i3_socket() {
-        i3(&path, 0, &format!("[pid={pid}] focus"))
-            .is_ok_and(|reply| reply.as_array().is_some_and(|r| r.iter().any(|r| r["success"] == true)))
+        i3(&path, 0, &format!("[pid={pid}] focus")).is_ok_and(|reply| {
+            reply
+                .as_array()
+                .is_some_and(|r| r.iter().any(|r| r["success"] == true))
+        })
     } else if let Some(path) = hyprland_socket() {
         hyprland(&path, &format!("dispatch focuswindow pid:{pid}")).is_ok_and(|reply| reply == "ok")
     } else if !crate::is_wayland() {
@@ -92,7 +95,10 @@ fn read() -> Result<Vec<Window>> {
         return Ok(hyprland_windows(&ask("j/clients")?, &ask("j/monitors")?));
     }
     // XWayland knows only some of the windows, and would call one of them the focused one.
-    ensure!(!crate::is_wayland(), "no way to ask this Wayland compositor");
+    ensure!(
+        !crate::is_wayland(),
+        "no way to ask this Wayland compositor"
+    );
     x11(X11::windows)
 }
 
@@ -166,7 +172,11 @@ fn i3_windows(tree: &Value) -> Vec<Window> {
         if node["name"] == "__i3" {
             return;
         }
-        for child in children("floating_nodes").iter().rev().chain(&children("nodes")) {
+        for child in children("floating_nodes")
+            .iter()
+            .rev()
+            .chain(&children("nodes"))
+        {
             visit(child, shown, found);
         }
     }
@@ -180,7 +190,12 @@ fn i3_windows(tree: &Value) -> Vec<Window> {
 fn hyprland_socket() -> Option<PathBuf> {
     let instance = std::env::var_os("HYPRLAND_INSTANCE_SIGNATURE")?;
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")?;
-    Some(PathBuf::from(runtime).join("hypr").join(instance).join(".socket.sock"))
+    Some(
+        PathBuf::from(runtime)
+            .join("hypr")
+            .join(instance)
+            .join(".socket.sock"),
+    )
 }
 fn hyprland(path: &PathBuf, command: &str) -> Result<String> {
     let mut socket = connect(path)?;
@@ -203,13 +218,20 @@ fn hyprland_windows(clients: &Value, monitors: &Value) -> Vec<Window> {
         .into_iter()
         .flatten()
         .filter(|c| c["mapped"] != false && c["hidden"] != true)
-        .filter(|c| c["pinned"] == true || c["workspace"]["id"].as_i64().is_some_and(|id| shown.contains(&id)))
+        .filter(|c| {
+            c["pinned"] == true
+                || c["workspace"]["id"]
+                    .as_i64()
+                    .is_some_and(|id| shown.contains(&id))
+        })
         .map(|c| {
             let (left, top) = (number(&c["at"][0]), number(&c["at"][1]));
             // 0 is the focused one, the others follow in the order they had the focus.
             let order = c["focusHistoryID"].as_i64().unwrap_or(i64::MAX);
             // 1 is maximized; older versions say only yes or no.
-            let fullscreen = c["fullscreen"].as_i64().map_or(c["fullscreen"] == true, |m| m & 2 != 0);
+            let fullscreen = c["fullscreen"]
+                .as_i64()
+                .map_or(c["fullscreen"] == true, |m| m & 2 != 0);
             (
                 order,
                 Window {
@@ -261,7 +283,11 @@ fn x11<T>(ask: impl FnOnce(&X11) -> Result<T>) -> Result<T> {
         let (connection, screen) = x11rb::connect(None)?;
         let atoms = Atoms::new(&connection)?.reply()?;
         let root = connection.setup().roots[screen].root;
-        *slot = Some(X11 { connection, root, atoms });
+        *slot = Some(X11 {
+            connection,
+            root,
+            atoms,
+        });
     }
     let Some(x) = slot.as_ref() else {
         bail!("no X connection")
@@ -298,16 +324,32 @@ impl X11 {
     fn windows(&self) -> Result<Vec<Window>> {
         use x11rb::protocol::xproto::{AtomEnum, ConnectionExt};
         let atoms = &self.atoms;
-        let active = self.property(self.root, atoms._NET_ACTIVE_WINDOW)?.first().copied();
-        let desktop = self.property(self.root, atoms._NET_CURRENT_DESKTOP)?.first().copied();
+        let active = self
+            .property(self.root, atoms._NET_ACTIVE_WINDOW)?
+            .first()
+            .copied();
+        let desktop = self
+            .property(self.root, atoms._NET_CURRENT_DESKTOP)?
+            .first()
+            .copied();
         let mut found = vec![];
-        for window in self.property(self.root, atoms._NET_CLIENT_LIST_STACKING)?.into_iter().rev() {
-            let on = self.property(window, atoms._NET_WM_DESKTOP)?.first().copied();
+        for window in self
+            .property(self.root, atoms._NET_CLIENT_LIST_STACKING)?
+            .into_iter()
+            .rev()
+        {
+            let on = self
+                .property(window, atoms._NET_WM_DESKTOP)?
+                .first()
+                .copied();
             if on.is_some_and(|on| on != u32::MAX && Some(on) != desktop) {
                 continue;
             }
             let geometry = self.connection.get_geometry(window)?.reply();
-            let place = self.connection.translate_coordinates(window, self.root, 0, 0)?.reply();
+            let place = self
+                .connection
+                .translate_coordinates(window, self.root, 0, 0)?
+                .reply();
             let (Ok(geometry), Ok(place)) = (geometry, place) else {
                 continue;
             };
@@ -317,9 +359,14 @@ impl X11 {
             let class = self.bytes(window, AtomEnum::WM_CLASS.into());
             let class = class.split(|b| *b == 0).nth(1).unwrap_or_default();
             found.push(Window {
-                pid: self.property(window, atoms._NET_WM_PID)?.first().copied().unwrap_or(0),
+                pid: self
+                    .property(window, atoms._NET_WM_PID)?
+                    .first()
+                    .copied()
+                    .unwrap_or(0),
                 app_id: String::from_utf8_lossy(class).into_owned(),
-                title: String::from_utf8_lossy(&self.bytes(window, atoms._NET_WM_NAME)).into_owned(),
+                title: String::from_utf8_lossy(&self.bytes(window, atoms._NET_WM_NAME))
+                    .into_owned(),
                 rect: RECT {
                     left,
                     top,
@@ -338,10 +385,19 @@ impl X11 {
             connection::Connection,
             protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask},
         };
-        for window in self.property(self.root, self.atoms._NET_CLIENT_LIST_STACKING)?.into_iter().rev() {
+        for window in self
+            .property(self.root, self.atoms._NET_CLIENT_LIST_STACKING)?
+            .into_iter()
+            .rev()
+        {
             if self.property(window, self.atoms._NET_WM_PID)?.first() == Some(&pid) {
                 // 2: asked by a pager, which window managers obey.
-                let event = ClientMessageEvent::new(32, window, self.atoms._NET_ACTIVE_WINDOW, [2, 0, 0, 0, 0]);
+                let event = ClientMessageEvent::new(
+                    32,
+                    window,
+                    self.atoms._NET_ACTIVE_WINDOW,
+                    [2, 0, 0, 0, 0],
+                );
                 self.connection.send_event(
                     false,
                     self.root,
@@ -376,7 +432,15 @@ mod tests {
         let found = i3_windows(&tree);
         assert_eq!(found.iter().map(|w| w.pid).collect::<Vec<_>>(), [4, 3, 1]);
         assert!(found[0].focused && found[1].fullscreen);
-        assert_eq!(found[2].rect, RECT { left: 10, top: 20, right: 310, bottom: 220 });
+        assert_eq!(
+            found[2].rect,
+            RECT {
+                left: 10,
+                top: 20,
+                right: 310,
+                bottom: 220
+            }
+        );
     }
     #[test]
     fn hyprlands_clients_are_those_of_the_shown_workspaces() {
@@ -384,7 +448,11 @@ mod tests {
             json!({"pid":pid,"class":"c","title":"t","at":[0,0],"size":[1920,1080],"mapped":true,
                 "hidden":false,"workspace":{"id":workspace},"focusHistoryID":order,"fullscreen":fullscreen})
         };
-        let clients = json!([client(1, 1, 2, json!(1)), client(2, 5, 1, json!(0)), client(3, 1, 0, json!(2))]);
+        let clients = json!([
+            client(1, 1, 2, json!(1)),
+            client(2, 5, 1, json!(0)),
+            client(3, 1, 0, json!(2))
+        ]);
         let monitors = json!([{"activeWorkspace":{"id":1},"specialWorkspace":{"id":0}}]);
         let found = hyprland_windows(&clients, &monitors);
         assert_eq!(found.iter().map(|w| w.pid).collect::<Vec<_>>(), [3, 1]);

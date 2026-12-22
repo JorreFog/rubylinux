@@ -29,6 +29,11 @@ pub mod vulkan;
 
 #[path = "../../../windows/graphics/src/codec_probe.rs"]
 pub mod codec_probe;
+/// Overlay tests compare with these conversions.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../../../windows/graphics/src/color.rs"]
+mod color;
 #[path = "../../../windows/graphics/src/frame_pool.rs"]
 pub mod frame_pool;
 #[path = "../../../windows/graphics/src/nvidia_profile.rs"]

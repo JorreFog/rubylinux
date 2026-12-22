@@ -47,3 +47,6 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
   live bitrate and invalidated references; the rest goes through libavcodec. AV1 on the CPU uses libaom:
   libavcodec returns SVT-AV1's output only when the next picture comes, one picture of delay.
 - 01:41 Checkpoint: `encode` tested; both agents' branches about to be merged.
+- 01:50-02:05 Linux graphics services written by the integrator (timers, telemetry, windows of sway, Hyprland, X11
+  and KWin, images, AC3, driver-panel glue); Agent A wrote capture, cursor and encoder glue on `encode`. Both merged.
+- 01:55 Agent B: the module loads, streams test frames and unloads on `linux-cachyos` 7.3.9-1 in QEMU.

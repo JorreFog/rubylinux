@@ -1,6 +1,9 @@
 //! Captures an output through its Wayland compositor. One copy is always asked for ahead of
 //! time, so a picture is on its way the moment the compositor shows it.
-use super::{Device, GpuImage, Picture, Pixel, for_cpu, instant, slot::{Runner, Slot}};
+use super::{
+    Device, GpuImage, Picture, Pixel, for_cpu, instant,
+    slot::{Runner, Slot},
+};
 use crate::timing::Signal;
 use anyhow::{Context, Result, anyhow};
 use butterpollo_config::config::Config;

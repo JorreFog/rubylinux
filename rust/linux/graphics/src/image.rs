@@ -35,7 +35,11 @@ fn check_dimensions(width: u32, height: u32) -> Result<()> {
 fn read(path: &Path) -> Result<Vec<u8>> {
     use std::io::Read;
     let file = std::fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
-    ensure!(file.metadata()?.is_file(), "{} is not a file", path.display());
+    ensure!(
+        file.metadata()?.is_file(),
+        "{} is not a file",
+        path.display()
+    );
     let mut bytes = vec![];
     // The file may grow while it is read.
     file.take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes)?;
@@ -130,7 +134,14 @@ mod tests {
         assert!(check_source_size(MAX_SOURCE_BYTES).is_ok());
         assert!(check_source_size(MAX_SOURCE_BYTES + 1).is_err());
         assert!(check_dimensions(8000, 8000).is_ok());
-        for (w, h) in [(0, 100), (100, 0), (8193, 1), (1, 8193), (8192, 8192), (8001, 8000)] {
+        for (w, h) in [
+            (0, 100),
+            (100, 0),
+            (8193, 1),
+            (1, 8193),
+            (8192, 8192),
+            (8001, 8000),
+        ] {
             assert!(check_dimensions(w, h).is_err(), "{w}x{h}");
         }
     }
@@ -139,7 +150,12 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let mut picture = image::RgbImage::new(64, 32);
         picture.put_pixel(0, 0, image::Rgb([200, 100, 50]));
-        for format in [ImageFormat::Png, ImageFormat::Bmp, ImageFormat::Jpeg, ImageFormat::WebP] {
+        for format in [
+            ImageFormat::Png,
+            ImageFormat::Bmp,
+            ImageFormat::Jpeg,
+            ImageFormat::WebP,
+        ] {
             let source = directory.path().join("cover.dat");
             picture.save_with_format(&source, format).unwrap();
             let target = directory.path().join("new/cover.png");
@@ -154,7 +170,10 @@ mod tests {
             }
             assert_eq!(decode_bgra(&source, 16).unwrap().0, 16);
             // No partial file stays.
-            assert_eq!(std::fs::read_dir(target.parent().unwrap()).unwrap().count(), 1);
+            assert_eq!(
+                std::fs::read_dir(target.parent().unwrap()).unwrap().count(),
+                1
+            );
         }
         assert!(to_png_bytes(b"not a picture", &directory.path().join("x.png")).is_err());
         assert!(!directory.path().join("x.png").exists());

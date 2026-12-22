@@ -79,8 +79,12 @@ impl Change {
         }
         !head.enabled
             || self.mode.is_none_or(same)
-                && self.position.is_none_or(|position| position == head.position)
-                && self.scale.is_none_or(|scale| (scale - head.scale).abs() < 0.005)
+                && self
+                    .position
+                    .is_none_or(|position| position == head.position)
+                && self
+                    .scale
+                    .is_none_or(|scale| (scale - head.scale).abs() < 0.005)
                 && self.transform.is_none_or(|turn| turn == head.transform)
                 && self.primary.is_none_or(|primary| primary == head.primary)
                 && self.hdr.is_none_or(|hdr| head.hdr == Some(hdr))

@@ -16,7 +16,10 @@ const TOOL: &str = "kscreen-doctor";
 
 pub(crate) fn heads() -> Result<Vec<Head>> {
     let answer = Command::new(TOOL).arg("-j").output()?;
-    ensure!(answer.status.success(), "{TOOL} could not list the displays");
+    ensure!(
+        answer.status.success(),
+        "{TOOL} could not list the displays"
+    );
     parse(&answer.stdout)
 }
 fn parse(text: &[u8]) -> Result<Vec<Head>> {
@@ -52,7 +55,10 @@ fn parse(text: &[u8]) -> Result<Vec<Head>> {
                 modes: modes.iter().map(mode).collect(),
                 preferred: by_id(preferred),
                 mode: by_id(current),
-                position: (coordinate(&output["pos"]["x"]), coordinate(&output["pos"]["y"])),
+                position: (
+                    coordinate(&output["pos"]["x"]),
+                    coordinate(&output["pos"]["y"]),
+                ),
                 scale: output["scale"].as_f64().unwrap_or(1.),
                 transform: match output["rotation"].as_u64() {
                     Some(2) => 1,

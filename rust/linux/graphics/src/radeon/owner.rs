@@ -2,7 +2,9 @@
 //! the owner's process id and start time say whether the host that wrote it is still alive.
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, collections::BTreeMap, fs::File, os::fd::AsRawFd, path::Path, path::PathBuf};
+use std::{
+    cell::RefCell, collections::BTreeMap, fs::File, os::fd::AsRawFd, path::Path, path::PathBuf,
+};
 
 /// The process that last wrote the journal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,7 +32,10 @@ impl Owner {
 pub fn identity(pid: u32) -> Result<Option<u64>> {
     let stat = match std::fs::read_to_string(format!("/proc/{pid}/stat")) {
         Ok(stat) => stat,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH) => {
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                || e.raw_os_error() == Some(libc::ESRCH) =>
+        {
             return Ok(None);
         }
         Err(e) => return Err(e.into()),
@@ -121,11 +126,23 @@ mod tests {
 
     #[test]
     fn a_live_process_with_its_start_time_is_another_owner_but_a_reused_pid_is_not() {
-        let mut other = std::process::Command::new("sleep").arg("30").spawn().unwrap();
+        let mut other = std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap();
         let started = identity(other.id()).unwrap().unwrap();
-        let owner = Owner { pid: other.id(), started };
+        let owner = Owner {
+            pid: other.id(),
+            started,
+        };
         assert!(owner.is_other_and_alive());
-        assert!(!Owner { started: started - 1, ..owner }.is_other_and_alive());
+        assert!(
+            !Owner {
+                started: started - 1,
+                ..owner
+            }
+            .is_other_and_alive()
+        );
         other.kill().unwrap();
         // A process nobody waited for yet is gone all the same.
         std::thread::sleep(Duration::from_millis(50));

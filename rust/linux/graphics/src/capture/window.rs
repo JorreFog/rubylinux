@@ -3,8 +3,8 @@
 use super::GpuImage;
 use anyhow::{Result, bail};
 use butterpollo_config::config::Config;
-pub use butterpollo_media_policy::app_window::WindowTarget;
 use butterpollo_media_policy::app_window::Candidate;
+pub use butterpollo_media_policy::app_window::WindowTarget;
 use rubylight_linux_desktop::RECT;
 use std::time::Duration;
 

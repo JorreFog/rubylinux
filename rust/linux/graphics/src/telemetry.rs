@@ -59,7 +59,9 @@ impl Collector {
             let found = host_diag::gpus();
             if found.iter().any(|gpu| gpu.driver == "nvidia") {
                 nvml = Nvml::open()
-                    .inspect_err(|error| tracing::debug!(%error, "NVIDIA hardware metrics unavailable"))
+                    .inspect_err(
+                        |error| tracing::debug!(%error, "NVIDIA hardware metrics unavailable"),
+                    )
                     .ok();
             }
             for gpu in found {
@@ -84,7 +86,11 @@ impl Collector {
         let mut sample = Sample::default();
         if wanted(&self.selected, "cpu_usage_percent") {
             let next = cpu_times();
-            if let Some(value) = self.cpu.zip(next).and_then(|(old, new)| cpu_usage(old, new)) {
+            if let Some(value) = self
+                .cpu
+                .zip(next)
+                .and_then(|(old, new)| cpu_usage(old, new))
+            {
                 sample.cpu.insert("cpu_usage_percent".into(), value);
             }
             self.cpu = next;
@@ -94,9 +100,10 @@ impl Collector {
                 (Some(device), Some(nvml)) => nvml.sample(device),
                 _ => source.sysfs(),
             };
-            if let (Some(used), Some(total)) =
-                (metrics.get("gpu_vram_used_mb").copied(), metrics.remove("total"))
-                && total > 0.
+            if let (Some(used), Some(total)) = (
+                metrics.get("gpu_vram_used_mb").copied(),
+                metrics.remove("total"),
+            ) && total > 0.
             {
                 let percent = used / total * 100.;
                 metrics.insert("gpu_vram_usage_percent", percent.clamp(0., 100.));
@@ -155,7 +162,10 @@ impl Source {
         };
         let device = &self.gpu.path;
         put("gpu_usage_percent", number(device.join("gpu_busy_percent")));
-        put("gpu_encoder_percent", number(device.join("vcn_busy_percent")));
+        put(
+            "gpu_encoder_percent",
+            number(device.join("vcn_busy_percent")),
+        );
         let mb = |name: &str| number(device.join(name)).map(|bytes| bytes / 1_048_576.);
         put("gpu_vram_used_mb", mb("mem_info_vram_used"));
         put("total", mb("mem_info_vram_total"));
@@ -168,12 +178,24 @@ impl Source {
                 })
             };
             let degrees = |value: Option<f64>| value.map(|v| v / 1000.);
-            put("gpu_temperature_c", degrees(labelled("temp", "edge").or_else(|| read("temp1_input"))));
-            put("gpu_hotspot_temperature_c", degrees(labelled("temp", "junction")));
+            put(
+                "gpu_temperature_c",
+                degrees(labelled("temp", "edge").or_else(|| read("temp1_input"))),
+            );
+            put(
+                "gpu_hotspot_temperature_c",
+                degrees(labelled("temp", "junction")),
+            );
             put("gpu_memory_temperature_c", degrees(labelled("temp", "mem")));
             put("gpu_clock_mhz", labelled("freq", "sclk").map(|hz| hz / 1e6));
-            put("gpu_memory_clock_mhz", labelled("freq", "mclk").map(|hz| hz / 1e6));
-            put("gpu_voltage_mv", labelled("in", "vddgfx").or_else(|| read("in0_input")));
+            put(
+                "gpu_memory_clock_mhz",
+                labelled("freq", "mclk").map(|hz| hz / 1e6),
+            );
+            put(
+                "gpu_voltage_mv",
+                labelled("in", "vddgfx").or_else(|| read("in0_input")),
+            );
             let fan = read("fan1_input");
             put("gpu_fan_rpm", fan);
             put(
@@ -181,7 +203,9 @@ impl Source {
                 fan.zip(read("fan1_max").filter(|max| *max > 0.))
                     .map(|(rpm, max)| (rpm / max * 100.).min(100.)),
             );
-            let power = read("power1_average").or_else(|| read("power1_input")).map(|uw| uw / 1e6);
+            let power = read("power1_average")
+                .or_else(|| read("power1_input"))
+                .map(|uw| uw / 1e6);
             // Intel counts energy instead.
             let power = power.or_else(|| {
                 let now = (read("energy1_input")?, Instant::now());
@@ -192,7 +216,14 @@ impl Source {
             // Discrete AMD cards measure the board, the others the chip.
             let board = labelled("power", "PPT").is_some()
                 || fs::read_to_string(hwmon.join("power1_label")).is_ok_and(|l| l.trim() == "PPT");
-            put(if board { "gpu_power_w" } else { "gpu_board_power_w" }, power);
+            put(
+                if board {
+                    "gpu_power_w"
+                } else {
+                    "gpu_board_power_w"
+                },
+                power,
+            );
         }
         if metrics.get("gpu_clock_mhz").is_none()
             && let Some(mhz) = number(format!(
@@ -242,9 +273,8 @@ impl Nvml {
         let mut device = std::ptr::null_mut();
         // SAFETY: the declared C signature, a terminated text and a live out-pointer.
         unsafe {
-            let get: libloading::Symbol<
-                unsafe extern "C" fn(*const c_char, *mut Device) -> c_int,
-            > = self.0.get(b"nvmlDeviceGetHandleByPciBusId_v2\0").ok()?;
+            let get: libloading::Symbol<unsafe extern "C" fn(*const c_char, *mut Device) -> c_int> =
+                self.0.get(b"nvmlDeviceGetHandleByPciBusId_v2\0").ok()?;
             (get(address.as_ptr(), &mut device) == 0).then_some(device)
         }
     }
@@ -280,10 +310,17 @@ impl Nvml {
             {
                 metrics.insert("gpu_usage_percent", use_.gpu.into());
             }
-            let mut memory = Memory { total: 0, free: 0, used: 0 };
-            if let Ok(get) = self.0.get::<unsafe extern "C" fn(Device, *mut Memory) -> c_int>(
-                b"nvmlDeviceGetMemoryInfo\0",
-            ) && get(device, &mut memory) == 0
+            let mut memory = Memory {
+                total: 0,
+                free: 0,
+                used: 0,
+            };
+            if let Ok(get) = self
+                .0
+                .get::<unsafe extern "C" fn(Device, *mut Memory) -> c_int>(
+                    b"nvmlDeviceGetMemoryInfo\0",
+                )
+                && get(device, &mut memory) == 0
             {
                 metrics.insert("gpu_vram_used_mb", memory.used as f64 / 1_048_576.);
                 metrics.insert("total", memory.total as f64 / 1_048_576.);
@@ -300,11 +337,31 @@ impl Nvml {
             }
         }
         for (metric, name, argument, factor) in [
-            ("gpu_clock_mhz", &b"nvmlDeviceGetClockInfo\0"[..], Some(0), 1.),
-            ("gpu_memory_clock_mhz", b"nvmlDeviceGetClockInfo\0", Some(2), 1.),
-            ("gpu_temperature_c", b"nvmlDeviceGetTemperature\0", Some(0), 1.),
+            (
+                "gpu_clock_mhz",
+                &b"nvmlDeviceGetClockInfo\0"[..],
+                Some(0),
+                1.,
+            ),
+            (
+                "gpu_memory_clock_mhz",
+                b"nvmlDeviceGetClockInfo\0",
+                Some(2),
+                1.,
+            ),
+            (
+                "gpu_temperature_c",
+                b"nvmlDeviceGetTemperature\0",
+                Some(0),
+                1.,
+            ),
             ("gpu_fan_percent", b"nvmlDeviceGetFanSpeed\0", None, 1.),
-            ("gpu_board_power_w", b"nvmlDeviceGetPowerUsage\0", None, 1e-3),
+            (
+                "gpu_board_power_w",
+                b"nvmlDeviceGetPowerUsage\0",
+                None,
+                1e-3,
+            ),
         ] {
             if let Some(value) = self.uint(name, device, argument) {
                 metrics.insert(metric, value * factor);
@@ -317,7 +374,10 @@ impl Drop for Nvml {
     fn drop(&mut self) {
         // SAFETY: pairs with nvmlInit_v2; no device handle is used afterwards.
         unsafe {
-            if let Ok(end) = self.0.get::<unsafe extern "C" fn() -> c_int>(b"nvmlShutdown\0") {
+            if let Ok(end) = self
+                .0
+                .get::<unsafe extern "C" fn() -> c_int>(b"nvmlShutdown\0")
+            {
                 end();
             }
         }
@@ -369,11 +429,20 @@ mod tests {
         ] {
             write(hwmon.join(name), text);
         }
-        let gpu = Gpu { path: sys.path().into(), name: "Test".into(), ..Default::default() };
+        let gpu = Gpu {
+            path: sys.path().into(),
+            name: "Test".into(),
+            ..Default::default()
+        };
         let mut collector = Collector {
             selected: vec![],
             cpu: None,
-            gpus: vec![Source { gpu, hwmon: Some(hwmon), nvml: None, energy: None }],
+            gpus: vec![Source {
+                gpu,
+                hwmon: Some(hwmon),
+                nvml: None,
+                energy: None,
+            }],
             nvml: None,
         };
         let sample = collector.sample();
@@ -394,7 +463,10 @@ mod tests {
         ] {
             assert_eq!(metrics.get(name), Some(&value), "{name}");
         }
-        assert!(metrics.keys().all(|name| METRICS.contains(&name.as_str())), "{metrics:?}");
+        assert!(
+            metrics.keys().all(|name| METRICS.contains(&name.as_str())),
+            "{metrics:?}"
+        );
         collector.selected = vec!["gpu_fan_rpm".into()];
         assert_eq!(collector.sample().gpus[0].metrics.len(), 1);
     }
