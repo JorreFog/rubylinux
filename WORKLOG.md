@@ -73,3 +73,19 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
   finished just before its output was stored, so a probe could see "no packets"; one signal too many per picture.
 - Test sessions now raise their scheduler group (`/proc/self/autogroup`): `nice` alone has no effect between sessions.
 
+
+### 03:32 — latency, a frozen picture, and a restart of the container
+
+- The largest part of the delay is the desktop's own refresh. 720p60 H.264, age of the picture at the client, median (Sunshine
+  in the same run): desktop at 60 Hz 25.8 ms (28.2), 120 Hz 17.3 (20.8), 240 Hz 13.9 (17.4). The gap between pictures is not
+  better than Sunshine's yet: p99 at 240 Hz 22.3 against 21.1 ms.
+- Found with HEVC at 240 Hz: with every capture buffer in use nothing woke the capture when one came back, and the picture
+  stood still (0.2 new pictures a second). Fixed; HEVC now shows 23 a second, bound by x265 at 42 ms a picture, AV1 6 at 165 ms.
+- The sound lost at 1080p60: PipeWire's data thread did not run in real time. Raised; right at 720p60, 1080p60 to be repeated.
+- The user's PC has a Ryzen 7 7800X3D and an RTX 4080 Super. Automatic compared video memory only, and could have taken the
+  Ryzen's GPU for a GeForce without Resizable BAR. A graphics card now always comes first.
+- Agent A: a second GPU can encode through linear buffers or memory (decisions tested, no such hardware here); clients that
+  pause, vanish, return and share pass; the driver's frames are used by automatic capture.
+- Agent B: KWin, Sway and Weston show pixel-exact pictures through the driver; KWin's HDR and VRR state arrives; the DKMS package
+  works in a booted guest except that removal left the module loaded (fixed, to be repeated).
+- 03:22 The container restarted. Work on disk was kept; guests and builds had to start again.
