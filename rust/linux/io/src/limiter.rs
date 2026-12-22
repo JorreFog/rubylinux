@@ -19,7 +19,8 @@ const FILE: &str = "mangohud.conf";
 const MISSING: &str = "The frame limiter needs MangoHud, which is not installed. Install it, or limit the game itself.";
 
 /// Written in place, for MangoHud watches this file, not its name; and never emptied first, for it
-/// may read the file between the two and take off the cap.
+/// may read the file between the two and take off the cap. Its length is set only where it changed:
+/// MangoHud starts its limiter anew for each change it sees.
 fn write(file: &Path, rate: Option<Rate>) -> Result<()> {
     let settings = settings(rate);
     std::fs::OpenOptions::new()
@@ -29,12 +30,17 @@ fn write(file: &Path, rate: Option<Rate>) -> Result<()> {
         .open(file)
         .and_then(|mut open| {
             open.write_all(settings.as_bytes())?;
-            open.set_len(settings.len() as u64)
+            let length = settings.len() as u64;
+            if open.metadata()?.len() == length {
+                return Ok(());
+            }
+            open.set_len(length)
         })
         .with_context(|| format!("could not write {}", file.display()))
 }
 
-/// A smaller change is not worth writing the file for: 0.04 ms a second at 120 fps.
+/// A smaller change is not worth writing the file for: 0.04 ms a second at 120 fps, and each time
+/// MangoHud lets one frame through without a wait.
 const STEER_MHZ: u32 = 5;
 
 struct State {
