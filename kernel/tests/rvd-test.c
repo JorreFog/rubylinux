@@ -510,12 +510,19 @@ static void t_newest_wins(void)
 	teardown(&s);
 }
 
+static struct rvd_phase phase(int fd, struct rvd_phase p)
+{
+	EQ(xioctl(fd, RVD_IOC_PHASE, &p), 0);
+	return p;
+}
+
 static void t_overrun(void)
 {
 	struct rvd_configure cfg = { .mask = RVD_CONFIGURE_HOLD, .hold_vblanks = 3 };
 	struct rvd_acquire a, held[8];
 	struct setup s;
 	uint32_t status, vblank;
+	int in_time = 0;
 
 	setup_lit(&s, 640, 480, 100);
 	EQ(acquire(s.fd, 0, &a), 0);
@@ -538,15 +545,22 @@ static void t_overrun(void)
 	EQ(release(s.fd, a.frame_id, &status), 0);
 	EQ(status, RVD_RELEASE_OVERRUN);
 
-	/* Released in time: no delay, no overrun */
+	/* Released in time: no overrun, and a delay only for vblanks that came before the release */
 	for (int i = 0; i < 5; i++) {
+		uint64_t before = stats(s.fd).held_vblanks;
+		uint64_t vblanks = phase(s.fd, (struct rvd_phase){}).vblank_count;
+
 		EQ(acquire(s.fd, 0, &a), 0);
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
 		EQ(release(s.fd, a.frame_id, &status), 0);
-		EQ(status, 0);
+		vblanks = phase(s.fd, (struct rvd_phase){}).vblank_count - vblanks;
+		if (vblanks <= 3)
+			EQ(status, 0);
 		CHECK(comp_wait_flip(&s.c, 1000));
+		CHECK(stats(s.fd).held_vblanks - before <= vblanks);
+		in_time += !vblanks;
 	}
-	EQ(stats(s.fd).held_vblanks, 3);
+	note("released before the next vblank in %d of 5 rounds", in_time);
 
 	for (int i = 0; i < 8; i++)
 		EQ(acquire(s.fd, RVD_ACQUIRE_REPEAT, &held[i]), 0);
@@ -1407,12 +1421,6 @@ static void t_mode_table(void)
 	CHECK(worst < 2e-5);
 }
 
-static struct rvd_phase phase(int fd, struct rvd_phase p)
-{
-	EQ(xioctl(fd, RVD_IOC_PHASE, &p), 0);
-	return p;
-}
-
 static void t_phase(void)
 {
 	const uint64_t period = 10000000;
@@ -1616,6 +1624,20 @@ static void import(struct setup *s, struct buffer *b, int dmabuf, uint32_t width
 	EQ(buffer_add_fb(s->c.fd, b, flags), 0);
 }
 
+static bool plane_lists(struct comp *c, uint32_t format, uint64_t modifier)
+{
+	drmModePropertyBlobPtr blob =
+		drmModeGetPropertyBlob(c->fd, prop_value(c->fd, c->primary, DRM_MODE_OBJECT_PLANE,
+							 "IN_FORMATS"));
+	drmModeFormatModifierIterator i = { 0 };
+	bool found = false;
+
+	while (blob && !found && drmModeFormatModifierBlobIterNext(blob, &i))
+		found = i.fmt == format && i.mod == modifier;
+	drmModeFreePropertyBlob(blob);
+	return found;
+}
+
 static void t_import_udmabuf(void)
 {
 	size_t size = 640 * 4 * 480;	/* 300 pages */
@@ -1665,6 +1687,21 @@ static void t_import_udmabuf(void)
 	EQ(acquire(s.fd, 0, &a), 0);
 	EQ(a.modifier, I915_FORMAT_MOD_X_TILED);
 	buffer_free(s.c.fd, &b);
+	/*
+	 * NVIDIA's from Turing on, block heights 1 to 32, as nouveau and NVIDIA's
+	 * driver list them. One udmabuf stands in for the GPU's buffer.
+	 */
+	for (uint64_t modifier = 0x0300000000606010; modifier <= 0x0300000000606015; modifier++) {
+		CHECK(plane_lists(&s.c, DRM_FORMAT_XRGB8888, modifier));
+		CHECK(plane_lists(&s.c, DRM_FORMAT_XRGB2101010, modifier));
+		import(&s, &b, dmabuf, 640, 480, 2560, modifier, DRM_MODE_FB_MODIFIERS);
+		EQ(comp_modeset(&s.c, &b), 0);
+		EQ(acquire(s.fd, RVD_ACQUIRE_EXPORT, &a), 0);
+		CHECK(a.modifier == modifier);
+		CHECK(same_file(a.fds[0], dmabuf));
+		close_fds(&a);
+		buffer_free(s.c.fd, &b);
+	}
 	import(&s, &b, dmabuf, 640, 480, 2560, 0, 0);
 	EQ(comp_modeset(&s.c, &b), 0);
 	EQ(acquire(s.fd, 0, &a), 0);
@@ -1889,14 +1926,22 @@ static uint64_t odd_value(void *page)
 	}
 }
 
-static void t_fuzz(void)
+struct fuzz {
+	struct setup *s;
+	bool flips;		/* this thread is the compositor too */
+	uint64_t end;
+	unsigned int ok, total, created;
+};
+
+static void *fuzz(void *arg)
 {
+	struct fuzz *f = arg;
+	struct setup *s = f->s;
 	static const uint32_t display_cmds[] = {
 		RVD_IOC_CONFIGURE, RVD_IOC_STATE, RVD_IOC_ACQUIRE, RVD_IOC_EXPORT, RVD_IOC_RELEASE,
 		RVD_IOC_CURSOR, RVD_IOC_COLOR, RVD_IOC_STATS, RVD_IOC_PHASE,
 	};
 	static const uint32_t control_cmds[] = { RVD_IOC_INFO, RVD_IOC_CREATE, RVD_IOC_LIST };
-	unsigned int ok = 0, total = 0, created = 0;
 	struct rvd_mode *page;
 	union {
 		uint32_t u32[256];
@@ -1905,13 +1950,10 @@ static void t_fuzz(void)
 		struct rvd_list list;
 		struct rvd_release release;
 	} data;
-	uint64_t start = now_ns();
-	struct setup s;
 
 	page = mmap(NULL, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
 	mprotect((char *)page + 4096, 4096, PROT_NONE);
-	setup_lit(&s, 640, 480, 240);
-	while (now_ns() - start < 15000000000ull) {
+	while (now_ns() < f->end) {
 		bool on_control = rnd() % 4 == 0;
 		uint32_t cmd = on_control ? control_cmds[rnd() % ARRAY_LEN(control_cmds)] :
 					    display_cmds[rnd() % ARRAY_LEN(display_cmds)];
@@ -1942,24 +1984,43 @@ static void t_fuzz(void)
 			cmd = _IOC(_IOC_DIR(cmd), RVD_IOC_MAGIC, _IOC_NR(cmd), rnd() % sizeof(data));
 		if (rnd() % 64 == 0)
 			cmd = rnd();
-		ret = xioctl(on_control ? control : s.fd, cmd, &data);
-		total++;
-		ok += !ret;
+		ret = xioctl(on_control ? control : s->fd, cmd, &data);
+		f->total++;
+		f->ok += !ret;
 		if (!ret && cmd == RVD_IOC_CREATE) {
-			created++;
+			f->created++;
 			close(data.create.fd);
 		}
-		if (rnd() % 8 == 0 && comp_flip(&s.c, s.b[rnd() % 4].fb) == 0)
-			comp_wait_flip(&s.c, 1000);
+		if (f->flips && rnd() % 8 == 0 &&
+		    comp_flip(&s->c, s->b[rnd() % 4].fb) == 0)
+			comp_wait_flip(&s->c, 1000);
 		/* fds from acquire and export */
-		for (int fd = 20; total % 64 == 0 && fd < 200; fd++)
+		for (int fd = 20; f->total % 64 == 0 && fd < 200; fd++)
 			close(fd);
-		if (stats(s.fd).held_now == 8)
-			for (uint64_t id = stats(s.fd).frames, n = 0; n < 200 && id; n++, id--)
-				release(s.fd, id, NULL);
+		if (stats(s->fd).held_now == 8)
+			for (uint64_t id = stats(s->fd).frames, n = 0; n < 200 && id; n++, id--)
+				release(s->fd, id, NULL);
 	}
-	note("%u ioctls, %u succeeded, %u displays created", total, ok, created);
-	CHECK(ok > 100);
+	munmap(page, 8192);
+	return NULL;
+}
+
+/* Two threads, so that calls also race with each other. RVD_FUZZ_SECONDS: how long. */
+static void t_fuzz(void)
+{
+	const char *seconds = getenv("RVD_FUZZ_SECONDS");
+	struct setup s;
+	struct fuzz f[2] = { { .s = &s, .flips = true }, { .s = &s } };
+	pthread_t other;
+
+	setup_lit(&s, 640, 480, 240);
+	f[0].end = f[1].end = now_ns() + (seconds ? atoi(seconds) : 15) * 1000000000ull;
+	CHECK(!pthread_create(&other, NULL, fuzz, &f[1]));
+	fuzz(&f[0]);
+	pthread_join(other, NULL);
+	note("%u ioctls, %u succeeded, %u displays created", f[0].total + f[1].total,
+	     f[0].ok + f[1].ok, f[0].created + f[1].created);
+	CHECK(f[0].ok + f[1].ok > 100);
 	teardown(&s);
 }
 

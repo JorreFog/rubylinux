@@ -22,7 +22,7 @@ given. [linux-vdisplay-testing.md](linux-vdisplay-testing.md) has their results.
 |---|---|---|---|
 | Frame reaches the host | At the commit, with a fence, up to a refresh before vblank | `frame`, `fences`; `rvd-bench frames` | After the flip completes: "publication still waits for flip completion" ([README](https://github.com/Nonary/libvirtualdisplay/blob/9fc7b61b72c79328654d943b2ad7768021cc7d7f/linux/vibeshine-drm/README.md)) |
 | At vblank instead | `RVD_DISPLAY_AT_VBLANK` | `at-vblank` | The only way |
-| Buffers of the compositor's GPU | Passed through with their modifier, never mapped | `import-udmabuf` with another driver's buffers; **real GPUs untested** | Passed through |
+| Buffers of the compositor's GPU | Passed through with their modifier, never mapped, if the compositor imports them. **Stock KWin does not** | `import-udmabuf` with another driver's buffers; **real GPUs untested** | Passed through; a library preloaded into KWin makes it do so on NVIDIA |
 | Buffers of CPU-rendering compositors | Exported and mappable | `frame`, `desktop-check.sh` | Export "fails rather than silently copying a virtual-device shmem buffer" |
 | Reader too slow | Told of an overrun, or the flip waits up to 4 vblanks if asked | `overrun`, `newest-wins` | Newest frame; the ABI has no release and no overrun report |
 | Reader's fence on the buffer | Yes | `fences` | No |
@@ -30,7 +30,7 @@ given. [linux-vdisplay-testing.md](linux-vdisplay-testing.md) has their results.
 | Cursor | Own plane; position, picture and hotspot apart from the frame | `cursor`, `desktop-check.sh weston` | Always composited into the picture ("does not create cursor or overlay planes") |
 | Moving only the cursor makes no frame | Yes, if the compositor uses the plane without redrawing | `desktop-check.sh weston` | No |
 | HDR metadata with each frame | In the frame | `hdr` | As KMS properties, not in the frame ABI |
-| 10 bit, colorspace, max bpc | Yes, and FP16 | `formats`, `hdr` | Yes |
+| 10 bit, colorspace, max bpc | Yes, and FP16; not from stock KWin on a real GPU | `formats`, `hdr` | Yes |
 | Scaling, rotation, gamma, CTM | Offered if the consumer applies them | `transform`, `color` | Not in the frame ABI |
 | Refresh | Any fraction, 1 to 1000 Hz; exact 60000/1001 | `refresh`, `mode-table`; `rvd-bench vblank` | 1 to 1000 Hz, whole kilohertz of pixel clock; its source names a worst error of 0.021 Hz |
 | Vblank phase and rate control | Yes, slewed | `phase` | No |
@@ -51,8 +51,9 @@ Where Vibepollo's is ahead today:
 
 - **It is used with real GPUs.** Ours was never tried with one.
 - It has a [bridge for KWin on NVIDIA](https://github.com/Nonary/libvirtualdisplay/blob/9fc7b61b72c79328654d943b2ad7768021cc7d7f/linux/kwin-gpu-bridge.md),
-  whose GBM cannot allocate for a display-only device. We expect to meet the same limit, and
-  have no answer to it.
+  a library preloaded into the compositor. Without it KWin copies each frame through the CPU
+  into 8-bit buffers, and **that is what happens with ours**, on AMD too. We do not load code
+  into the compositor; [the reasons and the other ways](linux-vdisplay.md#compositors-and-gpus).
 - Its installer handles the Secure Boot key. Ours leaves that to DKMS and
   [a few commands](linux-vdisplay-install.md#secure-boot).
 - It builds on two older kernel series.
@@ -70,10 +71,10 @@ line by line. What a user or the host notices:
 | Size | up to 16384x16384 | `mode-table` | 320x200 to 7680x4320 | 640x480 to 8K | up to 16384 |
 | Refresh | 1 to 1000 Hz, any fraction | `refresh` | in millihertz | whole hertz, up to 500 | 1 to 1000 Hz in millihertz |
 | Displays | 16 | `pool` | 16 states | 10 by default | 16 |
-| Frame to the host | The compositor's buffer, no copy | `frame` | By desktop capture; an experimental ring of 4 copies, off by default, SDR only | By desktop capture | Copied into a ring of 4 (keyed mutex) or 8 (fence) textures |
+| Frame to the host | The compositor's buffer, no copy by the driver; stock KWin itself copies | `frame` | By desktop capture; an experimental ring of 4 copies, off by default, SDR only | By desktop capture | Copied into a ring of 4 (keyed mutex) or 8 (fence) textures |
 | Host crashes | Removed when the descriptor closes | `owner-death` | Lease of 3 to 300 s, 10 s by default | Watchdog, 3 s | Heartbeat, 10 s |
 | Cursor | Up to 256x256, separate | `cursor` | Hardware cursor up to 256x256 | By Windows | Hardware cursor |
-| HDR | Metadata from the compositor | `hdr` | Yes, 400 to 2000 cd/m² | In full only on Windows 11 24H2 | Yes |
+| HDR | Metadata from the compositor; not from stock KWin on a real GPU | `hdr` | Yes, 400 to 2000 cd/m² | In full only on Windows 11 24H2 | Yes |
 | Phase control | Yes | `phase` | None found | None found | None found |
 
 Whether streaming from Linux is faster than from Windows depends on the compositor, the encoder

@@ -55,9 +55,11 @@ one refresh earlier, with a fence if the GPU still draws. `RVD_DISPLAY_AT_VBLANK
 the other behaviour. The newest frame wins. The compositor never waits for a consumer unless
 that asks for it with `hold_vblanks`.
 
-**Zero copy.** The compositor allocates on its GPU and imports the buffer into this device.
-The driver never maps such a buffer. The host gets the same DMA-BUF back, with its modifier.
-Compositors that render on the CPU use the driver's own buffers, which can be mapped.
+**Zero copy.** The driver does not copy pixels. If the compositor imports a buffer of its GPU
+into this device, the driver never maps it, and the host gets the same DMA-BUF back with its
+modifier. Whether a compositor does that is its decision, and **stock KWin does not**: see
+[below](#compositors-and-gpus). Compositors that render on the CPU use the driver's own
+buffers, which can be mapped.
 
 **Who owns a buffer.** KMS gives a buffer back to the compositor when the next one is shown. A
 consumer that still reads it then would see two pictures. `RVD_IOC_RELEASE` tells it
@@ -91,9 +93,53 @@ hotspot come through `RVD_IOC_CURSOR`, and moving it does not make a frame. Comp
 the hotspot only if the module option `cursor_hotspot` is on, which hides the plane
 from those that do not know it.
 
-**HDR and colour.** `HDR_OUTPUT_METADATA`, `Colorspace` and `max bpc` pass through with the
+**HDR and colour.** This too depends on the compositor; [stock KWin on a real GPU sends 8-bit
+SDR pictures only](#compositors-and-gpus). `HDR_OUTPUT_METADATA`, `Colorspace` and `max bpc` pass through with the
 frame, with 10-bit and FP16 formats. Scaling, rotation, gamma and CTM are offered only if the
 consumer says that it applies them, since the driver does not touch pixels.
+
+## Compositors and GPUs
+
+A card that can show pictures but not render is unusual, and compositors treat it differently.
+This is **read from their source** and not tried with a real GPU:
+
+| Compositor | AMD | NVIDIA |
+|---|---|---|
+| KWin 6.8.4 | **Copy through the CPU for each frame, 8 bit, no HDR** | The same |
+| wlroots 0.20.3 (sway 1.12) | No copy, with tiled buffers. The GPU's card must come first in `WLR_DRM_DEVICES` | No copy, if its GBM allocates in a layout both sides list. We list the six block-linear layouts that NVIDIA's kernel module lists for its own displays (Turing and later) |
+| mutter 50.3 (GNOME) | No copy, but linear buffers and 8 bit. Falls back to copies if the import fails | Unclear: the same path needs the GPU to render to linear buffers |
+
+**KWin.** `GpuManager::findCompatibleRenderDevice` (`src/core/gpumanager.cpp`) looks for the GPU
+that renders for each card. A card on the platform bus gets a software renderer, or a GPU that is
+on the platform bus as well. A PCI card gets a software renderer or a GPU at *the same* PCI
+address. `EglGbmLayerSurface::createSurface` (`src/backends/drm/drm_egl_layer_surface.cpp`) then
+refuses to share or to copy on the GPU, and is left with `glReadnPixels` into a dumb buffer, in
+`ARGB8888` or `XRGB8888`.
+
+What was considered against it:
+
+- *A PCI address of its own for the virtual card* (an emulated bus, as `vmd` has): no use. KWin
+  compares addresses with `drmDevicesEqual`, and only the GPU's own address is equal.
+- *The GPU's PCI address*: libdrm folds two cards with one address into one entry that names
+  one primary node (`drmFoldDuplicatedDevices`), so KWin would lose either the virtual card or
+  the real one.
+- *A library preloaded into KWin* that reports the pair and allocates on the GPU. Vibepollo does
+  this for NVIDIA. It means running our code inside the user's compositor, which breaks with
+  KWin's private interfaces. We do not do it; it would be the user's decision.
+- *KWin's own virtual output*, streamed over PipeWire, needs no driver: KWin allocates on the
+  GPU it renders with. It starts at 60 Hz (`DrmVirtualOutput`) but has the custom modes
+  capability, and follows the refresh of the mode that is set. It does not have the HDR
+  capability, and the stream's formats (`screencaststream.cpp`) have 8 bits per channel.
+- *A change in KWin* to pair display-only cards with the primary GPU. This is the real
+  solution, and is not ours to ship.
+
+**wlroots.** For a second card it tries to make a renderer for copies. That fails for a card that
+cannot render (it does not accept software EGL or pixman there), and wlroots then scans out
+buffers of the first GPU directly, with explicit modifiers only (`init_mgpu_renderer`,
+`backend/drm/backend.c`). If the virtual card is the only one, set `WLR_RENDER_DRM_DEVICE`.
+
+**mutter.** `init_secondary_gpu_data` chooses its zero-copy mode for cards without hardware
+rendering, and shared surfaces are allocated linear without 10-bit formats.
 
 ## Limits
 

@@ -14,6 +14,9 @@
 #   -o DIR           keep output, dmesg and console there
 #   -w               keep changes to the image
 #
+# RVD_DEVICES are more QEMU arguments, such as "-device virtio-gpu-pci" for a second,
+# PCI graphics card.
+#
 # RVD_CPU is the processor model (default max). KWin on llvmpipe needs Nehalem
 # under TCG: it crashes in AVX2 code otherwise.
 #
@@ -53,7 +56,7 @@ timeout "$limit" qemu-system-x86_64 -machine q35 "${accel[@]}" -smp "$cpus" -m "
 	-drive "file=$vm/guest.img,format=raw,if=virtio,cache=unsafe,snapshot=$snapshot" \
 	-virtfs "local,path=$run,mount_tag=run,security_model=none" \
 	-virtfs "local,path=$share,mount_tag=share,security_model=none,readonly=on" \
-	-nic "user,model=virtio-net-pci$forwards" -device virtio-rng-pci < /dev/null || true
+	-nic "user,model=virtio-net-pci$forwards" -device virtio-rng-pci ${RVD_DEVICES:-} < /dev/null || true
 
 cat "$run/output" 2>/dev/null || true
 if [ ! -f "$run/status" ]; then

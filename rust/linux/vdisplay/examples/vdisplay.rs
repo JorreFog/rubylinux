@@ -225,7 +225,10 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
         "{} times on, {replugged} of them slower than 1 s and replugged",
         options.cycles
     );
-    println!("{:<24} {:>9} {:>9} {:>9} us", "", "p50", "p95", "max");
+    println!(
+        "{:<24} {:>9} {:>9} {:>9} {:>9} us",
+        "", "p50", "p95", "p99", "max"
+    );
     for (name, values) in &mut steps {
         if values.is_empty() {
             continue;
@@ -233,9 +236,10 @@ fn cycles(driver: &Driver, options: &Options) -> Fallible<()> {
         values.sort_by(f64::total_cmp);
         let at = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
         println!(
-            "{name:<24} {:>9.1} {:>9.1} {:>9.1}",
+            "{name:<24} {:>9.1} {:>9.1} {:>9.1} {:>9.1}",
             at(0.5),
             at(0.95),
+            at(0.99),
             at(1.0)
         );
     }
