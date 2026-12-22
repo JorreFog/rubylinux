@@ -226,7 +226,7 @@ void rvd_crc_vblank(struct rvd_slot *slot, u32 count)
 		crc->pending.cursor_x = slot->scan.cursor_x;
 		crc->pending.cursor_y = slot->scan.cursor_y;
 		crc->pending.count = count;
-		queue_work(system_unbound_wq, &crc->work);
+		queue_work(slot->rvd->commits, &crc->work);
 	}
 	spin_unlock_irqrestore(&slot->lock, flags);
 }

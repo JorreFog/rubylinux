@@ -567,7 +567,7 @@ static bool vrr_min_ok(u32 mhz)
 
 static bool bpc_ok(u32 bpc)
 {
-	return !bpc || (bpc >= 8 && bpc <= 16);
+	return !bpc || (bpc >= 8 && bpc <= RVD_MAX_BPC);
 }
 
 static bool size_ok(u32 width_mm, u32 height_mm)
@@ -844,9 +844,11 @@ static int ioctl_state(void *context, void *arg, struct rvd_fds *fds)
 		out->mode_height = scan->mode_height;
 		out->refresh_num = scan->refresh_num;
 		out->refresh_den = scan->refresh_den;
-		out->colorspace = scan->colorspace;
 		out->max_bpc = scan->max_bpc;
-		out->hdr = scan->hdr;
+		if (rvd_display_has(display, RVD_DISPLAY_HDR)) {
+			out->colorspace = scan->colorspace;
+			out->hdr = scan->hdr;
+		}
 		out->color_serial = scan->color_serial;
 		out->cursor_serial = scan->cursor_serial;
 	}

@@ -700,6 +700,16 @@ static void t_cursor(void)
 	EQ(xioctl(s.fd, RVD_IOC_CONFIGURE, &cfg), 0);
 	EQ(cursor_commit(&s, &b[1], 0, 0, DRM_MODE_ATOMIC_TEST_ONLY), -EINVAL);
 
+	/* A cursor it showed before does not keep the output from changing. */
+	cfg.flags = RVD_DISPLAY_CURSOR;
+	EQ(xioctl(s.fd, RVD_IOC_CONFIGURE, &cfg), 0);
+	EQ(cursor_commit(&s, &b[1], 0, 0, 0), 0);
+	cfg.flags = 0;
+	EQ(xioctl(s.fd, RVD_IOC_CONFIGURE, &cfg), 0);
+	EQ(cursor_commit(&s, &b[1], 1, 0, 0), -EINVAL);
+	EQ(comp_off(&s.c), 0);
+	EQ(comp_modeset(&s.c, &s.b[0]), 0);
+
 	/* Too large */
 	buffer_free(s.c.fd, &b[2]);
 	EQ(buffer_new(s.c.fd, &b[2], 512, 64, DRM_FORMAT_ARGB8888), 0);
@@ -793,6 +803,10 @@ static void t_hdr(void)
 	EQ(acquire(s.fd, 0, &a), 0);
 	EQ(a.hdr.valid, 0);
 	EQ(a.colorspace, 0);
+	/* Metadata alone makes a frame as well. */
+	EQ(hdr_commit(&s, &s.b[2], 3, 9, DRM_MODE_ATOMIC_ALLOW_MODESET), 0);
+	EQ(acquire(s.fd, 0, &a), 0);
+	EQ(a.hdr.eotf, 3);
 	buffer_free(s.c.fd, &deep);
 	teardown(&s);
 }
@@ -1732,11 +1746,11 @@ static void t_fences(void)
 
 static void t_crc(void)
 {
-	char path[128], line[128], first[32], second[32];
+	char path[128], line[64] = {}, first[32], second[32];
 	drmModeAtomicReqPtr req;
 	struct buffer rotated;
 	struct setup s;
-	FILE *f;
+	int f;
 
 	setup_flags(&s, 320, 240, 60, 1, RVD_DISPLAY_TRANSFORM);
 	light(&s, DRM_FORMAT_XRGB8888);
@@ -1750,11 +1764,10 @@ static void t_crc(void)
 			((uint32_t *)rotated.map)[(239 - y) * rotated.pitch / 4 + 319 - x] = px;
 		}
 	snprintf(path, sizeof(path), "/sys/kernel/debug/dri/0/crtc-%u/crc/data", s.in.assigned_slot - 1);
-	f = fopen(path, "r");
-	if (!f)
+	f = open(path, O_RDONLY);
+	if (f < 0)
 		skip("no %s", path);
-	setvbuf(f, NULL, _IOLBF, 32);
-	CHECK(fgets(line, sizeof(line), f));
+	CHECK(read(f, line, sizeof(line) - 1) > 0);
 	EQ(sscanf(line, "%*s %31s", first), 1);
 	req = drmModeAtomicAlloc();
 	plane_add(&s.c, req, s.c.primary, "FB_ID", rotated.fb);
@@ -1762,11 +1775,11 @@ static void t_crc(void)
 	EQ(commit(&s.c, req, 0), 0);
 	drmModeAtomicFree(req);
 	for (int i = 0; i < 20; i++)
-		CHECK(fgets(line, sizeof(line), f));
+		CHECK(read(f, line, sizeof(line) - 1) > 0);
 	EQ(sscanf(line, "%*s %31s", second), 1);
 	note("%s, turned and in another format %s", first, second);
 	EQ(strcmp(first, second), 0);
-	fclose(f);
+	close(f);
 	teardown(&s);
 }
 
