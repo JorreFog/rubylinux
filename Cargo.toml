@@ -83,6 +83,9 @@ opt-level = 3
 # SPAKE2 curve25519 scalar multiplies in proptests.
 [profile.dev.package.curve25519-dalek]
 opt-level = 2
+# Every pixel of a software-encoded picture goes through it.
+[profile.dev.package.rubylight-linux-convert]
+opt-level = 3
 
 [profile.release]
 lto = "thin"

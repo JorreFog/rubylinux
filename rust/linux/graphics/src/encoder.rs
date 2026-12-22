@@ -425,7 +425,7 @@ impl Encoder {
     pub fn new(config: &Negotiated, display: &str) -> Result<Self> {
         Self::new_options(config, display, &Config::default())
     }
-    /// For pictures on the CPU, such as the codec probe's.
+    /// For pictures on the CPU, such as the codec probe's, which [`Self::encode`] waits for.
     pub fn new_options(config: &Negotiated, display: &str, tuning: &Config) -> Result<Self> {
         let device = Device::for_probe(
             display,
@@ -442,7 +442,10 @@ impl Encoder {
         );
         let device = Device::for_probe("", "", "")?;
         let picture = GpuImage::upload(&device, image)?;
-        self.encode_gpu(&picture, idr, bitrate)
+        let mut done = self.encode_gpu(&picture, idr, bitrate)?;
+        // Probes count the pictures they give, not the time an encoder takes for one.
+        done.extend(self.finish()?);
+        Ok(done)
     }
 }
 impl Encoder {
