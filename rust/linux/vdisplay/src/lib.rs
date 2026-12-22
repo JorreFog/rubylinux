@@ -46,7 +46,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub use map::CpuImage;
+pub use map::{CpuImage, bytes_per_pixel};
 
 /// Where udev puts the driver's control node.
 pub const CONTROL_NODE: &str = "/dev/rubylight-vdisplay";
@@ -60,7 +60,10 @@ pub enum Error {
     /// The control node exists and this user may not open it.
     PermissionDenied,
     /// The module speaks another major version of the interface.
-    Incompatible { driver_major: u32, driver_minor: u32 },
+    Incompatible {
+        driver_major: u32,
+        driver_minor: u32,
+    },
     /// This user creates and removes displays faster than the driver allows; try again soon.
     TooFast,
     /// Every connector, the one asked for, or this user's share of them, is taken.

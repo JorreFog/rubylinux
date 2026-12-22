@@ -3230,6 +3230,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rubylight-linux-vdisplay"
+version = "8.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "rubylight-mcp"
 version = "8.0.1"
 dependencies = [
