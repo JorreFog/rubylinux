@@ -19,3 +19,19 @@ CachyOS hardware.** Kernel tests run linux-cachyos in QEMU with software CPU emu
 | Command | Outcome |
 | --- | --- |
 | `tests/linux/check-session.sh` (headless sway, PipeWire null sink) | passed: picture moves, 440 Hz tone measured |
+
+## Virtual display crate (userspace fake, no kernel module)
+
+| Command | Outcome |
+| --- | --- |
+| `cargo test -p rubylight-linux-vdisplay` | passed: 8 unit tests, 1 doc test. Simulated: the fake backend stands in for the driver |
+
+## Clients used for host tests
+
+| Client | State |
+| --- | --- |
+| `rust/tests/moonlight_client.c` with moonlight-common-c | built; software decode |
+| `nightjar-cli` (unmodified upstream, `ffmpeg` feature) | built; software decode |
+| Nightjar desktop 8.0.1 (unmodified upstream) | built; its launcher opens and draws in the test desktop (OpenGL on llvmpipe). No stream yet |
+
+No Android device, TV or physical PC client is available.

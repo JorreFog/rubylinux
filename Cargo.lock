@@ -3408,6 +3408,7 @@ dependencies = [
 ]
 
 [[package]]
+<<<<<<< HEAD
 name = "rubylight-linux-desktop"
 version = "8.0.1"
 dependencies = [
@@ -3497,6 +3498,26 @@ name = "rubylight-linux-winsock"
 version = "8.0.1"
 dependencies = [
  "libc",
+=======
+name = "rubylight-linux-convert"
+version = "8.0.1"
+
+[[package]]
+name = "rubylight-linux-vdisplay"
+version = "8.0.1"
+dependencies = [
+ "libc",
+]
+
+[[package]]
+name = "rubylight-linux-wlcapture"
+version = "8.0.1"
+dependencies = [
+ "libc",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
+>>>>>>> claude/inspiring-turing-himbjj
 ]
 
 [[package]]
@@ -4745,6 +4766,7 @@ dependencies = [
 ]
 
 [[package]]
+<<<<<<< HEAD
 name = "wayland-protocols-misc"
 version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4758,6 +4780,8 @@ dependencies = [
 ]
 
 [[package]]
+=======
+>>>>>>> claude/inspiring-turing-himbjj
 name = "wayland-protocols-wlr"
 version = "0.3.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"

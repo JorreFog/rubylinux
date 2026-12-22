@@ -1,0 +1,303 @@
+// SPDX-License-Identifier: GPL-2.0-only
+/*
+ * CRCs of the picture on a display, through DRM's debugfs interface. Tests use
+ * them to check what the consumer should see: crop, scale and rotation applied
+ * and the cursor blended, in 8 bits per channel. Gamma and CTM are left out.
+ */
+#include <linux/crc32.h>
+#include <linux/mm.h>
+
+#include <drm/drm_blend.h>
+#include <drm/drm_debugfs_crc.h>
+#include <drm/drm_fourcc.h>
+#include <drm/drm_vblank.h>
+
+#include "rvd_drv.h"
+
+struct source {
+	const u8 *data;
+	u32 pitch;
+	u32 format;
+	u32 cpp;
+};
+
+static u8 half_to_u8(u16 half)
+{
+	u32 exp = (half >> 10) & 0x1f, value;
+
+	if (half & 0x8000 || exp < 1)
+		return 0;
+	if (exp >= 15)
+		return 255;
+	/* 1.mantissa * 2^(exp - 15) * 255, rounded */
+	value = ((half & 0x3ff) | 0x400) * 255;
+	return (value + (1 << (24 - exp))) >> (25 - exp);
+}
+
+static u32 rgb(u32 r, u32 g, u32 b)
+{
+	return r << 16 | g << 8 | b;
+}
+
+static u32 read_pixel(const struct source *src, u32 x, u32 y)
+{
+	const void *at = src->data + (size_t)y * src->pitch + (size_t)x * src->cpp;
+	const u16 *wide = at;
+	u32 px;
+
+	switch (src->format) {
+	case DRM_FORMAT_RGB565:
+		px = *wide;
+		return rgb((px >> 11) * 255 / 31, ((px >> 5) & 63) * 255 / 63, (px & 31) * 255 / 31);
+	case DRM_FORMAT_XBGR8888:
+	case DRM_FORMAT_ABGR8888:
+		px = *(const u32 *)at;
+		return rgb(px & 0xff, (px >> 8) & 0xff, (px >> 16) & 0xff);
+	case DRM_FORMAT_XRGB2101010:
+	case DRM_FORMAT_ARGB2101010:
+		px = *(const u32 *)at;
+		return rgb((px >> 22) & 0xff, (px >> 12) & 0xff, (px >> 2) & 0xff);
+	case DRM_FORMAT_XBGR2101010:
+	case DRM_FORMAT_ABGR2101010:
+		px = *(const u32 *)at;
+		return rgb((px >> 2) & 0xff, (px >> 12) & 0xff, (px >> 22) & 0xff);
+	case DRM_FORMAT_XRGB16161616F:
+	case DRM_FORMAT_ARGB16161616F:
+		return rgb(half_to_u8(wide[2]), half_to_u8(wide[1]), half_to_u8(wide[0]));
+	case DRM_FORMAT_XBGR16161616F:
+	case DRM_FORMAT_ABGR16161616F:
+		return rgb(half_to_u8(wide[0]), half_to_u8(wide[1]), half_to_u8(wide[2]));
+	case DRM_FORMAT_XRGB16161616:
+	case DRM_FORMAT_ARGB16161616:
+		return rgb(wide[2] >> 8, wide[1] >> 8, wide[0] >> 8);
+	case DRM_FORMAT_XBGR16161616:
+	case DRM_FORMAT_ABGR16161616:
+		return rgb(wide[0] >> 8, wide[1] >> 8, wide[2] >> 8);
+	default:
+		return *(const u32 *)at & 0xffffff;
+	}
+}
+
+/* One row of the display from the primary plane */
+static void compose_row(const struct rvd_frame *frame, const struct source *src, u32 y, u32 *row)
+{
+	const struct drm_rect *dst = &frame->dst;
+	bool plain = frame->rotation == DRM_MODE_ROTATE_0 &&
+		     drm_rect_width(&frame->src) >> 16 == drm_rect_width(dst) &&
+		     drm_rect_height(&frame->src) >> 16 == drm_rect_height(dst);
+	struct drm_rect rotated = frame->src;
+	s32 x, sx, sy;
+
+	memset(row, 0, frame->mode_width * 4);
+	if ((s32)y < dst->y1 || (s32)y >= dst->y2)
+		return;
+
+	if (plain && (src->format == DRM_FORMAT_XRGB8888 || src->format == DRM_FORMAT_ARGB8888)) {
+		memcpy(row + dst->x1, src->data + ((frame->src.y1 >> 16) + y - dst->y1) * src->pitch +
+				      (frame->src.x1 >> 16) * 4, drm_rect_width(dst) * 4);
+		for (x = dst->x1; x < dst->x2; x++)
+			row[x] &= 0xffffff;
+		return;
+	}
+
+	drm_rect_rotate(&rotated, frame->fb->width << 16, frame->fb->height << 16, frame->rotation);
+	for (x = dst->x1; x < dst->x2; x++) {
+		struct drm_rect px;
+
+		sx = rotated.x1 + mul_u64_u32_div(2 * (x - dst->x1) + 1, drm_rect_width(&rotated),
+						  2 * drm_rect_width(dst));
+		sy = rotated.y1 + mul_u64_u32_div(2 * (y - dst->y1) + 1, drm_rect_height(&rotated),
+						  2 * drm_rect_height(dst));
+		drm_rect_init(&px, sx >> 16, sy >> 16, 1, 1);
+		drm_rect_rotate_inv(&px, frame->fb->width, frame->fb->height, frame->rotation);
+		row[x] = read_pixel(src, px.x1, px.y1);
+	}
+}
+
+static void blend_cursor(const struct rvd_crc_job *job, u32 y, u32 *row)
+{
+	const struct rvd_image *image = job->image;
+	s32 line = (s32)y - job->cursor_y;
+
+	if (!image || line < 0 || line >= image->height)
+		return;
+	for (u32 i = 0; i < image->width; i++) {
+		s32 x = job->cursor_x + (s32)i;
+		u32 px, keep, out = 0;
+
+		if (x < 0 || x >= job->frame->mode_width)
+			continue;
+		px = ((const u32 *)image->data)[line * image->width + i];
+		keep = 255 - (px >> 24);
+		for (u32 shift = 0; shift < 24; shift += 8) {
+			u32 under = DIV_ROUND_CLOSEST(((row[x] >> shift) & 0xff) * keep, 255);
+
+			out |= min(((px >> shift) & 0xff) + under, 255U) << shift;
+		}
+		row[x] = out;
+	}
+}
+
+static int compute(const struct rvd_crc_job *job, u32 *value)
+{
+	const struct drm_framebuffer *fb = job->frame->fb;
+	struct source src = {
+		.pitch = fb->pitches[0],
+		.format = fb->format->format,
+		.cpp = fb->format->cpp[0],
+	};
+	struct iosys_map map;
+	u32 crc = 0, *row;
+	int ret;
+
+	if (fb->modifier != DRM_FORMAT_MOD_LINEAR)
+		return -EOPNOTSUPP;
+	row = kvmalloc_array(job->frame->mode_width, 4, GFP_KERNEL);
+	if (!row)
+		return -ENOMEM;
+	ret = drm_gem_vmap(fb->obj[0], &map);
+	if (ret)
+		goto free;
+	ret = map.is_iomem ? -EOPNOTSUPP : rvd_gem_begin_read(fb->obj[0]);
+	if (ret)
+		goto unmap;
+
+	src.data = map.vaddr + fb->offsets[0];
+	for (u32 y = 0; y < job->frame->mode_height; y++) {
+		compose_row(job->frame, &src, y, row);
+		blend_cursor(job, y, row);
+		crc = crc32_le(crc, (const u8 *)row, job->frame->mode_width * 4);
+		cond_resched();
+	}
+	*value = crc;
+	rvd_gem_end_read(fb->obj[0]);
+unmap:
+	drm_gem_vunmap(fb->obj[0], &map);
+free:
+	kvfree(row);
+	return ret;
+}
+
+static void job_put(struct rvd_crc_job *job)
+{
+	rvd_frame_put(job->frame);
+	rvd_image_put(job->image);
+	memset(job, 0, sizeof(*job));
+}
+
+static void crc_work(struct work_struct *work)
+{
+	struct rvd_slot *slot = container_of(work, struct rvd_slot, crc.work);
+	struct rvd_crc *crc = &slot->crc;
+	struct rvd_crc_job job;
+	unsigned long flags;
+
+	spin_lock_irqsave(&slot->lock, flags);
+	job = crc->pending;
+	memset(&crc->pending, 0, sizeof(crc->pending));
+	crc->queued = false;
+	spin_unlock_irqrestore(&slot->lock, flags);
+	if (!job.frame)
+		return;
+
+	if (!crc->valid || job.frame != crc->last.frame || job.image != crc->last.image ||
+	    job.cursor_x != crc->last.cursor_x || job.cursor_y != crc->last.cursor_y)
+		crc->valid = !compute(&job, &crc->value);
+	swap(crc->last, job);
+	job_put(&job);
+	drm_crtc_add_crc_entry(&slot->crtc, true, crc->last.count,
+			       crc->valid ? &crc->value : &(u32){ 0 });
+}
+
+/* From the vblank timer: note what is on the screen now. */
+void rvd_crc_vblank(struct rvd_slot *slot, u32 count)
+{
+	struct rvd_crc *crc = &slot->crc;
+	unsigned long flags;
+
+	if (!READ_ONCE(crc->enabled))
+		return;
+	spin_lock_irqsave(&slot->lock, flags);
+	if (crc->enabled && !crc->queued && slot->scan.frame) {
+		crc->queued = true;
+		crc->pending.frame = rvd_frame_get(slot->scan.frame);
+		if (slot->scan.cursor_visible && slot->scan.image)
+			crc->pending.image = rvd_image_get(slot->scan.image);
+		crc->pending.cursor_x = slot->scan.cursor_x;
+		crc->pending.cursor_y = slot->scan.cursor_y;
+		crc->pending.count = count;
+		queue_work(system_unbound_wq, &crc->work);
+	}
+	spin_unlock_irqrestore(&slot->lock, flags);
+}
+
+static void crc_stop(struct rvd_slot *slot)
+{
+	struct rvd_crc *crc = &slot->crc;
+	unsigned long flags;
+
+	spin_lock_irqsave(&slot->lock, flags);
+	crc->enabled = false;
+	spin_unlock_irqrestore(&slot->lock, flags);
+	cancel_work_sync(&crc->work);
+	crc->queued = false;
+	job_put(&crc->pending);
+	job_put(&crc->last);
+	crc->valid = false;
+}
+
+void rvd_crc_init(struct rvd_slot *slot)
+{
+	INIT_WORK(&slot->crc.work, crc_work);
+}
+
+void rvd_crc_fini(struct rvd_slot *slot)
+{
+	crc_stop(slot);
+}
+
+#ifdef CONFIG_DEBUG_FS
+
+static const char *const sources[] = { "auto" };
+
+const char *const *rvd_get_crc_sources(struct drm_crtc *crtc, size_t *count)
+{
+	*count = ARRAY_SIZE(sources);
+	return sources;
+}
+
+int rvd_verify_crc_source(struct drm_crtc *crtc, const char *source, size_t *count)
+{
+	if (source && strcmp(source, "auto"))
+		return -EINVAL;
+	*count = 1;
+	return 0;
+}
+
+int rvd_set_crc_source(struct drm_crtc *crtc, const char *source)
+{
+	struct rvd_slot *slot = crtc_to_slot(crtc);
+	unsigned long flags;
+
+	if (source && strcmp(source, "auto"))
+		return -EINVAL;
+	if (!source) {
+		if (slot->crc.enabled)
+			drm_crtc_vblank_put(crtc);
+		crc_stop(slot);
+		return 0;
+	}
+	/* Keeps the vblank timer running. */
+	if (!slot->crc.enabled) {
+		int ret = drm_crtc_vblank_get(crtc);
+
+		if (ret)
+			return ret;
+	}
+	spin_lock_irqsave(&slot->lock, flags);
+	slot->crc.enabled = true;
+	spin_unlock_irqrestore(&slot->lock, flags);
+	return 0;
+}
+
+#endif
