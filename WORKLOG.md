@@ -25,3 +25,12 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
   (about 60 direct `windows::` lines elsewhere). The port supplies Linux crates with the same
   library API, so the host, console and protocol code stay upstream's.
 - During the run the user added: the virtual display must be vastly better than Vibepollo's driver.
+- 00:52 Upstream baseline tests recorded; `tests/linux` rig (headless sway, PipeWire, tone and picture check) passes.
+- 00:55 User additions so far: beat Vibepollo's driver; perform at least as well as upstream; flawless with
+  Nightjar; virtual display on/off "super quickly" (one persistent DRM device, connector hotplug only).
+- 00:56 Packaging drafted (`packaging/arch`, user unit, udev rules). Not run through makepkg yet.
+- 01:02 Checkpoint: the virtual display's uAPI and Rust crate merged after a rerun of its 8 unit tests and
+  doc test. They run against the userspace fake; no kernel module exists yet.
+- Decision (Agent A): `rust/windows/*` crates re-export `rust/linux/*` on Linux, so host crates keep one path.
+- Decision: `encoder = auto` never falls back to software, as upstream; `software` is an explicit value.
+- Decision: refresh rates up to 1000 Hz, as upstream's `vrr` value needs. Higher rates save under 0.5 ms.

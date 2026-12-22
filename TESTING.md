@@ -19,3 +19,9 @@ CachyOS hardware.** Kernel tests run linux-cachyos in QEMU with software CPU emu
 | Command | Outcome |
 | --- | --- |
 | `tests/linux/check-session.sh` (headless sway, PipeWire null sink) | passed: picture moves, 440 Hz tone measured |
+
+## Virtual display crate (userspace fake, no kernel module)
+
+| Command | Outcome |
+| --- | --- |
+| `cargo test -p rubylight-linux-vdisplay` | passed: 8 unit tests, 1 doc test. Simulated: the fake backend stands in for the driver |
