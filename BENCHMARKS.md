@@ -34,7 +34,7 @@ The desktop runs at 240 Hz, as Rubylight's virtual display does for a 60 fps str
   in one of its two 1080p60 runs there, Sunshine's in one of two at 720p60.
 - **Starting the program**: the first start ever takes 260 to 890 ms (Sunshine 390 to 690) and varies because it makes a
   certificate. Every later start took 118 and 129 ms; Sunshine's later starts were not measured.
-- Two runs a case are few. The order of the hosts never changed in any run since 03:40, the exact distance did.
+- Two runs a case are few. The median age was lower than Sunshine's in every run since 03:40; the exact distance varied.
 
 ## Against other protocols, through a viewer's own window
 
