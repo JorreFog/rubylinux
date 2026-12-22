@@ -796,6 +796,8 @@ impl Drop for GamepadThread {
 }
 
 #[cfg(test)]
+#[cfg_attr(target_os = "linux", path = "gamepad_thread/recovery_tests.rs")]
 mod recovery_tests;
 #[cfg(test)]
+#[cfg_attr(target_os = "linux", path = "gamepad_thread/tests.rs")]
 pub(crate) mod tests;

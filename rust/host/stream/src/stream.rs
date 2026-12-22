@@ -902,7 +902,7 @@ impl Media {
             thread::Builder::new()
                 .name("media-ping".into())
                 .spawn(move || {
-                    use std::os::windows::io::AsRawSocket;
+                    use butterpollo_win_io::os::io::AsRawSocket;
                     let mut b = [0; 2048];
                     let raws = [
                         video.as_raw_socket(),

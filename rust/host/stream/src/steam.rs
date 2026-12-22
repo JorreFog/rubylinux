@@ -583,7 +583,7 @@ fn fingerprint(settings: &Settings, roots: &[PathBuf]) -> u64 {
         if let Ok(metadata) = std::fs::symlink_metadata(path) {
             #[cfg(windows)]
             let is_reparse = {
-                use std::os::windows::fs::MetadataExt;
+                use butterpollo_win_io::os::fs::MetadataExt;
                 metadata.file_type().is_symlink() || (metadata.file_attributes() & 0x400) != 0
             };
             #[cfg(not(windows))]

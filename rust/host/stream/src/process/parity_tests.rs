@@ -857,7 +857,7 @@ fn connection_commands_report_the_display_size_not_the_capped_picture() {
 
 #[test]
 fn natural_exit_leaves_foreign_game_running_while_explicit_stop_closes_it() {
-    use std::os::windows::process::CommandExt;
+    use butterpollo_win_io::os::process::CommandExt;
     use std::process::{Command, Stdio};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
