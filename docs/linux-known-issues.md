@@ -74,10 +74,15 @@ The host takes KWin's pictures as they are drawn, up to 1000 a second, so that n
 
 To reproduce: run the test program of `rubylight-linux-io` in the guest with the filter `input::`.
 
-## 11. The host's own tests have not run on Linux (unknown)
+## 11. 63 of the host's own 1,641 tests failed on Linux (seen)
 
-The library tests of `butterpollo-stream` compile on Linux since 05:13 on 22 December; [TESTING.md](../TESTING.md) says whether they have
-run. Five of them run PowerShell commands and are for Windows only. The tests of the `butterpollo` program and `tests/host` were not tried. The Windows build was not checked after the port changed shared files, and neither was `python3 tools/dev.py check
+They ran for the first time in the last half hour. [TESTING.md](../TESTING.md#the-hosts-own-tests-on-linux) has the list. Two real faults behind
+18 of them are fixed; about ten are the tests' own Windows paths; the rest wait to be read, first `session_control::tests::teardown_and_journal`,
+`process::tests` and the three that never end. The tests of the `butterpollo` program and `tests/host` were not tried.
+
+To reproduce: `cargo test --release -p butterpollo-stream --lib`.
+
+The Windows build was not checked after the port changed shared files, and neither was `python3 tools/dev.py check
 --local` as a whole; of its parts `arch_check.py`, `i18n.py check` and the console's node tests pass. `code_map.py check` names 13 files that
 [were left out of the import](../UPSTREAM.md) on purpose.
 
