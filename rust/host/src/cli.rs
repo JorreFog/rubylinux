@@ -274,12 +274,13 @@ pub fn run() -> Result<()> {
             .parent()
             .unwrap()
             .join("assets/web");
-        // A Linux package keeps programs and their data in separate trees.
+        // A Linux package keeps programs and their data in separate trees: /usr/bin has its
+        // console in /usr/share/rubylight/assets/web.
         #[cfg(target_os = "linux")]
         let beside = if beside.join("index.html").is_file() {
             beside
         } else {
-            PathBuf::from("/usr/share/rubylight/web")
+            PathBuf::from("/usr/share/rubylight/assets/web")
         };
         beside
     });
