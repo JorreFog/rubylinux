@@ -34,8 +34,8 @@ takes their frames. In the guest: `rvd-test $(rvd-test -l | grep -v suspend)`.
 These ran on a busy host. Some tests failed there at first through faults of their own:
 
 - `overrun` counted refreshes by the clock; now by the vblanks that passed.
-- `vrr` wants a frame within 2.5 ms of its commit. The debug kernel does not reach that (3.5 ms
-  at best when alone), so **with lockdep in the kernel the delay is printed and not judged**. The
+- `vrr` wants a frame within 2.5 ms of its commit. The debug kernel does not reach that (2.5 to
+  3.5 ms at best when alone), so **with lockdep in the kernel the delay is printed and not judged**. The
   normal kernels are still held to it. New on all: distances between frames must not be
   multiples of the fixed period.
 - `phase` broke when a vblank fell between two calls; it repeats that step now.
@@ -50,7 +50,7 @@ the host. Alone it takes 72 s there and passes.
 | Checker | Result |
 |---|---|
 | KASAN, UBSAN, object debugging, atomic-sleep checks | No report in 37 tests, fuzzing for 75 s, stress for 20 s, and unloading |
-| lockdep | No report; still active at the end (`debug_locks: 1`) |
+| lockdep | No report. It was seen still active (`debug_locks: 1`) after a shorter run of six tests |
 | kmemleak | No unreferenced object of any kind after unloading |
 
 No checker reported anything. That covers the paths these tests take, and not the import of a GPU's buffer.
