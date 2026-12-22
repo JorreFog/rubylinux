@@ -352,6 +352,8 @@ fn x264_choices() {
     let height = std::env::var("RL_HEIGHT").map_or(720, |h| h.parse().unwrap());
     let width = height * 16 / 9;
     let kbps = height * height / 70;
+    let pause = std::env::var("RL_PAUSE").map_or(3, |ms| ms.parse().unwrap());
+    let pause = std::time::Duration::from_millis(pause);
     for choice in choices.split(';') {
         let part: Vec<&str> = choice.splitn(4, ',').collect();
         let s = Settings {
@@ -380,10 +382,17 @@ fn x264_choices() {
                     };
                 }
             }
+            // New random colours in the same rows, as the noise of motion.c has.
+            let plane = encoder.planes().unwrap().remove(1);
+            let rows = plane.data.len() / plane.stride;
+            for byte in &mut plane.data[rows * 17 / 20 * plane.stride..] {
+                seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+                *byte = (seed >> 24) as u8;
+            }
             let start = Instant::now();
             encoder.encode(i as i64, false, &mut |part| bytes += part.data.len()).unwrap();
             if i > 20 { whole.push(start.elapsed().as_secs_f64() * 1e3) }
-            std::thread::sleep(std::time::Duration::from_millis(3));
+            std::thread::sleep(pause);
         }
         whole.sort_by(f64::total_cmp);
         println!("{choice}: {:.2} ms, p95 {:.2}, {:.1} Mbps", whole[49], whole[94], bytes as f64 * 8. * 60. / 120e6);
