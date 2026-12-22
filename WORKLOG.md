@@ -110,7 +110,8 @@ GPU encoding, real-GPU DMA-BUF sharing and physical clients therefore cannot be 
   240 Hz desktop (17 against 22 to 30 ms at the viewer's window) at 18 times the bitrate.
 - Corrected: Vibepollo and Vibeshine do have a Linux host (beta, CachyOS). It could not be fetched or run here, so the comparison
   with the most direct competitor is still to be made on the target PC.
-- The host starts in 0.12 s instead of 0.6 to 0.8: four probes that cannot succeed on Linux are gone.
+- Four start-up probes that cannot succeed on Linux are gone (about 67 ms each while the desktop draws). A start after the first
+  takes 0.12 to 0.13 s; the first one makes a certificate and takes 0.26 to 0.89 s.
 - Coordinator's mistake at 04:27: a too broad `kill -STOP` paused one of Agent B's guests for about 20 seconds and three compilers of
   Agent A for a few. Resumed; Agent B was told to repeat whatever failed in that time.
 - Agent B: 38 of 38 driver tests and suspend on 7.3.9; no KASAN, lockdep or kmemleak report; package removal passes.

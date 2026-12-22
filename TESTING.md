@@ -51,7 +51,7 @@ purpose (it draws every third sample).
 ## Hosts compared, and Nightjar
 
 [BENCHMARKS.md](BENCHMARKS.md) has the numbers. Nightjar 8.0.1 (unmodified, software decoder) showed 59.9 to 60.1 new pictures
-a second in the last five complete streams with vsync off. **One further start of Nightjar crashed** (04:41): its bundled SDL 3 used a missing
+a second in the last six complete streams with vsync off. **One further start of Nightjar crashed** (04:41): its bundled SDL 3 used a missing
 PipeWire buffer in `PIPEWIRE_PlayDevice` (`SDL_pipewire.c:964`) before it had paired. The fault is in the client's library, not
 in the host. Seen once; not reproduced on purpose.
 
