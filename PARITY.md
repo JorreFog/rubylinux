@@ -12,7 +12,7 @@ This compares the Linux host with upstream at `69ee643`, feature by feature. It 
 | partial | a part of the feature is missing; the last column says which |
 | not on Linux | not available, and the host reports or refuses it |
 
-"Upstream code" means the same source as on Windows, compiled for Linux. "Upstream's unit tests" are those of the core crates and of the modules the Linux crates reuse; the tests of `rust/host` itself have not been run on Linux.
+"Upstream code" means the same source as on Windows, compiled for Linux. "Upstream's unit tests" are those of the core crates and of the modules the Linux crates reuse; the tests of `rust/host` itself ran once on Linux, and 63 of 1,641 failed ([known issues](docs/linux-known-issues.md)).
 
 ## Video and encoding
 
