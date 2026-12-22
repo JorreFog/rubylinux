@@ -316,6 +316,22 @@ impl Injector {
             client_controller_allowed: true,
             _devices: devices,
         };
+        if injector.policy.mouse
+            && injector.policy.native_pen_touch
+            && !cfg!(test)
+            && uinput::available()
+        {
+            let ready = injector
+                .touch
+                .prepare()
+                .and_then(|()| injector.pen.prepare());
+            if let Err(error) = ready {
+                tracing::warn!(
+                    error = format!("{error:#}"),
+                    "touch and pen are unavailable"
+                );
+            }
+        }
         injector.look_up(output);
         Ok(injector)
     }

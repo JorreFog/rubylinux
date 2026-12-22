@@ -143,7 +143,10 @@ impl Device {
         if written == event.len() {
             Ok(())
         } else {
-            Err(Error::new(ErrorKind::WriteZero, "uhid took part of an event"))
+            Err(Error::new(
+                ErrorKind::WriteZero,
+                "uhid took part of an event",
+            ))
         }
     }
     /// One input report, its id first.
@@ -161,7 +164,11 @@ impl Device {
         let mut event = Vec::with_capacity(12 + bytes.len());
         event.extend_from_slice(&GET_REPORT_REPLY.to_ne_bytes());
         event.extend_from_slice(&id.to_ne_bytes());
-        let error = if report.is_some() { 0 } else { libc::EIO as u16 };
+        let error = if report.is_some() {
+            0
+        } else {
+            libc::EIO as u16
+        };
         event.extend_from_slice(&error.to_ne_bytes());
         event.extend_from_slice(&(bytes.len() as u16).to_ne_bytes());
         event.extend_from_slice(bytes);
@@ -210,7 +217,10 @@ mod tests {
         assert_eq!(event[..4], 11u32.to_ne_bytes());
         assert!(event[4..].starts_with(b"Sony"));
         assert!(event[196..].starts_with(b"rubylight-3\0"));
-        assert_eq!(event[260..262], (pad.report_descriptor.len() as u16).to_ne_bytes());
+        assert_eq!(
+            event[260..262],
+            (pad.report_descriptor.len() as u16).to_ne_bytes()
+        );
         assert_eq!(event[262..264], 3u16.to_ne_bytes());
         assert_eq!(event[264..268], 0x054cu32.to_ne_bytes());
         assert_eq!(event[268..272], 0x0ce6u32.to_ne_bytes());
@@ -230,12 +240,18 @@ mod tests {
         get[8] = 0x12;
         assert!(matches!(
             request(&get),
-            Some(Request::Get { id: 7, report: 0x12, input: false })
+            Some(Request::Get {
+                id: 7,
+                report: 0x12,
+                input: false
+            })
         ));
         // A length beyond what arrived is no request.
         output[4 + DATA_MAX..6 + DATA_MAX].copy_from_slice(&u16::MAX.to_ne_bytes());
         output.truncate(4 + DATA_MAX + 2);
-        assert!(matches!(request(&output), Some(Request::Output { data }) if data.len() == DATA_MAX));
+        assert!(
+            matches!(request(&output), Some(Request::Output { data }) if data.len() == DATA_MAX)
+        );
         assert!(request(&[4]).is_none());
     }
 }

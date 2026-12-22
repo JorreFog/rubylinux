@@ -185,8 +185,17 @@ mod linux {
         let nodes_new: Vec<_> = names.iter().map(|name| open(name)).collect::<Result<_>>()?;
         println!("{profile}: plugged in {plugged:.1?}, input devices after {appeared:.1?}");
         for node in &nodes_new {
-            println!("  {} \"{}\" driver \"{}\"", node.path.display(), node.name, node.driver);
-            ensure!(node.driver == driver, "driver {:?}, not {driver:?}", node.driver);
+            println!(
+                "  {} \"{}\" driver \"{}\"",
+                node.path.display(),
+                node.name,
+                node.driver
+            );
+            ensure!(
+                node.driver == driver,
+                "driver {:?}, not {driver:?}",
+                node.driver
+            );
         }
         ensure!(
             !nodes_new.is_empty() || hidraws() != raw_before,
@@ -225,7 +234,11 @@ mod linux {
         for (node, mut seen) in nodes_new.iter().zip(all) {
             seen.extend(events(node));
             println!("  {}: {seen:?}", node.name);
-            keys.extend(seen.into_iter().filter(|(_, value)| *value != 0).map(|(code, _)| code));
+            keys.extend(
+                seen.into_iter()
+                    .filter(|(_, value)| *value != 0)
+                    .map(|(code, _)| code),
+            );
         }
         if !nodes_new.is_empty() {
             ensure!(keys.iter().any(|(kind, _)| *kind == 1), "no button arrived");

@@ -88,7 +88,8 @@ impl UsbipDriver {
             } else {
                 format!("status.{index}")
             };
-            let Ok(text) = std::fs::read_to_string(format!("/sys/devices/platform/vhci_hcd.0/{name}"))
+            let Ok(text) =
+                std::fs::read_to_string(format!("/sys/devices/platform/vhci_hcd.0/{name}"))
             else {
                 break;
             };

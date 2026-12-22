@@ -294,18 +294,11 @@ fn read_spi(address: u32, length: u8, out: &mut [u8]) {
 
     let mut imu = [0; 24];
     for axis in 0..3 {
-        imu[6 + axis * 2..8 + axis * 2]
-            .copy_from_slice(&(ACCEL_SENSITIVITY as u16).to_le_bytes());
-        imu[18 + axis * 2..20 + axis * 2]
-            .copy_from_slice(&(GYRO_SENSITIVITY as u16).to_le_bytes());
+        imu[6 + axis * 2..8 + axis * 2].copy_from_slice(&(ACCEL_SENSITIVITY as u16).to_le_bytes());
+        imu[18 + axis * 2..20 + axis * 2].copy_from_slice(&(GYRO_SENSITIVITY as u16).to_le_bytes());
     }
     overlay(out, address, 0x6020, &imu);
-    overlay(
-        out,
-        address,
-        0x6050,
-        &[0x32, 0x32, 0x32, 0xE6, 0xE6, 0xE6],
-    );
+    overlay(out, address, 0x6050, &[0x32, 0x32, 0x32, 0xE6, 0xE6, 0xE6]);
 }
 
 pub fn encode_input(
