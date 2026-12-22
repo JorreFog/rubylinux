@@ -71,7 +71,8 @@ Above 240 Hz nothing was gained here.
 
 | Host | Why |
 | --- | --- |
-| Rubylight on Windows, Apollo, Vibepollo, Vibeshine, Parsec's host, GeForce Experience | Windows only. **Whether this port matches Rubylight on Windows is therefore unknown** |
+| **Vibepollo and Vibeshine for Linux (beta)** | The most direct competitors: made for CachyOS with KDE Plasma 6 on Wayland and NVIDIA. Their release download is blocked from here, and they run as system services with their own kernel module, which this container cannot load. **Nobody knows yet which is faster; compare them on the target PC first** |
+| Rubylight on Windows, Apollo, Parsec's host, GeForce Experience | Windows only. **Whether this port matches Rubylight on Windows is therefore unknown** |
 | RustDesk 1.5.5 | installed; its server ignored the settings for direct access given to it, so the viewer was refused |
 | krdp 6.8.4 | installed; the server aborted at start in this environment |
 | Moonshine, Wolf | need a GPU encoder or a container runtime with GPU access; not packaged by CachyOS |
