@@ -455,11 +455,10 @@ static const struct pw_proxy_events sink_events = {
 	.error = sink_failed,
 };
 // A null sink that lives as long as the returned proxy or this connection. While it plays, its
-// graph runs `quantum` frames per cycle, whatever the programs on it ask for. Without `drives` the
-// server's own clock drives it: what is captured from a sink that drives is a cycle old.
+// graph runs `quantum` frames per cycle, whatever the programs on it ask for.
 struct pw_proxy *rl_pw_create_sink(struct rl_pw *pw, const char *name, const char *description,
 				   uint32_t channels, const char *position, uint32_t rate,
-				   uint32_t quantum, int drives, int *error)
+				   uint32_t quantum, int *error)
 {
 	char channel_text[16], rate_text[16], quantum_text[16];
 	struct sink_error failed = { .pw = pw };
@@ -478,7 +477,6 @@ struct pw_proxy *rl_pw_create_sink(struct rl_pw *pw, const char *name, const cha
 		"audio.position", position,
 		PW_KEY_AUDIO_RATE, rate_text,
 		"node.force-quantum", quantum_text,
-		PW_KEY_NODE_DRIVER, drives ? "true" : "false",
 		"monitor.channel-volumes", "true",
 		"priority.session", "0",
 		"priority.driver", "2000",
