@@ -31,12 +31,13 @@ takes their frames. In the guest: `rvd-test $(rvd-test -l | grep -v suspend)`.
 | 7.3.9, suspend and resume (`rtcwake`) | Pass, twice, with a frame shown after it. The same on LTS |
 | `unload.sh`: `rmmod` with displays in grace, and under open descriptors | 4 of 4 pass on 7.3.9, one of them 30 times over |
 
-These ran on a busy host. Three tests failed there at first because they relied on speed, and
-now test something exact:
+These ran on a busy host. Some tests failed there at first through faults of their own:
 
 - `overrun` counted refreshes by the clock; now by the vblanks that passed.
-- `vrr` wanted a frame within 2.5 ms of its commit. It now checks that distances between frames
-  are not multiples of the fixed period. The delay is printed, not judged.
+- `vrr` wants a frame within 2.5 ms of its commit. The debug kernel does not reach that (3.5 ms
+  at best when alone), so **with lockdep in the kernel the delay is printed and not judged**. The
+  normal kernels are still held to it. New on all: distances between frames must not be
+  multiples of the fixed period.
 - `phase` broke when a vblank fell between two calls; it repeats that step now.
 - `stress` found "leaked" displays. They were left by `fuzz`, in grace periods of up to ten
   minutes that it had drawn at random. `fuzz` now shortens them, and looks for leaks itself.
@@ -190,6 +191,19 @@ loads, nothing connected after installation; members of the group `rubylight` ca
 others cannot; reinstalling while loaded works; removal unloads the module and leaves no device,
 module or DKMS state. The LTS kernel's package build, Secure Boot enrolment and an upgrade of the
 kernel were **not run**.
+
+## Known issues, by priority
+
+| Priority | Issue | Way out |
+|---|---|---|
+| High | Stock KWin copies each frame through the CPU into 8-bit SDR buffers when it runs on a real GPU. Read in its source, not measured | KWin's own virtual output over PipeWire (8 bit, no HDR), sway, or a change in KWin |
+| High | Never run with a real GPU, on a real processor, or under a stream | Try it on hardware before anyone relies on it |
+| Medium | IGT `kms_vrr` fails; the cause is probably emulation, which is not proven | Repeat on hardware |
+| Medium | Turning a *new* monitor on takes the compositor long (sway: 0.2 s, emulated) | Keep the display: standby or grace period |
+| Medium | The compositor on one GPU and the encoder on another need `linear_only=1`; nothing detects this | Set the module option |
+| Low | A CRTC without a primary plane is refused, so four IGT tests fail unpatched | Deliberate, as in amdgpu |
+| Low | Waits for a vblank that has passed sometimes take over 0.5 ms (VKMS too) | Repeat on hardware |
+| Low | sway makes a whole new frame for every pointer movement | In sway, not here |
 
 ## Not run
 

@@ -42,7 +42,7 @@ given. [linux-vdisplay-testing.md](linux-vdisplay-testing.md) has their results.
 | Resume without a mode set | Grace with identity, and standby | `identity`, `grace`, `standby` | Leases; no standby |
 | Identity | EDID, name and connector per client | `identity`, `edid` | One fixed EDID for all connectors |
 | Live mode change | Yes, with optional replug | `configure` | Yes |
-| Rights the host needs | Access to one device node | `rvd-test` as root only; see the results for other users | `CAP_SYS_ADMIN` to export a frame |
+| Rights the host needs | Access to one device node | `kernel/ci/package-check.sh` | `CAP_SYS_ADMIN` to export a frame |
 | Isolation of users | Only the descriptor's holder gets frames; shares and rate limits per user | `user-limits` | Leases by uid in the broker |
 | CRC for tests | Yes, with rotation and colour applied | `crc`; IGT | From VKMS |
 | Kernels | 6.18 and 7.3 tested | | 6.16 and later |

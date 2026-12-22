@@ -1479,11 +1479,40 @@ static void t_phase(void)
 	teardown(&s);
 }
 
+/* 20 frames 17 ms apart; at a fixed 100 Hz that would be 20 ms. */
+static void vrr_round(struct setup *s, uint64_t *shortest)
+{
+	uint64_t last = s->c.flip_ns, gap, longest = 0;
+	int off_grid = 0, in_time = 0;
+
+	*shortest = UINT64_MAX;
+	for (int i = 0; i < 20; i++) {
+		while (now_ns() < last + 17000000)
+			sleep_ms(1);
+		EQ(comp_flip(&s->c, s->b[i % 2].fb), 0);
+		CHECK(comp_wait_flip(&s->c, 1000));
+		gap = s->c.flip_ns - last;
+		last = s->c.flip_ns;
+		longest = gap > longest ? gap : longest;
+		*shortest = gap < *shortest ? gap : *shortest;
+		/* After 30 ms without a flip the display refreshes by itself. */
+		if (gap < 29900000) {
+			in_time++;
+			gap %= 10000000;
+			off_grid += gap > 200000 && gap < 9800000;
+		}
+	}
+	note("frames 17 ms apart shown %.2f to %.2f ms apart, %d of %d not a multiple of 10 ms",
+	     *shortest / 1e6, longest / 1e6, off_grid, in_time);
+	CHECK(*shortest > 16900000);
+	/* At a fixed rate every distance is a multiple. */
+	CHECK(in_time && 4 * off_grid >= 3 * in_time);
+}
+
 static void t_vrr(void)
 {
 	drmModeAtomicReqPtr req = drmModeAtomicAlloc();
-	uint64_t last, gap, longest = 0, shortest = UINT64_MAX;
-	int off_grid = 0, in_time = 0;
+	uint64_t last, shortest;
 	struct setup s;
 
 	setup_flags(&s, 640, 480, 100, 1, RVD_DISPLAY_VRR);
@@ -1494,32 +1523,22 @@ static void t_vrr(void)
 	EQ(state(s.fd).flags, RVD_STATE_ACTIVE | RVD_STATE_VRR);
 	EQ(comp_flip(&s.c, s.b[1].fb), 0);
 	CHECK(comp_wait_flip(&s.c, 1000));
-	/* 17 ms per frame: at a fixed 100 Hz that would be 20 ms. */
-	last = s.c.flip_ns;
-	for (int i = 0; i < 20; i++) {
-		while (now_ns() < last + 17000000)
-			sleep_ms(1);
-		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
-		CHECK(comp_wait_flip(&s.c, 1000));
-		gap = s.c.flip_ns - last;
-		last = s.c.flip_ns;
-		longest = gap > longest ? gap : longest;
-		shortest = gap < shortest ? gap : shortest;
-		/* After 30 ms without a flip the display refreshes by itself. */
-		if (gap < 29900000) {
-			in_time++;
-			gap %= 10000000;
-			off_grid += gap > 200000 && gap < 9800000;
-		}
-	}
-	note("frames 17 ms apart shown %.2f to %.2f ms apart, %d of %d not a multiple of 10 ms",
-	     shortest / 1e6, longest / 1e6, off_grid, in_time);
-	CHECK(shortest > 16900000);
 	/*
-	 * At a fixed rate every distance is a multiple. How soon after its commit a
-	 * frame shows depends on the machine, so that is only noted.
+	 * At least one frame must show within 2.5 ms of its commit, which comes 17 ms
+	 * after the frame before; a second round is for machines that pause. A debug
+	 * kernel with KASAN and lockdep is slower than that when emulated: there it is
+	 * only noted.
 	 */
-	CHECK(in_time && 4 * off_grid >= 3 * in_time);
+	for (int round = 0; round < 2; round++) {
+		vrr_round(&s, &shortest);
+		if (shortest < 19500000)
+			break;
+	}
+	if (access("/proc/lockdep_stats", F_OK))
+		CHECK(shortest < 19500000);
+	else if (shortest >= 19500000)
+		note("later than 2.5 ms after the commit; not judged with lockdep");
+	last = s.c.flip_ns;
 	/* Never faster than the mode */
 	for (int i = 0; i < 10; i++) {
 		EQ(comp_flip(&s.c, s.b[i % 2].fb), 0);
