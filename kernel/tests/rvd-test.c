@@ -1624,6 +1624,20 @@ static void import(struct setup *s, struct buffer *b, int dmabuf, uint32_t width
 	EQ(buffer_add_fb(s->c.fd, b, flags), 0);
 }
 
+static bool plane_lists(struct comp *c, uint32_t format, uint64_t modifier)
+{
+	drmModePropertyBlobPtr blob =
+		drmModeGetPropertyBlob(c->fd, prop_value(c->fd, c->primary, DRM_MODE_OBJECT_PLANE,
+							 "IN_FORMATS"));
+	drmModeFormatModifierIterator i = { 0 };
+	bool found = false;
+
+	while (blob && !found && drmModeFormatModifierBlobIterNext(blob, &i))
+		found = i.fmt == format && i.mod == modifier;
+	drmModeFreePropertyBlob(blob);
+	return found;
+}
+
 static void t_import_udmabuf(void)
 {
 	size_t size = 640 * 4 * 480;	/* 300 pages */
@@ -1673,6 +1687,21 @@ static void t_import_udmabuf(void)
 	EQ(acquire(s.fd, 0, &a), 0);
 	EQ(a.modifier, I915_FORMAT_MOD_X_TILED);
 	buffer_free(s.c.fd, &b);
+	/*
+	 * NVIDIA's from Turing on, block heights 1 to 32, as nouveau and NVIDIA's
+	 * driver list them. One udmabuf stands in for the GPU's buffer.
+	 */
+	for (uint64_t modifier = 0x0300000000606010; modifier <= 0x0300000000606015; modifier++) {
+		CHECK(plane_lists(&s.c, DRM_FORMAT_XRGB8888, modifier));
+		CHECK(plane_lists(&s.c, DRM_FORMAT_XRGB2101010, modifier));
+		import(&s, &b, dmabuf, 640, 480, 2560, modifier, DRM_MODE_FB_MODIFIERS);
+		EQ(comp_modeset(&s.c, &b), 0);
+		EQ(acquire(s.fd, RVD_ACQUIRE_EXPORT, &a), 0);
+		CHECK(a.modifier == modifier);
+		CHECK(same_file(a.fds[0], dmabuf));
+		close_fds(&a);
+		buffer_free(s.c.fd, &b);
+	}
 	import(&s, &b, dmabuf, 640, 480, 2560, 0, 0);
 	EQ(comp_modeset(&s.c, &b), 0);
 	EQ(acquire(s.fd, 0, &a), 0);

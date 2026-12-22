@@ -106,7 +106,7 @@ This is **read from their source** and not tried with a real GPU:
 | Compositor | AMD | NVIDIA |
 |---|---|---|
 | KWin 6.8.4 | **Copy through the CPU for each frame, 8 bit, no HDR** | The same |
-| wlroots 0.20.3 (sway 1.12) | No copy, with tiled buffers. The GPU's card must come first in `WLR_DRM_DEVICES` | No copy, if its GBM offers one of the block-linear modifiers we list |
+| wlroots 0.20.3 (sway 1.12) | No copy, with tiled buffers. The GPU's card must come first in `WLR_DRM_DEVICES` | No copy, if its GBM allocates in a layout both sides list. We list the six block-linear layouts that NVIDIA's kernel module lists for its own displays (Turing and later) |
 | mutter 50.3 (GNOME) | No copy, but linear buffers and 8 bit. Falls back to copies if the import fails | Unclear: the same path needs the GPU to render to linear buffers |
 
 **KWin.** `GpuManager::findCompatibleRenderDevice` (`src/core/gpumanager.cpp`) looks for the GPU
