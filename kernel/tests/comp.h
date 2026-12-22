@@ -105,9 +105,24 @@ static inline int open_card(void)
 	return -ENODEV;
 }
 
+/*
+ * Property ids by object and name, kept as compositors keep them. Only for
+ * programs that never see the module reloaded.
+ */
+static bool cache_props;
+
 static inline uint32_t prop_id(int fd, uint32_t object, uint32_t type, const char *name,
 			       uint64_t *value)
 {
+	static struct {
+		uint32_t object, id;
+		char name[32];
+	} known[64];
+	static unsigned int count;
+
+	for (unsigned int i = 0; cache_props && !value && i < count; i++)
+		if (known[i].object == object && !strcmp(known[i].name, name))
+			return known[i].id;
 	drmModeObjectPropertiesPtr props = drmModeObjectGetProperties(fd, object, type);
 	uint32_t id = 0;
 
@@ -122,6 +137,11 @@ static inline uint32_t prop_id(int fd, uint32_t object, uint32_t type, const cha
 		drmModeFreeProperty(prop);
 	}
 	drmModeFreeObjectProperties(props);
+	if (cache_props && id && count < ARRAY_LEN(known)) {
+		known[count].object = object;
+		known[count].id = id;
+		snprintf(known[count++].name, sizeof(known[0].name), "%s", name);
+	}
 	return id;
 }
 
