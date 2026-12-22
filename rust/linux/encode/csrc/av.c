@@ -160,7 +160,10 @@ static int open_codec(struct rl_av *e, AVBufferRef *frames, char *error, size_t 
 		} else if (!strcmp(e->codec->name, "libaom-av1")) {
 			/* Not SVT-AV1: libavcodec asks that for output only when the next picture comes. */
 			set(c->priv_data, "usage", "realtime");
-			set(c->priv_data, "cpu-used", e->preset ? e->preset : "10");
+			/* libavcodec's own option ends at 8, and refuses more; libaom goes on to 10. */
+			snprintf(text, sizeof(text), "cpu-used=%s", e->preset ? e->preset : "10");
+			set(c->priv_data, "cpu-used", "8");
+			set(c->priv_data, "aom-params", text);
 			set(c->priv_data, "lag-in-frames", "0");
 			set(c->priv_data, "row-mt", "1");
 			set(c->priv_data, "tiles", s->threads > 3 ? "2x2" : s->threads > 1 ? "2x1" : "1x1");
