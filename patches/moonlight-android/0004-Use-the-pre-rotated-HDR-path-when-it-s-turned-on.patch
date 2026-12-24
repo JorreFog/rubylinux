@@ -1,0 +1,232 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:38:23 +0000
+Subject: [PATCH 4/6] Use the pre-rotated HDR path when it's turned on
+
+Paths are switched with the existing codec restart, because that already stops
+every thread that touches the decoder and asks the host for a new IDR frame.
+If the renderer fails, the same restart returns to the direct path for the
+rest of the stream.
+
+With the setting off, prerotatedHdr stays null and the decoder, surface and
+frame pacing calls are the same as before.
+
+---
+ app/src/main/java/com/limelight/Game.java     |  7 +-
+ .../video/MediaCodecDecoderRenderer.java      | 93 ++++++++++++++++++-
+ 2 files changed, 95 insertions(+), 5 deletions(-)
+
+diff --git a/app/src/main/java/com/limelight/Game.java b/app/src/main/java/com/limelight/Game.java
+index 0f1da268..38881fb5 100644
+--- a/app/src/main/java/com/limelight/Game.java
++++ b/app/src/main/java/com/limelight/Game.java
+@@ -973,7 +973,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
+             }
+         }
+ 
+-        if (prefConfig.stretchVideo || aspectRatioMatch) {
++        if (prefConfig.stretchVideo && prefConfig.enablePrerotatedHdr) {
++            // Leave the surface at its on-screen size, so the pre-rotated renderer draws one pixel
++            // per screen pixel and the display hardware has no scaling left to do. The direct path
++            // isn't affected, because MediaCodec sets its own buffer size.
++        }
++        else if (prefConfig.stretchVideo || aspectRatioMatch) {
+             // Set the surface to the size of the video
+             streamView.getHolder().setFixedSize(prefConfig.width, prefConfig.height);
+         }
+diff --git a/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java b/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
+index 14a04bea..ce830206 100644
+--- a/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
++++ b/app/src/main/java/com/limelight/binding/video/MediaCodecDecoderRenderer.java
+@@ -77,6 +77,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+     private boolean foreground = true;
+     private PerfOverlayListener perfListener;
+ 
++    // Null unless the user turned on pre-rotated HDR for this stream
++    private volatile PrerotatedHdr prerotatedHdr;
++    private volatile boolean hostHdrEnabled;
++    private boolean creatingDecoder;
++
+     private static final int CR_MAX_TRIES = 10;
+     private static final int CR_RECOVERY_TYPE_NONE = 0;
+     private static final int CR_RECOVERY_TYPE_FLUSH = 1;
+@@ -517,7 +522,17 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+ 
+         LimeLog.info("Configuring with format: "+format);
+ 
+-        videoDecoder.configure(format, renderTarget.getSurface(), null, 0);
++        // A newly created decoder always starts on the direct path. If it should be on the other one,
++        // the renderer thread will request a restart. That way, a format that the decoder doesn't
++        // accept isn't mistaken for a pre-rotated HDR failure.
++        if (prerotatedHdr == null || !prerotatedHdr.configureDecoder(videoDecoder, format,
++                renderTarget.getSurface(), currentHdrMetadata, !creatingDecoder && !stopping)) {
++            videoDecoder.configure(format, renderTarget.getSurface(), null, 0);
++
++            if (prerotatedHdr != null) {
++                prerotatedHdr.onDecoderDetached();
++            }
++        }
+ 
+         configuredFormat = format;
+ 
+@@ -540,6 +555,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+ 
+     private boolean tryConfigureDecoder(MediaCodecInfo selectedDecoderInfo, MediaFormat format, boolean throwOnCodecError) {
+         boolean configured = false;
++        creatingDecoder = true;
+         try {
+             videoDecoder = MediaCodec.createByCodecName(selectedDecoderInfo.getName());
+             configureAndStartDecoder(format);
+@@ -561,6 +577,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                 throw new RuntimeException(e);
+             }
+         } finally {
++            creatingDecoder = false;
+             if (!configured && videoDecoder != null) {
+                 videoDecoder.release();
+                 videoDecoder = null;
+@@ -682,6 +699,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+         this.videoFormat = format;
+         this.refreshRate = redrawRate;
+ 
++        if (prefs.enablePrerotatedHdr && (format & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0) {
++            prerotatedHdr = new PrerotatedHdr(activity, prefs, width, height, redrawRate);
++        }
++
+         return initializeDecoder(false);
+     }
+ 
+@@ -967,6 +988,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+             Integer nextOutputBuffer = outputBufferQueue.poll();
+             if (nextOutputBuffer != null) {
+                 try {
++                    if (prerotatedHdr != null) {
++                        prerotatedHdr.onFrameReleased();
++                    }
+                     videoDecoder.releaseOutputBuffer(nextOutputBuffer, frameTimeNanos);
+ 
+                     lastRenderedFrameTimeNanos = frameTimeNanos;
+@@ -1012,6 +1036,31 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+         });
+     }
+ 
++    private void handleOutputFormatChanged() {
++        LimeLog.info("Output format changed");
++        outputFormat = videoDecoder.getOutputFormat();
++        LimeLog.info("New output format: " + outputFormat);
++
++        if (prerotatedHdr != null) {
++            prerotatedHdr.onOutputFormat(outputFormat);
++        }
++    }
++
++    private void requestPrerotatedHdrSwitchIfNeeded() {
++        // The host may have switched HDR on before setup() created prerotatedHdr
++        prerotatedHdr.onHostHdrMode(hostHdrEnabled);
++
++        // The path is chosen when the decoder is configured, so restart it like setHdrMode() does.
++        // If some other recovery is already pending, that one will pick the right path too.
++        if (prerotatedHdr.needsSwitch() &&
++                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
++            LimeLog.info("Restarting decoder to switch HDR path");
++
++            // This is an expected "recovery"
++            codecRecoveryAttempts = 0;
++        }
++    }
++
+     private void startRendererThread()
+     {
+         rendererThread = new Thread() {
+@@ -1019,10 +1068,21 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+             public void run() {
+                 BufferInfo info = new BufferInfo();
+                 while (!stopping) {
++                    if (prerotatedHdr != null) {
++                        requestPrerotatedHdrSwitchIfNeeded();
++                    }
++
+                     try {
+                         // Try to output a frame
+                         int outIndex = videoDecoder.dequeueOutputBuffer(info, 50000);
+                         if (outIndex >= 0) {
++                            if (prerotatedHdr != null && prerotatedHdr.onFrameDecoded()) {
++                                // This frame doesn't suit the current path. A restart will follow.
++                                numFramesOut++;
++                                videoDecoder.releaseOutputBuffer(outIndex, false);
++                                continue;
++                            }
++
+                             long presentationTimeUs = info.presentationTimeUs;
+                             int lastIndex = outIndex;
+ 
+@@ -1040,6 +1100,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                                     presentationTimeUs = info.presentationTimeUs;
+                                 }
+ 
++                                if (prerotatedHdr != null && outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
++                                    // This is only reported once, so don't lose it here
++                                    handleOutputFormatChanged();
++                                }
++
++                                if (prerotatedHdr != null) {
++                                    prerotatedHdr.onFrameReleased();
++                                }
+                                 if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS ||
+                                         prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
+                                     // In max smoothness or cap FPS mode, we want to never drop frames
+@@ -1090,9 +1158,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                                 case MediaCodec.INFO_TRY_AGAIN_LATER:
+                                     break;
+                                 case MediaCodec.INFO_OUTPUT_FORMAT_CHANGED:
+-                                    LimeLog.info("Output format changed");
+-                                    outputFormat = videoDecoder.getOutputFormat();
+-                                    LimeLog.info("New output format: " + outputFormat);
++                                    handleOutputFormatChanged();
+                                     break;
+                                 default:
+                                     break;
+@@ -1197,6 +1263,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+         synchronized (codecRecoveryMonitor) {
+             codecRecoveryType.set(CR_RECOVERY_TYPE_NONE);
+             codecRecoveryMonitor.notifyAll();
++
++            // Let go of the surface before the caller's surfaceDestroyed() returns
++            if (prerotatedHdr != null) {
++                prerotatedHdr.stopPresenting();
++            }
+         }
+ 
+         // Post a quit message to the Choreographer looper (if we have one)
+@@ -1249,10 +1320,21 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+     @Override
+     public void cleanup() {
+         videoDecoder.release();
++
++        if (prerotatedHdr != null) {
++            prerotatedHdr.close();
++        }
+     }
+ 
+     @Override
+     public void setHdrMode(boolean enabled, byte[] hdrMetadata) {
++        // If this changes the path but not the metadata, the renderer thread will notice and
++        // restart the decoder
++        hostHdrEnabled = enabled;
++        if (prerotatedHdr != null) {
++            prerotatedHdr.onHostHdrMode(enabled);
++        }
++
+         // HDR metadata is only supported in Android 7.0 and later, so don't bother
+         // restarting the codec on anything earlier than that.
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+@@ -1408,6 +1490,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
+                             (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
+                 }
+                 sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
++                if (prerotatedHdr != null) {
++                    prerotatedHdr.appendStats(sb);
++                }
+                 perfListener.onPerfUpdate(sb.toString());
+             }
+ 

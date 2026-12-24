@@ -1,0 +1,1800 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:38:22 +0000
+Subject: [PATCH 2/6] Add a native presenter for pre-rotated HDR
+
+Takes decoded frames from an AImageReader on its own thread and hands them to
+the hdrpresent renderer, which draws them already rotated into the screen's
+surface. Buffers go back to the decoder with the renderer's release fence, so
+they are never overwritten while the GPU reads them.
+
+The renderer's source isn't included. Without it, or on ABIs other than
+arm64-v8a, the module is skipped.
+
+The tests build and run on a computer with a fake NDK and a fake renderer.
+
+---
+ app/src/main/jni/Application.mk               |   3 +
+ app/src/main/jni/hdr-presenter/.gitignore     |   2 +
+ app/src/main/jni/hdr-presenter/Android.mk     |  36 ++
+ app/src/main/jni/hdr-presenter/frame_crop.h   |  51 ++
+ .../main/jni/hdr-presenter/hdr_presenter.cpp  | 411 ++++++++++++++++
+ .../main/jni/hdr-presenter/hdr_presenter.h    | 123 +++++
+ app/src/main/jni/hdr-presenter/jni.cpp        | 133 +++++
+ .../main/jni/hdr-presenter/present_timing.h   | 148 ++++++
+ .../tests/fake_ndk/android/hardware_buffer.h  |   7 +
+ .../tests/fake_ndk/android/native_window.h    |   5 +
+ .../tests/fake_ndk/media/NdkImageReader.h     |  21 +
+ .../tests/hdr_presenter_test.cpp              | 465 ++++++++++++++++++
+ .../tests/present_timing_test.cpp             | 239 +++++++++
+ .../jni/hdr-presenter/tests/run-host-tests.sh |  25 +
+ 14 files changed, 1669 insertions(+)
+ create mode 100644 app/src/main/jni/hdr-presenter/.gitignore
+ create mode 100644 app/src/main/jni/hdr-presenter/Android.mk
+ create mode 100644 app/src/main/jni/hdr-presenter/frame_crop.h
+ create mode 100644 app/src/main/jni/hdr-presenter/hdr_presenter.cpp
+ create mode 100644 app/src/main/jni/hdr-presenter/hdr_presenter.h
+ create mode 100644 app/src/main/jni/hdr-presenter/jni.cpp
+ create mode 100644 app/src/main/jni/hdr-presenter/present_timing.h
+ create mode 100644 app/src/main/jni/hdr-presenter/tests/fake_ndk/android/hardware_buffer.h
+ create mode 100644 app/src/main/jni/hdr-presenter/tests/fake_ndk/android/native_window.h
+ create mode 100644 app/src/main/jni/hdr-presenter/tests/fake_ndk/media/NdkImageReader.h
+ create mode 100644 app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp
+ create mode 100644 app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp
+ create mode 100755 app/src/main/jni/hdr-presenter/tests/run-host-tests.sh
+
+diff --git a/app/src/main/jni/Application.mk b/app/src/main/jni/Application.mk
+index 3d31483e..b75f7670 100644
+--- a/app/src/main/jni/Application.mk
++++ b/app/src/main/jni/Application.mk
+@@ -5,3 +5,6 @@ APP_PLATFORM := android-21
+ 
+ # We support 16KB pages
+ APP_SUPPORT_FLEXIBLE_PAGE_SIZES := true
++
++# Only used by hdr-presenter, which is the only C++ here
++APP_STL := c++_static
+diff --git a/app/src/main/jni/hdr-presenter/.gitignore b/app/src/main/jni/hdr-presenter/.gitignore
+new file mode 100644
+index 00000000..a54fcd62
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/.gitignore
+@@ -0,0 +1,2 @@
++# Copied in by the apply-and-build script
++/hdrpresent/
+diff --git a/app/src/main/jni/hdr-presenter/Android.mk b/app/src/main/jni/hdr-presenter/Android.mk
+new file mode 100644
+index 00000000..d5942092
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/Android.mk
+@@ -0,0 +1,36 @@
++# Android.mk for the pre-rotated HDR presenter
++#
++# The renderer itself is not part of this tree. The apply-and-build script copies it to
++# hdr-presenter/hdrpresent. Without it, or on other ABIs, this module is skipped and the app
++# hides the setting.
++LOCAL_PATH := $(call my-dir)
++
++ifeq ($(TARGET_ARCH_ABI),arm64-v8a)
++ifneq ($(wildcard $(LOCAL_PATH)/hdrpresent/include/hdrpresent.h),)
++
++include $(CLEAR_VARS)
++LOCAL_MODULE := hdrpresenter
++
++LOCAL_SRC_FILES := hdr_presenter.cpp \
++                   jni.cpp \
++                   $(patsubst $(LOCAL_PATH)/%,%,$(wildcard $(LOCAL_PATH)/hdrpresent/src/*.cpp))
++
++LOCAL_C_INCLUDES := $(LOCAL_PATH)/hdrpresent/include \
++                    $(LOCAL_PATH)/hdrpresent/src
++
++LOCAL_CPPFLAGS := -std=c++17 -fvisibility=hidden -Wall -Wextra -Wno-missing-field-initializers
++
++# Only ever loaded on Android 13 and later, so build it against that API level. The rest of the
++# app stays on the level set in Application.mk.
++LOCAL_CFLAGS := --target=aarch64-linux-android33
++LOCAL_LDFLAGS := --target=aarch64-linux-android33 -Wl,--exclude-libs,ALL
++
++# The renderer opens libvulkan itself
++LOCAL_LDLIBS := -llog -landroid -lmediandk -lnativewindow -ldl
++
++LOCAL_BRANCH_PROTECTION := standard
++
++include $(BUILD_SHARED_LIBRARY)
++
++endif
++endif
+diff --git a/app/src/main/jni/hdr-presenter/frame_crop.h b/app/src/main/jni/hdr-presenter/frame_crop.h
+new file mode 100644
+index 00000000..20ed64b8
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/frame_crop.h
+@@ -0,0 +1,51 @@
++// Works out which part of a decoded buffer is picture and which part is padding.
++//
++// Decoders pad to their block size: 1080 lines arrive in a 1088-line buffer. On Android 13
++// AImage_getCropRect() is a stub that never returns the codec's crop, so the crop comes from
++// MediaCodec's output format, with fallbacks for decoders that don't report one.
++//
++// This file is part of a modified version of Moonlight for Android (GPL-3.0).
++#pragma once
++#include <stdint.h>
++
++struct CropRect {
++    int32_t left, top, right, bottom; // right and bottom are exclusive
++};
++
++inline bool cropFits(const CropRect &c, int32_t bufferWidth, int32_t bufferHeight) {
++    return c.left >= 0 && c.top >= 0 && c.right > c.left && c.bottom > c.top &&
++           c.right <= bufferWidth && c.bottom <= bufferHeight;
++}
++
++// formatCrop: from the codec's output format (all zero if not reported).
++// imageWidth/imageHeight: AImage size, which Android 13 sets to the crop's size, not the buffer's.
++// streamWidth/streamHeight: what the host was asked to send.
++inline CropRect chooseCrop(const CropRect &formatCrop, int32_t bufferWidth, int32_t bufferHeight,
++                           int32_t imageWidth, int32_t imageHeight,
++                           int32_t streamWidth, int32_t streamHeight) {
++    const CropRect full = {0, 0, bufferWidth, bufferHeight};
++
++    auto isWholeBuffer = [&](const CropRect &c) {
++        return c.left == 0 && c.top == 0 && c.right == bufferWidth && c.bottom == bufferHeight;
++    };
++
++    // "The whole buffer" is what a decoder says when it doesn't know better, so keep looking.
++    if (cropFits(formatCrop, bufferWidth, bufferHeight) && !isWholeBuffer(formatCrop)) {
++        return formatCrop;
++    }
++
++    const CropRect image = {0, 0, imageWidth, imageHeight};
++    if (cropFits(image, bufferWidth, bufferHeight) && !isWholeBuffer(image)) {
++        return image;
++    }
++
++    // Only trust the requested size if the difference looks like alignment padding. Otherwise the
++    // host sent a different size, and cutting it down would hide part of the picture.
++    const CropRect stream = {0, 0, streamWidth, streamHeight};
++    if (cropFits(stream, bufferWidth, bufferHeight) &&
++            bufferWidth - streamWidth < 128 && bufferHeight - streamHeight < 128) {
++        return stream;
++    }
++
++    return full;
++}
+diff --git a/app/src/main/jni/hdr-presenter/hdr_presenter.cpp b/app/src/main/jni/hdr-presenter/hdr_presenter.cpp
+new file mode 100644
+index 00000000..f46d38c8
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/hdr_presenter.cpp
+@@ -0,0 +1,411 @@
++// This file is part of a modified version of Moonlight for Android (GPL-3.0).
++#include "hdr_presenter.h"
++
++#include <android/hardware_buffer.h>
++#include <pthread.h>
++#include <chrono>
++#include <sys/resource.h>
++#include <time.h>
++#include <unistd.h>
++
++namespace {
++int64_t nowNs() {
++    timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec * 1000000000LL + ts.tv_nsec;
++}
++
++std::string describe(const char *what, hp_result result) {
++    return std::string(what) + " (" + std::to_string((int) result) + "): " + hp_last_error();
++}
++}
++
++HdrPresenter *HdrPresenter::create(int32_t width, int32_t height, FrameMode mode, std::string *error) {
++    auto *p = new HdrPresenter();
++    p->mMode = mode;
++    p->mStreamWidth = width;
++    p->mStreamHeight = height;
++
++    media_status_t res = AImageReader_newWithUsage(width, height, AIMAGE_FORMAT_PRIVATE,
++            AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, kMaxImages, &p->mReader);
++    if (res == AMEDIA_OK) {
++        AImageReader_ImageListener listener = {p, onImageAvailable};
++        res = AImageReader_setImageListener(p->mReader, &listener);
++    }
++    if (res == AMEDIA_OK) {
++        res = AImageReader_getWindow(p->mReader, &p->mReaderWindow);
++    }
++    if (res != AMEDIA_OK) {
++        *error = "couldn't create an image reader (" + std::to_string((int) res) + ")";
++        delete p;
++        return nullptr;
++    }
++    return p;
++}
++
++HdrPresenter::~HdrPresenter() {
++    stop(-1);
++    if (mReader != nullptr) {
++        // Waits for the listener, so mLock must not be held here
++        AImageReader_delete(mReader);
++    }
++}
++
++void HdrPresenter::onImageAvailable(void *context, AImageReader *) {
++    auto *self = static_cast<HdrPresenter *>(context);
++    std::lock_guard<std::mutex> lock(self->mLock);
++    self->mPendingImages.push_back(nowNs());
++    self->mCond.notify_all();
++}
++
++bool HdrPresenter::start(ANativeWindow *window, const hp_config &config, std::string *error) {
++    std::unique_lock<std::mutex> lock(mLock);
++    if (mState != State::Idle || mStopRequested) {
++        *error = "the presenter was already started or stopped";
++        return false;
++    }
++
++    ANativeWindow_acquire(window);
++    mWindow = window;
++    mConfig = config;
++    mState = State::Starting;
++    mThread = std::thread(&HdrPresenter::threadMain, this);
++
++    // No timeout: until hp_create() returns, nothing else can use the window anyway
++    mCond.wait(lock, [this] { return mState != State::Starting; });
++    if (mFailed) {
++        *error = mFailure;
++        lock.unlock();
++        stop(-1);
++        return false;
++    }
++    return true;
++}
++
++bool HdrPresenter::stop(int timeoutMs) {
++    std::unique_lock<std::mutex> lock(mLock);
++    mStopRequested = true;
++    mCond.notify_all();
++    if (mState == State::Idle) {
++        return true;
++    }
++
++    auto stopped = [this] { return mState == State::Stopped; };
++    if (timeoutMs < 0) {
++        mCond.wait(lock, stopped);
++    }
++    else if (!mCond.wait_for(lock, std::chrono::milliseconds(timeoutMs), stopped)) {
++        return false;
++    }
++
++    // Setting Stopped is the last thing the thread does, but it still has to let go of mLock
++    lock.unlock();
++    if (mThread.joinable()) {
++        mThread.join();
++    }
++    return true;
++}
++
++void HdrPresenter::setConfig(const hp_config &config) {
++    std::lock_guard<std::mutex> lock(mLock);
++    mConfig = config;
++    mConfigChanged = true;
++}
++
++void HdrPresenter::setSource(const CropRect &formatCrop, int32_t streamWidth, int32_t streamHeight, bool fullRange) {
++    std::lock_guard<std::mutex> lock(mLock);
++    mFormatCrop = formatCrop;
++    mStreamWidth = streamWidth;
++    mStreamHeight = streamHeight;
++    mFullRange = fullRange;
++}
++
++void HdrPresenter::setDisplay(const DisplayTiming &display) {
++    std::lock_guard<std::mutex> lock(mLock);
++    mDisplay = display;
++}
++
++PresenterStats HdrPresenter::stats() {
++    std::lock_guard<std::mutex> lock(mLock);
++    PresenterStats copy = mStats;
++    copy.drawn = mDrawn;
++    return copy;
++}
++
++std::string HdrPresenter::failure() {
++    std::lock_guard<std::mutex> lock(mLock);
++    return mFailure;
++}
++
++void HdrPresenter::discardPending() {
++    AImage *image = nullptr;
++    int fence = -1;
++    while (AImageReader_acquireNextImageAsync(mReader, &image, &fence) == AMEDIA_OK && image != nullptr) {
++        // We never touched the buffer, so its acquire fence doubles as the release fence
++        AImage_deleteAsync(image, fence);
++        image = nullptr;
++        fence = -1;
++    }
++}
++
++// Like AImageReader_acquireLatestImageAsync(), which mixes up the fences on Android 13: it writes each
++// image's fence over the previous one, then closes the new fence along with the old image.
++AImage *HdrPresenter::acquire(bool latest, int *fence) {
++    AImage *image = nullptr;
++    *fence = -1;
++    if (AImageReader_acquireNextImageAsync(mReader, &image, fence) != AMEDIA_OK || image == nullptr) {
++        return nullptr;
++    }
++    while (latest) {
++        AImage *newer = nullptr;
++        int newerFence = -1;
++        if (AImageReader_acquireNextImageAsync(mReader, &newer, &newerFence) != AMEDIA_OK || newer == nullptr) {
++            break;
++        }
++        AImage_deleteAsync(image, *fence);
++        image = newer;
++        *fence = newerFence;
++    }
++    return image;
++}
++
++void HdrPresenter::updatePacing(hp_renderer *renderer) {
++    hp_status status = {};
++    mPacing = mMode != FrameMode::EveryFrame && (hp_get_status(renderer, &status) != HP_OK || !status.display_timing);
++    std::lock_guard<std::mutex> lock(mLock);
++    mStats.pacing = mPacing;
++}
++
++// When the frame should appear, or 0 to queue it behind the ones before it
++int64_t HdrPresenter::presentTime(const AImage *image) {
++    if (mMode == FrameMode::EveryFrame || mPacing) {
++        return 0;
++    }
++    const int64_t now = nowNs();
++    int64_t stamp = 0;
++    if (mMode == FrameMode::Balanced && AImage_getTimestamp(image, &stamp) == AMEDIA_OK) {
++        // The renderer only knows the time of earlier frames, or nothing at all
++        constexpr int64_t kUnknownGpuNs = 3000000;
++        return mTarget.presentTime(stamp, now, mLastGpuNs != 0 ? mLastGpuNs : kUnknownGpuNs);
++    }
++    // Already past, so a newer frame can replace this one. Upstream's lowest latency mode does the
++    // same with releaseOutputBuffer().
++    return now;
++}
++
++hp_result HdrPresenter::drawPending(hp_renderer *renderer, bool latest, int64_t availableNs) {
++    int acquireFence;
++    AImage *image = acquire(latest, &acquireFence);
++    if (image == nullptr) {
++        // Normal when an earlier acquire-latest already took this frame
++        std::lock_guard<std::mutex> lock(mLock);
++        mStats.skipped++;
++        return HP_OK;
++    }
++
++    AHardwareBuffer *buffer = nullptr;
++    media_status_t res = AImage_getHardwareBuffer(image, &buffer);
++    if (res != AMEDIA_OK || buffer == nullptr) {
++        AImage_deleteAsync(image, acquireFence);
++        std::lock_guard<std::mutex> lock(mLock);
++        mStats.skipped++;
++        return HP_OK;
++    }
++
++    AHardwareBuffer_Desc desc = {};
++    AHardwareBuffer_describe(buffer, &desc);
++    int32_t imageWidth = 0, imageHeight = 0;
++    AImage_getWidth(image, &imageWidth);
++    AImage_getHeight(image, &imageHeight);
++
++    CropRect crop;
++    bool fullRange;
++    {
++        std::lock_guard<std::mutex> lock(mLock);
++        crop = chooseCrop(mFormatCrop, (int32_t) desc.width, (int32_t) desc.height,
++                imageWidth, imageHeight, mStreamWidth, mStreamHeight);
++        fullRange = mFullRange;
++    }
++
++    // The renderer owns acquireFence from here, whatever it returns. The buffer goes back to the
++    // decoder with releaseFence attached, so it can't be overwritten until the GPU has read it.
++    int releaseFence = -1;
++    const int64_t presentNs = presentTime(image);
++    hp_result result = hp_draw_buffer(renderer, buffer, acquireFence,
++            crop.left, crop.top, crop.right, crop.bottom, fullRange ? 1 : 0,
++            presentNs, &releaseFence);
++    AImage_deleteAsync(image, releaseFence);
++    const int64_t doneNs = nowNs();
++
++    hp_status status = {};
++    const bool haveStatus = result == HP_OK && hp_get_status(renderer, &status) == HP_OK;
++
++    std::lock_guard<std::mutex> lock(mLock);
++    // frames_presented restarts from zero when the renderer is rebuilt, so only look for a change
++    if (haveStatus && status.frames_presented != mStats.last.frames_presented) {
++        if (mPacing) {
++            mPacer.presented(doneNs, availableNs);
++        }
++        mStats.targetRefreshes = mTarget.refreshes();
++        mLastGpuNs = (int64_t) status.last_gpu_us * 1000;
++        mDrawn++;
++        mStats.cpuUs += status.last_cpu_us;
++        mStats.wallUs += doneNs > availableNs ? (uint64_t) (doneNs - availableNs) / 1000 : 0;
++        if (status.last_gpu_us != 0) {
++            mStats.gpuUs += status.last_gpu_us;
++            mStats.gpuSamples++;
++        }
++    }
++    else {
++        mStats.skipped++;
++    }
++    if (haveStatus) {
++        mStats.last = status;
++    }
++    return result;
++}
++
++void HdrPresenter::threadMain() {
++    pthread_setname_np(pthread_self(), "HDR presenter");
++    // Same as Android's THREAD_PRIORITY_URGENT_DISPLAY. Failing to raise it is harmless.
++    setpriority(PRIO_PROCESS, 0, -8);
++
++    hp_renderer *renderer = nullptr;
++    uint64_t drawnAtLastRebuild = 0;
++    bool rebuilt = false;
++    bool catchUp = false;
++
++    hp_config config;
++    ANativeWindow *window;
++    {
++        std::lock_guard<std::mutex> lock(mLock);
++        config = mConfig;
++        window = mWindow;
++    }
++
++    auto fail = [&](const std::string &reason) {
++        // Free the window before anyone can see the failure, so MediaCodec can take it back
++        if (renderer != nullptr) {
++            hp_destroy(renderer);
++            renderer = nullptr;
++        }
++        std::lock_guard<std::mutex> lock(mLock);
++        mFailure = reason;
++        mFailed = true;
++    };
++
++    hp_result result = hp_create(window, &config, &renderer);
++    if (result != HP_OK) {
++        renderer = nullptr;
++        fail(describe("the renderer couldn't start", result));
++    }
++    else {
++        updatePacing(renderer);
++    }
++
++    {
++        std::lock_guard<std::mutex> lock(mLock);
++        mState = State::Running;
++        mCond.notify_all();
++    }
++
++    for (;;) {
++        const bool latest = mMode != FrameMode::EveryFrame || catchUp;
++        bool configChanged;
++        int64_t availableNs;
++        DisplayTiming display;
++        {
++            std::unique_lock<std::mutex> lock(mLock);
++            mCond.wait(lock, [this] { return mStopRequested || !mPendingImages.empty(); });
++            if (mPacing && renderer != nullptr) {
++                // Frames that arrive during the wait replace the one we have
++                const auto wait = std::chrono::nanoseconds(mPacer.earliest() - nowNs());
++                mCond.wait_for(lock, wait, [this] { return mStopRequested; });
++            }
++            if (mStopRequested) {
++                break;
++            }
++            if (latest) {
++                availableNs = mPendingImages.back();
++                mStats.skipped += mPendingImages.size() - 1;
++                mPendingImages.clear();
++            }
++            else {
++                availableNs = mPendingImages.front();
++                mPendingImages.pop_front();
++            }
++            display = mDisplay;
++            configChanged = mConfigChanged;
++            mConfigChanged = false;
++            config = mConfig;
++        }
++
++        if (renderer == nullptr) {
++            // Already failed. Keep the decoder moving until it's switched to the direct path.
++            discardPending();
++            std::lock_guard<std::mutex> lock(mLock);
++            mStats.skipped++;
++            continue;
++        }
++
++        if (mMode == FrameMode::Balanced) {
++            // Moonlight already releases these at most once per refresh
++            display.frameInterval = 0;
++        }
++        mTarget.setDisplay(display);
++        mPacer.setDisplay(display);
++        if (mPacing && mPacer.shouldSkip()) {
++            mPacer.skipped();
++            discardPending();
++            std::lock_guard<std::mutex> lock(mLock);
++            mStats.skipped++;
++            mConfigChanged |= configChanged;
++            continue;
++        }
++
++        result = configChanged ? hp_set_config(renderer, &config) : HP_OK;
++        if (result == HP_OK) {
++            result = drawPending(renderer, latest, availableNs);
++        }
++        if (result == HP_OK) {
++            catchUp = false;
++            continue;
++        }
++
++        const std::string reason = describe("drawing failed", result);
++        if (rebuilt && mDrawn - drawnAtLastRebuild < kFramesToForgiveError) {
++            fail(reason);
++            continue;
++        }
++
++        // Things like a display change can invalidate the swapchain. Try once from scratch.
++        // Frames pile up meanwhile, and showing them all would leave the stream late for good.
++        rebuilt = true;
++        catchUp = true;
++        drawnAtLastRebuild = mDrawn;
++        hp_destroy(renderer);
++        renderer = nullptr;
++        {
++            std::lock_guard<std::mutex> lock(mLock);
++            mStats.last = {};
++        }
++        result = hp_create(window, &config, &renderer);
++        if (result != HP_OK) {
++            renderer = nullptr;
++            fail(reason + "; " + describe("restarting it failed too", result));
++        }
++        else {
++            updatePacing(renderer);
++        }
++    }
++
++    if (renderer != nullptr) {
++        hp_destroy(renderer);
++    }
++    ANativeWindow_release(window);
++
++    std::lock_guard<std::mutex> lock(mLock);
++    mWindow = nullptr;
++    mState = State::Stopped;
++    mCond.notify_all();
++}
+diff --git a/app/src/main/jni/hdr-presenter/hdr_presenter.h b/app/src/main/jni/hdr-presenter/hdr_presenter.h
+new file mode 100644
+index 00000000..604d0838
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/hdr_presenter.h
+@@ -0,0 +1,123 @@
++// Moves decoded frames from MediaCodec to the pre-rotated HDR renderer.
++//
++//   MediaCodec -> AImageReader -> this thread -> hdrpresent (Vulkan) -> SurfaceView's surface
++//
++// This file is part of a modified version of Moonlight for Android (GPL-3.0).
++#pragma once
++
++#include <atomic>
++#include <condition_variable>
++#include <deque>
++#include <mutex>
++#include <string>
++#include <thread>
++
++#include <android/native_window.h>
++#include <media/NdkImageReader.h>
++
++#include "frame_crop.h"
++#include "hdrpresent.h"
++#include "present_timing.h"
++
++// These follow Moonlight's frame pacing settings
++enum class FrameMode {
++    LowestLatency, // newest frame, as soon as possible
++    Balanced,      // newest frame, a fixed number of refreshes after its stamp
++    EveryFrame,    // all of them, in order
++};
++
++// Counters only ever go up. Callers take differences to get averages.
++struct PresenterStats {
++    uint64_t drawn;      // frames that reached the screen's queue
++    uint64_t skipped;    // frames the reader announced that weren't shown. It says nothing about
++                         // frames that were replaced inside its queue.
++    uint64_t cpuUs;      // renderer CPU time, over 'drawn' frames
++    uint64_t wallUs;     // frame available -> handed to the system, waits before that included,
++                         // same frames. The wait for the screen comes on top.
++    uint64_t gpuUs;      // over 'gpuSamples' frames
++    uint64_t gpuSamples;
++    int targetRefreshes; // Balanced with present times: see RefreshTarget. Otherwise 0.
++    bool pacing;         // no present times here, so PresentPacer limits the queue instead
++    hp_status last;
++};
++
++// start(), stop() and the destructor must be serialised by the caller. The rest may be called from
++// any thread while the object exists.
++class HdrPresenter {
++public:
++    // Returns nullptr and sets *error on failure.
++    static HdrPresenter *create(int32_t width, int32_t height, FrameMode mode, std::string *error);
++
++    // Stops the thread and deletes the reader. The codec must no longer be using decoderWindow().
++    ~HdrPresenter();
++
++    // Where MediaCodec should render. Owned by this object.
++    ANativeWindow *decoderWindow() const { return mReaderWindow; }
++
++    // Takes over 'window' and waits until the renderer is either running or has failed. No other
++    // producer may be connected to it. On failure the window is free again when this returns.
++    bool start(ANativeWindow *window, const hp_config &config, std::string *error);
++
++    // Stops drawing and releases the window. timeoutMs < 0 waits until the window is free;
++    // otherwise returns false if the thread is still busy. Safe to call repeatedly.
++    bool stop(int timeoutMs);
++
++    void setConfig(const hp_config &config);
++    void setSource(const CropRect &formatCrop, int32_t streamWidth, int32_t streamHeight, bool fullRange);
++
++    void setDisplay(const DisplayTiming &display);
++
++    PresenterStats stats();
++
++    // Empty while healthy. Once set, the window has already been released and frames are discarded.
++    std::string failure();
++
++    // Cheap per-frame poll: frames drawn so far, or -1 after a failure.
++    int64_t drawnOrFailed() const { return mFailed.load() ? -1 : (int64_t) mDrawn.load(); }
++
++private:
++    HdrPresenter() = default;
++    HdrPresenter(const HdrPresenter &) = delete;
++    HdrPresenter &operator=(const HdrPresenter &) = delete;
++
++    static void onImageAvailable(void *context, AImageReader *reader);
++    void threadMain();
++    hp_result drawPending(hp_renderer *renderer, bool latest, int64_t availableNs);
++    int64_t presentTime(const AImage *image);
++    AImage *acquire(bool latest, int *fence);
++    void updatePacing(hp_renderer *renderer);
++    void discardPending();
++
++    // More than this only adds delay: one being drawn, plus two so "acquire latest" can work.
++    static constexpr int kMaxImages = 3;
++    // After an error, one rebuild is allowed. It must then survive this many frames to earn another.
++    static constexpr uint64_t kFramesToForgiveError = 60;
++
++    AImageReader *mReader = nullptr;
++    ANativeWindow *mReaderWindow = nullptr;
++    FrameMode mMode = FrameMode::LowestLatency;
++
++    std::thread mThread;
++    std::atomic<bool> mFailed{false};
++    std::atomic<uint64_t> mDrawn{0};
++    // Only the presenter thread uses these
++    bool mPacing = false;
++    PresentPacer mPacer;
++    RefreshTarget mTarget;
++    int64_t mLastGpuNs = 0;
++
++    std::mutex mLock; // guards everything below
++    std::condition_variable mCond;
++    ANativeWindow *mWindow = nullptr;
++    enum class State { Idle, Starting, Running, Stopped } mState = State::Idle;
++    bool mStopRequested = false;
++    std::deque<int64_t> mPendingImages; // when each undrawn frame became available
++    hp_config mConfig = {};
++    DisplayTiming mDisplay;
++    bool mConfigChanged = false;
++    CropRect mFormatCrop = {};
++    int32_t mStreamWidth = 0, mStreamHeight = 0;
++    bool mFullRange = false;
++    PresenterStats mStats = {};
++    std::string mFailure;
++};
+diff --git a/app/src/main/jni/hdr-presenter/jni.cpp b/app/src/main/jni/hdr-presenter/jni.cpp
+new file mode 100644
+index 00000000..9a47c432
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/jni.cpp
+@@ -0,0 +1,133 @@
++// JNI for com.limelight.binding.video.HdrPresenter
++//
++// This file is part of a modified version of Moonlight for Android (GPL-3.0).
++#include <jni.h>
++#include <android/native_window_jni.h>
++
++#include <string>
++
++#include "hdr_presenter.h"
++
++namespace {
++HdrPresenter *from(jlong handle) {
++    return reinterpret_cast<HdrPresenter *>(handle);
++}
++
++void throwIllegalState(JNIEnv *env, const std::string &message) {
++    jclass clazz = env->FindClass("java/lang/IllegalStateException");
++    if (clazz != nullptr) {
++        env->ThrowNew(clazz, message.c_str());
++    }
++}
++
++hp_config makeConfig(jboolean lowLatency, jfloat whiteNits, jfloat peakNits,
++                     jfloat metadataMaxNits, jfloat metadataMinNits) {
++    hp_config config = {};
++    config.output = HP_OUTPUT_HDR10;
++    config.prerotate = 1;
++    config.low_latency = lowLatency ? 1 : 0;
++    config.sdr_white_nits = whiteNits;
++    config.peak_nits = peakNits;
++    config.metadata_max_nits = metadataMaxNits;
++    config.metadata_min_nits = metadataMinNits;
++    return config;
++}
++}
++
++extern "C" {
++
++JNIEXPORT jlong JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeCreate(JNIEnv *env, jclass, jint width, jint height,
++                                                           jboolean balanced, jboolean everyFrame) {
++    std::string error;
++    const FrameMode mode = everyFrame ? FrameMode::EveryFrame :
++            balanced ? FrameMode::Balanced : FrameMode::LowestLatency;
++    HdrPresenter *presenter = HdrPresenter::create(width, height, mode, &error);
++    if (presenter == nullptr) {
++        throwIllegalState(env, error);
++    }
++    return reinterpret_cast<jlong>(presenter);
++}
++
++JNIEXPORT jobject JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeGetDecoderSurface(JNIEnv *env, jclass, jlong handle) {
++    return ANativeWindow_toSurface(env, from(handle)->decoderWindow());
++}
++
++JNIEXPORT void JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeStart(JNIEnv *env, jclass, jlong handle, jobject surface,
++                                                          jboolean lowLatency, jfloat whiteNits, jfloat peakNits,
++                                                          jfloat metadataMaxNits, jfloat metadataMinNits) {
++    ANativeWindow *window = ANativeWindow_fromSurface(env, surface);
++    if (window == nullptr) {
++        throwIllegalState(env, "the screen surface is gone");
++        return;
++    }
++    std::string error;
++    const bool started = from(handle)->start(window,
++            makeConfig(lowLatency, whiteNits, peakNits, metadataMaxNits, metadataMinNits), &error);
++    ANativeWindow_release(window);
++    if (!started) {
++        throwIllegalState(env, error);
++    }
++}
++
++JNIEXPORT void JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeSetConfig(JNIEnv *, jclass, jlong handle,
++                                                              jboolean lowLatency, jfloat whiteNits, jfloat peakNits,
++                                                              jfloat metadataMaxNits, jfloat metadataMinNits) {
++    from(handle)->setConfig(makeConfig(lowLatency, whiteNits, peakNits, metadataMaxNits, metadataMinNits));
++}
++
++JNIEXPORT void JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeSetSource(JNIEnv *, jclass, jlong handle,
++                                                              jint cropLeft, jint cropTop, jint cropRight, jint cropBottom,
++                                                              jint streamWidth, jint streamHeight, jboolean fullRange) {
++    from(handle)->setSource({cropLeft, cropTop, cropRight, cropBottom}, streamWidth, streamHeight, fullRange);
++}
++
++JNIEXPORT void JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeSetDisplay(JNIEnv *, jclass, jlong handle,
++                                                               jlong periodNs, jlong deadlineNs, jlong frameIntervalNs) {
++    from(handle)->setDisplay({periodNs, deadlineNs, frameIntervalNs});
++}
++
++JNIEXPORT jboolean JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeStop(JNIEnv *, jclass, jlong handle, jint timeoutMs) {
++    return from(handle)->stop(timeoutMs) ? JNI_TRUE : JNI_FALSE;
++}
++
++JNIEXPORT void JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeDestroy(JNIEnv *, jclass, jlong handle) {
++    delete from(handle);
++}
++
++JNIEXPORT jlong JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeDrawnOrFailed(JNIEnv *, jclass, jlong handle) {
++    return from(handle)->drawnOrFailed();
++}
++
++JNIEXPORT jstring JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeGetFailure(JNIEnv *env, jclass, jlong handle) {
++    return env->NewStringUTF(from(handle)->failure().c_str());
++}
++
++// The order must match HdrPresenter.Stats
++JNIEXPORT jlongArray JNICALL
++Java_com_limelight_binding_video_HdrPresenter_nativeGetStats(JNIEnv *env, jclass, jlong handle) {
++    const PresenterStats s = from(handle)->stats();
++    const jlong values[] = {
++            (jlong) s.drawn, (jlong) s.skipped, (jlong) s.cpuUs, (jlong) s.wallUs,
++            (jlong) s.gpuUs, (jlong) s.gpuSamples,
++            s.last.width, s.last.height, s.last.transform, s.last.dataspace,
++            s.last.ten_bit, s.last.prerotated, s.pacing, s.targetRefreshes,
++    };
++    const jsize count = sizeof(values) / sizeof(values[0]);
++    jlongArray array = env->NewLongArray(count);
++    if (array != nullptr) {
++        env->SetLongArrayRegion(array, 0, count, values);
++    }
++    return array;
++}
++
++}
+diff --git a/app/src/main/jni/hdr-presenter/present_timing.h b/app/src/main/jni/hdr-presenter/present_timing.h
+new file mode 100644
+index 00000000..67778698
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/present_timing.h
+@@ -0,0 +1,148 @@
++// Decides when frames should appear, for the modes that may drop frames. No Android dependencies,
++// so tests/present_timing_test.cpp can run it against a simulated SurfaceFlinger.
++//
++// What Android 13's SurfaceFlinger does with a queue of frames at each refresh:
++//  - A frame whose GPU work isn't finished normally stays queued, and so does everything behind it.
++//  - A frame with a present time that has passed replaces the one before it.
++//  - A frame without a present time ("automatic") never replaces one. It waits for the next refresh.
++//    At a frame rate close to the refresh rate, one hiccup then delays every later frame.
++// See transactionIsReadyToBeApplied() in SurfaceFlinger.cpp. All times are CLOCK_MONOTONIC ns.
++//
++// This file is part of a modified version of Moonlight for Android (GPL-3.0).
++#pragma once
++#include <stdint.h>
++#include <algorithm>
++
++struct DisplayTiming {
++    int64_t period = 1000000000 / 60;
++    int64_t deadline = 1000000000 / 60; // how long before a refresh a frame must be finished
++    int64_t frameInterval = 0;          // of the stream; 0 = unknown, or already limited to the refresh rate
++
++    bool operator==(const DisplayTiming &o) const {
++        return period == o.period && deadline == o.deadline && frameInterval == o.frameInterval;
++    }
++};
++
++// For Balanced. Moonlight releases these frames once per refresh, stamped with that refresh's exact
++// time. Showing each one a fixed number of refreshes later keeps the motion even, as long as the
++// GPU is done by then. This picks the smallest number that nearly every frame can make. Asking for
++// "as soon as possible" instead would show some frames a refresh earlier than others whenever the
++// GPU finishes close to the deadline, and each such change repeats one frame and drops another.
++class RefreshTarget {
++public:
++    void setDisplay(const DisplayTiming &display) {
++        if (!(display == mDisplay)) {
++            mDisplay = display;
++            mRefreshes = 0;
++        }
++    }
++
++    // refreshTime: the stamp. now: when the frame goes to the GPU. gpuNs: how long that takes.
++    int64_t presentTime(int64_t refreshTime, int64_t now, int64_t gpuNs) {
++        const int64_t period = mDisplay.period;
++        const int64_t elapsed = now - refreshTime;
++        if (elapsed < 0 || elapsed > 4 * period) {
++            return now; // not a stamp we understand, or an old frame: just let it be replaced
++        }
++
++        const int64_t needed = elapsed + gpuNs + mDisplay.deadline;
++        if (mRefreshes == 0) {
++            start(refreshesFor(needed));
++        }
++        mFrames++;
++        mLongest = std::max(mLongest, needed);
++        if (needed > mRefreshes * period && ++mMissed > kMaxMissed) {
++            start(mRefreshes + 1);
++        }
++        else if (mFrames >= kWindow) {
++            // Only move closer if there's clearly room, or this would go back and forth
++            start(std::min(mRefreshes, refreshesFor(mLongest + period / 8)));
++        }
++
++        // Half a refresh early, so that rounding can't push a frame into the next one
++        return refreshTime + mRefreshes * period - period / 2;
++    }
++
++    int refreshes() const { return mRefreshes; }
++
++private:
++    static constexpr int kWindow = 240;  // frames to look at before moving closer
++    static constexpr int kMaxMissed = 2; // per window. More than that moves the target away.
++    static constexpr int kMaxRefreshes = 4;
++
++    int refreshesFor(int64_t ns) const {
++        return (int) std::min<int64_t>(kMaxRefreshes, std::max<int64_t>(1, (ns + mDisplay.period - 1) / mDisplay.period));
++    }
++    void start(int refreshes) {
++        mRefreshes = std::min(refreshes, kMaxRefreshes);
++        mFrames = mMissed = 0;
++        mLongest = 0;
++    }
++
++    DisplayTiming mDisplay;
++    int mRefreshes = 0;
++    int mFrames = 0, mMissed = 0;
++    int64_t mLongest = 0;
++};
++
++// For when frames can't carry a present time, because VK_GOOGLE_display_timing is missing. The queue
++// then only stays short if frames go in no faster than they come out, and it only drains if now and
++// then a refresh gets no frame. SurfaceFlinger's queue can't be seen from here, so this does that
++// regularly instead of when needed.
++class PresentPacer {
++public:
++    void setDisplay(const DisplayTiming &display) {
++        if (mLast != 0 && display.period > mDisplay.period * 21 / 20) {
++            // The screen just got slower, and frames have piled up at the old rate until now
++            leaveFree(display.period, kFreeAfterSlowdown);
++        }
++        mDisplay = display;
++    }
++
++    // Don't present before this time. If newer frames arrive while waiting, use the newest.
++    int64_t earliest() const { return mEarliest; }
++
++    // True if the next frame should be dropped, to leave a refresh free.
++    bool shouldSkip() const { return mLate >= kMaxLate || mInARow >= kMaxInARow; }
++
++    void skipped() { leaveFree(mDisplay.period, 1); }
++
++    // arrived: when the frame could first have been presented
++    void presented(int64_t now, int64_t arrived) {
++        const int64_t period = mDisplay.period;
++        // This is only sure to have left a refresh free if more of them went by than there were
++        // frames. A frame that's merely a little late doesn't count.
++        if (mInARow == 0 || now - mRunStart >= (mInARow + 1) * period) {
++            mRunStart = now;
++            mInARow = 0;
++        }
++        mInARow++;
++
++        // A stream that's faster than the screen always waits, but for a newer frame each time, so
++        // waiting costs nothing. At equal rates, leave room for uneven arrivals, and drop a frame
++        // if waiting has become the rule, because that never gets better by itself.
++        const bool faster = mDisplay.frameInterval != 0 && mDisplay.frameInterval < period * 19 / 20;
++        mNext = std::max(now, mNext) + period;
++        mEarliest = faster ? mNext : mNext - period / 2;
++        mLast = now;
++        mLate = !faster && now - arrived > period / 4 ? mLate + 1 : 0;
++    }
++
++private:
++    static constexpr int kMaxLate = 10;    // frames in a row that had to wait
++    static constexpr int kMaxInARow = 120; // frames without a free refresh
++    static constexpr int kFreeAfterSlowdown = 4;
++
++    void leaveFree(int64_t period, int refreshes) {
++        // Slightly less than a whole number of refreshes. At equal rates the next frame is due just
++        // then, and it shouldn't have to wait.
++        mEarliest = mLast + (refreshes + 1) * period - period / 8;
++        mNext = mEarliest;
++        mLate = mInARow = 0;
++    }
++
++    DisplayTiming mDisplay;
++    int64_t mLast = 0, mEarliest = 0, mNext = 0, mRunStart = 0;
++    int mLate = 0;
++    int mInARow = 0;
++};
+diff --git a/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/hardware_buffer.h b/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/hardware_buffer.h
+new file mode 100644
+index 00000000..2110bd55
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/hardware_buffer.h
+@@ -0,0 +1,7 @@
++// Host stand-in for the NDK header: just what hdr_presenter.cpp uses.
++#pragma once
++#include <stdint.h>
++struct AHardwareBuffer;
++struct AHardwareBuffer_Desc { uint32_t width, height; };
++#define AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE (1ULL << 8)
++void AHardwareBuffer_describe(const AHardwareBuffer *, AHardwareBuffer_Desc *);
+diff --git a/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/native_window.h b/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/native_window.h
+new file mode 100644
+index 00000000..d58785c3
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/fake_ndk/android/native_window.h
+@@ -0,0 +1,5 @@
++// Host stand-in for the NDK header: just what hdr_presenter.cpp uses.
++#pragma once
++struct ANativeWindow;
++void ANativeWindow_acquire(ANativeWindow *);
++void ANativeWindow_release(ANativeWindow *);
+diff --git a/app/src/main/jni/hdr-presenter/tests/fake_ndk/media/NdkImageReader.h b/app/src/main/jni/hdr-presenter/tests/fake_ndk/media/NdkImageReader.h
+new file mode 100644
+index 00000000..1c352929
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/fake_ndk/media/NdkImageReader.h
+@@ -0,0 +1,21 @@
++// Host stand-in for the NDK header: just what hdr_presenter.cpp uses.
++#pragma once
++#include <stdint.h>
++struct AImage;
++struct AImageReader;
++struct ANativeWindow;
++struct AHardwareBuffer;
++enum media_status_t { AMEDIA_OK = 0, AMEDIA_ERROR_UNKNOWN = -10000, AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE = -30001 };
++enum { AIMAGE_FORMAT_PRIVATE = 0x22 };
++struct AImageReader_ImageListener { void *context; void (*onImageAvailable)(void *, AImageReader *); };
++media_status_t AImageReader_newWithUsage(int32_t, int32_t, int32_t, uint64_t, int32_t, AImageReader **);
++void AImageReader_delete(AImageReader *);
++media_status_t AImageReader_getWindow(AImageReader *, ANativeWindow **);
++media_status_t AImageReader_setImageListener(AImageReader *, AImageReader_ImageListener *);
++media_status_t AImageReader_acquireNextImageAsync(AImageReader *, AImage **, int *);
++media_status_t AImageReader_acquireLatestImageAsync(AImageReader *, AImage **, int *);
++void AImage_deleteAsync(AImage *, int);
++media_status_t AImage_getHardwareBuffer(const AImage *, AHardwareBuffer **);
++media_status_t AImage_getWidth(const AImage *, int32_t *);
++media_status_t AImage_getHeight(const AImage *, int32_t *);
++media_status_t AImage_getTimestamp(const AImage *, int64_t *);
+diff --git a/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp b/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp
+new file mode 100644
+index 00000000..70d2646d
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp
+@@ -0,0 +1,465 @@
++// Host tests for HdrPresenter against a fake image queue and a fake renderer. They cover threads,
++// buffer lifetime and error handling. They say nothing about what a real screen shows.
++//
++// Run with run-host-tests.sh.
++#include <android/hardware_buffer.h>
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <deque>
++#include <functional>
++#include <map>
++#include <set>
++#include <vector>
++
++#include "../hdr_presenter.h"
++
++#define CHECK(x) do { if (!(x)) { printf("FAILED %s:%d: %s\n", __FILE__, __LINE__, #x); exit(1); } } while (0)
++
++// ---- Fake NDK ----
++struct ANativeWindow { std::atomic<int> refs{1}; std::atomic<bool> connected{false}; };
++struct AHardwareBuffer { uint32_t width, height; };
++struct AImage { AImageReader *reader; AHardwareBuffer buffer; int id; int32_t cropWidth, cropHeight; int64_t stamp; };
++struct AImageReader {
++    std::mutex lock;
++    std::deque<AImage *> queue;
++    int maxImages = 0, acquired = 0;
++    std::vector<int> releaseFences;
++    int64_t stamp = 0;
++    AImageReader_ImageListener listener = {};
++    ANativeWindow window;
++
++    void produce(int id, uint32_t w = 1920, uint32_t h = 1088, int32_t cw = 1920, int32_t ch = 1088) {
++        {
++            std::lock_guard<std::mutex> l(lock);
++            queue.push_back(new AImage{this, {w, h}, id, cw, ch, stamp});
++        }
++        listener.onImageAvailable(listener.context, this);
++    }
++    int outstanding() { std::lock_guard<std::mutex> l(lock); return acquired; }
++};
++static AImageReader *gReader;
++
++// Open fences and which image they belong to. Guarded by the reader's lock.
++static std::map<int, int> gFences;
++static int gNextFence = 1000;
++static void closeFence(int fence) {
++    if (fence < 0) return;
++    CHECK(gFences.count(fence) == 1); // closing one twice could close somebody else's file
++    gFences.erase(fence);
++}
++static std::atomic<bool> gReaderFails{false};
++
++void ANativeWindow_acquire(ANativeWindow *w) { w->refs++; }
++void ANativeWindow_release(ANativeWindow *w) { w->refs--; }
++void AHardwareBuffer_describe(const AHardwareBuffer *b, AHardwareBuffer_Desc *d) { *d = {b->width, b->height}; }
++media_status_t AImageReader_newWithUsage(int32_t, int32_t, int32_t format, uint64_t usage, int32_t max, AImageReader **out) {
++    if (gReaderFails) return AMEDIA_ERROR_UNKNOWN;
++    CHECK(format == AIMAGE_FORMAT_PRIVATE && usage == AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE);
++    *out = gReader = new AImageReader();
++    gReader->maxImages = max;
++    return AMEDIA_OK;
++}
++void AImageReader_delete(AImageReader *r) {
++    CHECK(gFences.empty()); // none leaked
++    CHECK(r->acquired == 0); // every image must have been given back first
++    for (AImage *i : r->queue) delete i;
++    delete r;
++    gReader = nullptr;
++}
++media_status_t AImageReader_getWindow(AImageReader *r, ANativeWindow **w) { *w = &r->window; return AMEDIA_OK; }
++media_status_t AImageReader_setImageListener(AImageReader *r, AImageReader_ImageListener *l) { r->listener = *l; return AMEDIA_OK; }
++media_status_t AImageReader_acquireNextImageAsync(AImageReader *r, AImage **out, int *fence) {
++    std::lock_guard<std::mutex> l(r->lock);
++    if (r->queue.empty()) return AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE;
++    CHECK(r->acquired < r->maxImages);
++    *out = r->queue.front();
++    r->queue.pop_front();
++    r->acquired++;
++    *fence = gNextFence++;
++    gFences[*fence] = (*out)->id;
++    return AMEDIA_OK;
++}
++void AImage_deleteAsync(AImage *i, int fence) {
++    AImageReader *r = i->reader;
++    std::lock_guard<std::mutex> l(r->lock);
++    r->acquired--;
++    closeFence(fence);
++    r->releaseFences.push_back(fence);
++    delete i;
++}
++// Same as Android 13 (NdkImageReader.cpp, AImageReader::acquireLatestImage), including its mistake:
++// the old image is closed with the new image's fence. The presenter must not use it.
++media_status_t AImageReader_acquireLatestImageAsync(AImageReader *r, AImage **out, int *fence) {
++    AImage *prev = nullptr;
++    media_status_t res = AImageReader_acquireNextImageAsync(r, &prev, fence);
++    if (prev == nullptr) return res;
++    for (;;) {
++        AImage *next = nullptr;
++        AImageReader_acquireNextImageAsync(r, &next, fence);
++        if (next == nullptr) { *out = prev; return AMEDIA_OK; }
++        AImage_deleteAsync(prev, *fence);
++        prev = next;
++    }
++}
++media_status_t AImage_getHardwareBuffer(const AImage *i, AHardwareBuffer **b) { *b = const_cast<AHardwareBuffer *>(&i->buffer); return AMEDIA_OK; }
++media_status_t AImage_getWidth(const AImage *i, int32_t *w) { *w = i->cropWidth; return AMEDIA_OK; }
++media_status_t AImage_getHeight(const AImage *i, int32_t *h) { *h = i->cropHeight; return AMEDIA_OK; }
++
++media_status_t AImage_getTimestamp(const AImage *i, int64_t *ns) { *ns = i->stamp; return AMEDIA_OK; }
++
++// ---- Fake renderer ----
++struct hp_renderer { ANativeWindow *window; uint64_t presented = 0; hp_config config; };
++struct Drawn { int image; int releaseFence; CropRect crop; int fullRange; int64_t presentNs, atNs; };
++static std::mutex gHpLock;
++static std::vector<Drawn> gDrawn;
++static std::vector<hp_config> gConfigs;
++static std::atomic<int> gCreates{0}, gDestroys{0};
++static std::atomic<bool> gCreateFails{false};
++static std::function<hp_result(int)> gDrawHook; // called with the number of draw calls so far
++static std::atomic<int> gDrawCalls{0};
++static std::atomic<bool> gSkipFrames{false};
++static std::atomic<int> gDisplayTiming{1};
++
++static int64_t monotonicNs() {
++    timespec ts;
++    clock_gettime(CLOCK_MONOTONIC, &ts);
++    return ts.tv_sec * 1000000000LL + ts.tv_nsec;
++}
++
++const char *hp_last_error(void) { return "fake error"; }
++hp_result hp_create(ANativeWindow *w, const hp_config *c, hp_renderer **out) {
++    CHECK(!w->connected); // like the real thing, only one producer at a time
++    *out = nullptr;
++    if (gCreateFails) return HP_ERR_UNSUPPORTED;
++    w->connected = true;
++    gCreates++;
++    *out = new hp_renderer{w, 0, *c};
++    return HP_OK;
++}
++void hp_destroy(hp_renderer *r) { r->window->connected = false; gDestroys++; delete r; }
++hp_result hp_set_config(hp_renderer *r, const hp_config *c) {
++    r->config = *c;
++    std::lock_guard<std::mutex> l(gHpLock);
++    gConfigs.push_back(*c);
++    return HP_OK;
++}
++hp_result hp_get_status(hp_renderer *r, hp_status *out) {
++    *out = {};
++    out->frames_presented = r->presented;
++    out->last_cpu_us = 100;
++    out->last_gpu_us = r->presented > 1 ? 200 : 0;
++    out->prerotated = 1;
++    out->display_timing = gDisplayTiming;
++    return HP_OK;
++}
++hp_result hp_draw_buffer(hp_renderer *r, AHardwareBuffer *, int acquireFence, int32_t l, int32_t t, int32_t rr, int32_t b,
++                         int fullRange, int64_t presentNs, int *release) {
++    const int call = gDrawCalls++;
++    hp_result res = gDrawHook ? gDrawHook(call) : HP_OK;
++    *release = -1;
++    int image, releaseFence;
++    {
++        // The renderer owns the acquire fence, whatever happens
++        std::lock_guard<std::mutex> lock(gReader->lock);
++        CHECK(gFences.count(acquireFence) == 1);
++        image = gFences[acquireFence];
++        closeFence(acquireFence);
++        if (res != HP_OK || gSkipFrames) return res;
++        gFences[releaseFence = gNextFence++] = image;
++    }
++    std::lock_guard<std::mutex> lock(gHpLock);
++    gDrawn.push_back({image, releaseFence, {l, t, rr, b}, fullRange, presentNs, monotonicNs()});
++    *release = releaseFence;
++    r->presented++;
++    return HP_OK;
++}
++
++// ---- Tests ----
++static void reset() {
++    gDrawn.clear(); gConfigs.clear(); gCreates = gDestroys = 0; gCreateFails = false; gReaderFails = false;
++    gDrawHook = nullptr; gDrawCalls = 0; gSkipFrames = false; gDisplayTiming = 1; gFences.clear();
++}
++static bool eventually(const std::function<bool()> &f) {
++    for (int i = 0; i < 5000; i++) {
++        if (f()) return true;
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++    return false;
++}
++struct Gate {
++    std::mutex m; std::condition_variable c; bool open = false; std::atomic<bool> reached{false};
++    void wait() { reached = true; std::unique_lock<std::mutex> l(m); c.wait(l, [&] { return open; }); }
++    void release() { std::lock_guard<std::mutex> l(m); open = true; c.notify_all(); }
++};
++static HdrPresenter *make(ANativeWindow *w, FrameMode mode) {
++    std::string error;
++    HdrPresenter *p = HdrPresenter::create(1920, 1080, mode, &error);
++    CHECK(p != nullptr);
++    CHECK(p->start(w, hp_config{}, &error));
++    return p;
++}
++static void checkReleased(ANativeWindow &w) { CHECK(!w.connected && w.refs == 1); }
++
++static void drawsWithCropAndFences() {
++    ANativeWindow w;
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    p->setSource({0, 0, 1920, 1080}, 1920, 1080, true);
++    gReader->produce(5);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 1; }));
++    CHECK(gDrawn[0].image == 5 && gDrawn[0].crop.bottom == 1080 && gDrawn[0].fullRange == 1);
++    CHECK(gReader->outstanding() == 0);
++    CHECK(gReader->releaseFences == std::vector<int>{gDrawn[0].releaseFence}); // the renderer's fence goes to the decoder
++    gReader->produce(6);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 2; }));
++    PresenterStats s = p->stats();
++    CHECK(s.drawn == 2 && s.skipped == 0 && s.cpuUs == 200 && s.gpuUs == 200 && s.gpuSamples == 1);
++    delete p;
++    checkReleased(w);
++}
++
++static void busyRenderer(FrameMode mode, size_t expectedDraws) {
++    ANativeWindow w;
++    Gate gate;
++    gDrawHook = [&](int call) { if (call == 0) gate.wait(); return HP_OK; };
++    HdrPresenter *p = make(&w, mode);
++    gReader->produce(0);
++    CHECK(eventually([&] { return gate.reached.load(); }));
++    for (int i = 1; i <= 4; i++) gReader->produce(i);
++    gate.release();
++    CHECK(eventually([&] { return p->drawnOrFailed() == (int64_t) expectedDraws; }));
++    CHECK(p->stop(-1));
++    CHECK(gDrawn.size() == expectedDraws);
++    for (size_t i = 1; i < gDrawn.size(); i++) CHECK(gDrawn[i].image > gDrawn[i - 1].image);
++    CHECK(gDrawn.back().image == 4); // the newest frame always gets shown
++    delete p;
++    checkReleased(w);
++}
++
++static void createFailureFreesWindow() {
++    ANativeWindow w;
++    std::string error;
++    gCreateFails = true;
++    HdrPresenter *p = HdrPresenter::create(1920, 1080, FrameMode::LowestLatency, &error);
++    CHECK(!p->start(&w, hp_config{}, &error));
++    CHECK(error.find("fake error") != std::string::npos);
++    checkReleased(w);
++    delete p;
++
++    gReaderFails = true;
++    CHECK(HdrPresenter::create(1920, 1080, FrameMode::LowestLatency, &error) == nullptr);
++}
++
++static void oneErrorIsRepaired() {
++    ANativeWindow w;
++    gDrawHook = [](int call) { return call == 1 ? HP_ERR_SURFACE_LOST : HP_OK; };
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    for (int i = 0; i < 3; i++) {
++        gReader->produce(i);
++        CHECK(eventually([&] { return gDrawCalls == i + 1 && gReader->outstanding() == 0; }));
++    }
++    CHECK(eventually([&] { return p->drawnOrFailed() == 2; }));
++    CHECK(gCreates == 2 && p->failure().empty());
++    delete p;
++    checkReleased(w);
++}
++
++static void repeatedErrorsFail() {
++    ANativeWindow w;
++    gDrawHook = [](int call) { return call >= 1 ? HP_ERR_DEVICE_LOST : HP_OK; };
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    for (int i = 0; i < 3; i++) {
++        gReader->produce(i);
++        CHECK(eventually([&] { return gDrawCalls == i + 1; }));
++    }
++    CHECK(eventually([&] { return p->drawnOrFailed() == -1; }));
++    // The codec has to be able to take the window back as soon as the failure is visible
++    CHECK(!w.connected);
++    CHECK(!p->failure().empty());
++    // and frames still in flight must not clog the decoder
++    for (int i = 3; i < 20; i++) gReader->produce(i);
++    CHECK(eventually([&] { std::lock_guard<std::mutex> l(gReader->lock); return gReader->queue.empty() && gReader->acquired == 0; }));
++    CHECK(gDrawCalls == 3);
++    delete p;
++    checkReleased(w);
++}
++
++static void stopDuringFrame() {
++    ANativeWindow w;
++    Gate gate;
++    gDrawHook = [&](int) { gate.wait(); return HP_OK; };
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    gReader->produce(0);
++    CHECK(eventually([&] { return gate.reached.load(); }));
++    CHECK(!p->stop(20)); // the UI thread must not hang on a slow frame
++    gate.release();
++    CHECK(p->stop(-1));
++    checkReleased(w);
++    CHECK(gReader->outstanding() == 0);
++    CHECK(p->stop(-1));
++    std::string error;
++    CHECK(!p->start(&w, hp_config{}, &error));
++    delete p;
++}
++
++static void skippedFramesAreNotDrawn() {
++    ANativeWindow w;
++    gSkipFrames = true;
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    gReader->produce(0);
++    CHECK(eventually([&] { return p->stats().skipped == 1; }));
++    CHECK(p->drawnOrFailed() == 0);
++    delete p;
++}
++
++static void configReachesRenderer() {
++    ANativeWindow w;
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    hp_config c = {};
++    c.peak_nits = 700;
++    p->setConfig(c);
++    gReader->produce(0);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 1; }));
++    CHECK(gConfigs.size() == 1 && gConfigs[0].peak_nits == 700);
++    delete p;
++}
++
++static void presentTimes(FrameMode mode) {
++    ANativeWindow w;
++    HdrPresenter *p = make(&w, mode);
++    for (int i = 0; i < 3; i++) {
++        gReader->produce(i);
++        CHECK(eventually([&] { return p->drawnOrFailed() == i + 1; }));
++    }
++    CHECK(p->stop(-1));
++    for (const Drawn &d : gDrawn) {
++        // Already past when SurfaceFlinger sees it, so that a newer frame can take its place
++        if (mode != FrameMode::EveryFrame) CHECK(d.presentNs > 0 && d.presentNs <= d.atNs && d.atNs - d.presentNs < 1000000000);
++        else CHECK(d.presentNs == 0); // every frame gets its own refresh
++    }
++    CHECK(!p->stats().pacing);
++    delete p;
++}
++
++static void balancedAimsForARefresh() {
++    ANativeWindow w;
++    HdrPresenter *p = make(&w, FrameMode::Balanced);
++    // Refreshes are a second apart, so that a slow computer can't change the outcome
++    const int64_t period = 1000000000;
++    p->setDisplay({period, period / 4, 0});
++    const int64_t stamp = monotonicNs();
++    gReader->stamp = stamp;
++    gReader->produce(0);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 1; }));
++    CHECK(gDrawn[0].presentNs == stamp + period / 2); // due at the first refresh after the stamp
++    CHECK(p->stats().targetRefreshes == 1);
++
++    gReader->stamp = 0; // not a refresh time
++    gReader->produce(1);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 2; }));
++    CHECK(gDrawn[1].presentNs > stamp && gDrawn[1].presentNs <= gDrawn[1].atNs);
++    delete p;
++}
++
++static void pacesWithoutPresentTimes() {
++    ANativeWindow w;
++    gDisplayTiming = 0;
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    const int64_t period = 20000000;
++    p->setDisplay({period, period, 1000000});
++    CHECK(p->stats().pacing);
++    // 200 frames as fast as possible: only about one per refresh may go through
++    const int64_t begin = monotonicNs();
++    for (int i = 0; i < 200; i++) {
++        gReader->produce(i);
++        std::this_thread::sleep_for(std::chrono::milliseconds(1));
++    }
++    CHECK(eventually([&] { PresenterStats s = p->stats(); return s.drawn + s.skipped == 200; }));
++    CHECK(p->stop(-1));
++    const int64_t refreshes = (monotonicNs() - begin) / period;
++    CHECK(gDrawn.size() >= 3 && (int64_t) gDrawn.size() <= refreshes + 2);
++    for (const Drawn &d : gDrawn) CHECK(d.presentNs == 0);
++    delete p;
++    checkReleased(w);
++}
++
++static void stopsWhilePacing() {
++    ANativeWindow w;
++    gDisplayTiming = 0;
++    HdrPresenter *p = make(&w, FrameMode::LowestLatency);
++    p->setDisplay({30000000000, 30000000000, 0}); // 30 s: only the stop request can end this wait
++    gReader->produce(0);
++    CHECK(eventually([&] { return p->drawnOrFailed() == 1; }));
++    gReader->produce(1);
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++    CHECK(p->stop(5000));
++    CHECK(gDrawn.size() == 1);
++    delete p;
++}
++
++static void stress() {
++    for (int round = 0; round < 40; round++) {
++        reset();
++        ANativeWindow w;
++        gDrawHook = [](int call) { return call % 97 == 96 ? HP_ERR_SURFACE_LOST : HP_OK; };
++        gDisplayTiming = round % 4 != 0;
++        HdrPresenter *p = make(&w, (FrameMode) (round % 3));
++        p->setDisplay({200000, 200000, 200000});
++        std::thread producer([] { for (int i = 0; i < 500; i++) gReader->produce(i); });
++        for (int i = 0; i < 50; i++) { p->stats(); p->setConfig({}); p->drawnOrFailed(); p->failure(); }
++        if (round % 3 == 0) p->stop(0);
++        producer.join();
++        if (round % 3 != 0) {
++            // Every frame is accounted for, one way or the other
++            CHECK(eventually([&] { PresenterStats s = p->stats(); return s.drawn + s.skipped == 500; }));
++        }
++        CHECK(p->stop(-1));
++        delete p;
++        checkReleased(w);
++        CHECK(gCreates == gDestroys);
++    }
++}
++
++static void checkCrop(CropRect format, int bw, int bh, int iw, int ih, int sw, int sh, CropRect want) {
++    CropRect c = chooseCrop(format, bw, bh, iw, ih, sw, sh);
++    CHECK(c.left == want.left && c.top == want.top && c.right == want.right && c.bottom == want.bottom);
++}
++static void crops() {
++    const CropRect none = {};
++    checkCrop({0, 0, 1920, 1080}, 1920, 1088, 1920, 1080, 1920, 1080, {0, 0, 1920, 1080});
++    checkCrop({8, 4, 1288, 724}, 1296, 736, 1280, 720, 1280, 720, {8, 4, 1288, 724});
++    checkCrop(none, 1920, 1088, 1920, 1080, 1280, 720, {0, 0, 1920, 1080});            // image size
++    checkCrop(none, 1920, 1088, 1920, 1088, 1920, 1080, {0, 0, 1920, 1080});           // requested size
++    checkCrop({0, 0, 1920, 1088}, 1920, 1088, 1920, 1088, 1920, 1080, {0, 0, 1920, 1080});
++    checkCrop(none, 3840, 2176, 0, 0, 1920, 1080, {0, 0, 3840, 2176});                 // different size: keep all
++    checkCrop({0, 0, 3840, 2160}, 1920, 1088, 1920, 1088, 1920, 1080, {0, 0, 1920, 1080}); // stale format
++    checkCrop({0, 0, 1280, 720}, 1280, 720, 1280, 720, 1280, 720, {0, 0, 1280, 720});
++    checkCrop(none, 1280, 720, 1280, 720, 1920, 1080, {0, 0, 1280, 720});
++}
++
++int main() {
++    struct { const char *name; std::function<void()> run; } tests[] = {
++        {"crops", crops},
++        {"draws with crop and fences", drawsWithCropAndFences},
++        {"low latency drops stale frames", [] { busyRenderer(FrameMode::LowestLatency, 2); }},
++        {"smooth keeps every frame", [] { busyRenderer(FrameMode::EveryFrame, 5); }},
++        {"create failure frees the window", createFailureFreesWindow},
++        {"one error is repaired", oneErrorIsRepaired},
++        {"repeated errors fail", repeatedErrorsFail},
++        {"stop during a frame", stopDuringFrame},
++        {"skipped frames are not drawn", skippedFramesAreNotDrawn},
++        {"config reaches the renderer", configReachesRenderer},
++        {"low latency sends present times", [] { presentTimes(FrameMode::LowestLatency); }},
++        {"smooth doesn't", [] { presentTimes(FrameMode::EveryFrame); }},
++        {"balanced aims for a refresh", balancedAimsForARefresh},
++        {"paces without present times", pacesWithoutPresentTimes},
++        {"stops while pacing", stopsWhilePacing},
++        {"stress", stress},
++    };
++    for (auto &t : tests) {
++        reset();
++        t.run();
++        printf("ok   %s\n", t.name);
++    }
++    return 0;
++}
+diff --git a/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp b/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp
+new file mode 100644
+index 00000000..ceee5814
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp
+@@ -0,0 +1,239 @@
++// Runs the frame timing rules against a simulated SurfaceFlinger and compares them with upstream's
++// direct path under the same rules. Virtual time, so it says nothing about a real device's numbers.
++//
++// The model is the strict one: a frame whose GPU work isn't finished is never taken. Android 13 can
++// take one early when nothing else on screen changes, which would hide some of what this shows.
++#include <stdio.h>
++#include <stdlib.h>
++#include <deque>
++#include <string>
++
++#include "../present_timing.h"
++
++static int gFailures = 0;
++#define CHECK(x) do { if (!(x)) { printf("    FAILED line %d: %s\n", __LINE__, #x); gFailures++; } } while (0)
++
++namespace {
++constexpr int64_t kMs = 1000000, kSec = 1000 * kMs;
++constexpr int64_t kEvent = 5 * kSec, kSettled = 12 * kSec, kEnd = 32 * kSec;
++constexpr int64_t kHz120 = kSec / 120, kHz60 = kSec / 60;
++
++enum Policy {
++    UpstreamLowest, Times, LowestPacer, LowestAutomatic,
++    UpstreamBalanced, BalancedTimes, Target, BalancedPacer,
++};
++const char *kNames[] = {
++    "upstream", "present times", "pacer", "automatic",
++    "upstream", "times = now", "refresh target", "pacer",
++};
++bool isBalanced(int p) { return p >= UpstreamBalanced; }
++
++struct Scenario {
++    const char *name;
++    int64_t period, interval;
++    int64_t gpu, gpuJitter;      // draw time: gpu to gpu + gpuJitter
++    int64_t jitter;              // how unevenly frames arrive
++    int64_t periodAfter = 0;     // at kEvent, the refresh rate changes; the presenter hears 1 s later
++    int64_t burst = 0, stall = 0; // at kEvent: frames held up, or refreshes missed
++    double drift = 1;            // the screen's real period, compared with what it claims
++};
++
++struct Buffer { int64_t arrived; bool automatic; int64_t time, ready; };
++struct Result { double age = 0, worst = 0, repeats = 0; };
++
++// phase: 0 to 7, moves SurfaceFlinger's and the app's wake-up times around within a refresh
++Result run(const Scenario &s, int policy, int phase) {
++    const int64_t kStep = 50000;
++    double period = s.period * s.drift;
++    int64_t work = kMs + s.period * phase / 8; // SurfaceFlinger wakes this long before a refresh
++    const int64_t appWake = s.period * (phase * 3 % 8) / 8;
++    int64_t reported = s.period;
++
++    RefreshTarget target;
++    PresentPacer pacer;
++    auto tell = [&] {
++        const DisplayTiming d = {reported, work + kMs, isBalanced(policy) ? 0 : s.interval};
++        target.setDisplay(d);
++        pacer.setDisplay(d);
++    };
++    tell();
++
++    std::deque<int64_t> due, choreographer;
++    struct Frame { int64_t arrived, released, stamp; };
++    std::deque<Frame> toPresent;
++    std::deque<Buffer> queue, mailbox;
++    double refresh = period;          // the next refresh SurfaceFlinger will work on
++    double grid = 0;                  // the refresh the app's next wake-up belongs to
++    int64_t callbackDelay = 0, lastDueAt = 0, nextMade = 0, lastReady = 0, lastStamp = -kSec;
++    bool changed = false, told = false;
++    int refreshes = 0, shown = 0;
++    double ageSum = 0, worst = 0;
++    unsigned seed = 1;
++    auto random = [&](int64_t max) -> int64_t {
++        seed = seed * 1103515245 + 12345;
++        return max == 0 ? 0 : (int64_t) ((seed >> 8) % 10000) * max / 10000;
++    };
++
++    for (int64_t now = 0; now < kEnd; now += kStep) {
++        if (s.periodAfter && !changed && now >= kEvent) {
++            changed = true;
++            period = s.periodAfter * s.drift;
++            work = kMs + s.periodAfter * phase / 8;
++            // The app's wake-ups follow the same refreshes
++            grid = refresh + period;
++        }
++        if (changed && !told && now >= kEvent + kSec) {
++            told = true;
++            reported = s.periodAfter;
++            tell();
++        }
++
++        if (now >= nextMade) {
++            int64_t at = nextMade + random(s.jitter);
++            if (nextMade >= kEvent && nextMade < kEvent + s.burst) at = kEvent + s.burst;
++            due.push_back(lastDueAt = std::max(at, lastDueAt + kMs)); // the decoder keeps the order
++            nextMade += s.interval;
++        }
++        while (!due.empty() && now >= due.front()) {
++            if (isBalanced(policy)) {
++                if (choreographer.size() == 2) choreographer.pop_front();
++                choreographer.push_back(due.front());
++            }
++            else toPresent.push_back({due.front(), now, now});
++            due.pop_front();
++        }
++        if (now >= grid + appWake + callbackDelay) {
++            // Moonlight's doFrame()
++            const int64_t stamp = (int64_t) grid;
++            if (stamp - lastStamp >= s.interval * 8 / 10 && !choreographer.empty()) {
++                toPresent.push_back({choreographer.front(), now, stamp});
++                choreographer.pop_front();
++                lastStamp = stamp;
++            }
++            grid += period;
++            callbackDelay = random(kMs / 2);
++        }
++
++        const bool paced = policy == LowestPacer || policy == BalancedPacer;
++        while (!toPresent.empty() && (!paced || now >= pacer.earliest())) {
++            const bool direct = policy == UpstreamLowest || policy == UpstreamBalanced;
++            const Frame f = direct ? toPresent.front() : toPresent.back();
++            if (direct) toPresent.pop_front();
++            else toPresent.clear();
++            if (paced && pacer.shouldSkip()) {
++                pacer.skipped();
++                continue;
++            }
++            const int64_t gpu = direct ? kMs / 5 : s.gpu + random(s.gpuJitter); // direct: only a hand-off
++            const int64_t ready = lastReady = std::max(lastReady, now) + gpu;
++            const bool automatic = paced || policy == LowestAutomatic;
++            const int64_t time = policy == Target ? target.presentTime(f.stamp, now, s.gpu + random(s.gpuJitter)) : f.stamp;
++            mailbox.assign(1, {f.arrived, automatic, policy == BalancedTimes ? now : time, ready});
++            if (paced) pacer.presented(now, f.released);
++            if (queue.size() < 3) {
++                queue.push_back(mailbox.front());
++                mailbox.clear();
++            }
++        }
++
++        if (now >= refresh - work) {
++            const bool missed = now >= kEvent && now < kEvent + s.stall;
++            int64_t taken = -1;
++            while (!missed && !queue.empty()) {
++                const Buffer &b = queue.front();
++                if (b.ready > now || (b.automatic ? taken >= 0 : b.time >= refresh)) break;
++                taken = b.arrived;
++                queue.pop_front();
++            }
++            if (!mailbox.empty() && queue.size() < 3) {
++                queue.push_back(mailbox.front());
++                mailbox.clear();
++            }
++            if (now > kSettled) {
++                refreshes++;
++                if (taken >= 0) {
++                    shown++;
++                    ageSum += refresh - taken;
++                    worst = std::max(worst, refresh - taken);
++                }
++            }
++            refresh += period;
++        }
++    }
++
++    const double expected = std::min(1.0, period / s.interval) * refreshes;
++    return {ageSum / shown / kMs, worst / kMs, std::max(0.0, 100 * (1 - shown / expected))};
++}
++
++// Average over all phases, plus the worst phase's repeats
++struct Summary { double age = 0, worstAge = 0, repeats = 0, worstRepeats = 0, worstExtra = 0; };
++Summary all(const Scenario &s, int policy) {
++    Summary sum;
++    for (int phase = 0; phase < 8; phase++) {
++        const Result r = run(s, policy, phase);
++        const Result up = run(s, isBalanced(policy) ? UpstreamBalanced : UpstreamLowest, phase);
++        sum.age += r.age / 8;
++        sum.repeats += r.repeats / 8;
++        sum.worstAge = std::max(sum.worstAge, r.worst);
++        sum.worstRepeats = std::max(sum.worstRepeats, r.repeats);
++        sum.worstExtra = std::max(sum.worstExtra, r.age - up.age);
++    }
++    return sum;
++}
++}
++
++int main() {
++    const int64_t gpu = 2 * kMs, gpuJitter = 2 * kMs, jitter = 3 * kMs;
++    const Scenario scenarios[] = {
++        {"120 fps on 120 Hz", kHz120, kHz120, gpu, gpuJitter, 0},
++        {"120 on 120, uneven arrival", kHz120, kHz120, gpu, gpuJitter, jitter},
++        {"120 on 120, slow GPU (5-7 ms)", kHz120, kHz120, 5 * kMs, gpuJitter, jitter},
++        {"60 on 120", kHz120, kHz60, gpu, gpuJitter, jitter},
++        {"60 on 60", kHz60, kHz60, gpu, gpuJitter, jitter},
++        {"120 on 60", kHz60, kHz120, gpu, gpuJitter, jitter},
++        {"120 fps, 120 -> 60 Hz", kHz120, kHz120, gpu, gpuJitter, jitter, kHz60},
++        {"120 fps, 60 -> 120 Hz", kHz60, kHz120, gpu, gpuJitter, jitter, kHz120},
++        {"60 fps, 120 -> 60 Hz", kHz120, kHz60, gpu, gpuJitter, jitter, kHz60},
++        {"60 fps, 60 -> 120 Hz", kHz60, kHz60, gpu, gpuJitter, jitter, kHz120},
++        {"120 on 120, screen 0.1% slow", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1.001},
++        {"120 on 120, screen 0.1% fast", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 0.999},
++        {"120 on 120, network hiccup", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 60 * kMs},
++        {"120 on 120, missed refreshes", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 60 * kMs},
++        {"60 on 60, network hiccup", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 100 * kMs},
++        {"60 on 60, missed refreshes", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 0, 100 * kMs},
++    };
++    printf("From 7 s after any event. Age: decoded to on screen, ms, average over 8 phases (worst frame).\n"
++           "Repeats: refreshes that showed an old frame although a new one was due, average (worst phase).\n");
++    double worstAutomatic = 0, worstNow = 0;
++    for (const Scenario &s : scenarios) {
++        const double period = (s.periodAfter ? s.periodAfter : s.period) / (double) kMs;
++        const double draw = (s.gpu + s.gpuJitter) / (double) kMs;
++        Summary results[8];
++        printf("%s\n", s.name);
++        for (int p = 0; p < 8; p++) {
++            const Summary r = results[p] = all(s, p);
++            printf("  %-8s %-14s age %5.1f (%5.1f)  repeats %4.1f%% (%4.1f%%)\n", isBalanced(p) ? "Balanced" : "lowest",
++                    kNames[p], r.age, r.worstAge, r.repeats, r.worstRepeats);
++        }
++
++        // Balanced: as even as upstream, for at most one more refresh of delay
++        const Summary &balanced = results[UpstreamBalanced], &lowest = results[UpstreamLowest];
++        CHECK(results[Target].worstRepeats <= balanced.worstRepeats + 0.2);
++        CHECK(results[Target].worstExtra <= period + 0.5);
++        // Lowest latency: upstream's trade-off, plus the draw time
++        CHECK(results[Times].age <= lowest.age + draw + 0.5);
++        CHECK(results[Times].repeats <= lowest.repeats + 5);
++        CHECK(results[Times].worstRepeats <= 25);
++        // Without present times: an even picture that doesn't stay late
++        for (int p : {LowestPacer, BalancedPacer}) {
++            CHECK(results[p].worstRepeats <= 1.5);
++            CHECK(results[p].age <= results[isBalanced(p) ? UpstreamBalanced : UpstreamLowest].age + draw + period / 2 + 0.5);
++        }
++        worstAutomatic = std::max(worstAutomatic, results[LowestAutomatic].age - lowest.age);
++        worstNow = std::max(worstNow, results[BalancedTimes].worstRepeats);
++    }
++    // The model has to show the problems these rules exist for, or it proves nothing
++    CHECK(worstAutomatic > 30);
++    CHECK(worstNow > 20);
++    return gFailures != 0;
++}
+diff --git a/app/src/main/jni/hdr-presenter/tests/run-host-tests.sh b/app/src/main/jni/hdr-presenter/tests/run-host-tests.sh
+new file mode 100755
+index 00000000..960b3432
+--- /dev/null
++++ b/app/src/main/jni/hdr-presenter/tests/run-host-tests.sh
+@@ -0,0 +1,25 @@
++#!/bin/sh
++# Builds and runs the presenter tests on this computer: plain, then with the address and thread
++# checkers. Usage: run-host-tests.sh [directory containing hdrpresent.h]
++set -eu
++here=$(cd "$(dirname "$0")" && pwd)
++renderer=${1:-$here/../hdrpresent/include}
++out=$(mktemp -d)
++trap 'rm -rf "$out"' EXIT
++for check in none address,undefined thread; do
++    flags=""
++    [ "$check" = none ] || flags="-fsanitize=$check"
++    echo "== sanitizer: $check"
++    # shellcheck disable=SC2086
++    ${CXX:-g++} -std=c++17 -g -O1 -Wall -Wextra $flags -I"$here/fake_ndk" -I"$renderer" \
++        "$here/hdr_presenter_test.cpp" "$here/../hdr_presenter.cpp" -o "$out/test" -pthread
++    "$out/test"
++done
++for check in none address,undefined; do
++    flags=""
++    [ "$check" = none ] || flags="-fsanitize=$check"
++    echo "== timing simulation, sanitizer: $check"
++    # shellcheck disable=SC2086
++    ${CXX:-g++} -std=c++17 -g -O1 -Wall -Wextra $flags "$here/present_timing_test.cpp" -o "$out/timing"
++    "$out/timing"
++done

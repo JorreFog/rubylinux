@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 13:02:57 +0000
+Subject: [PATCH 6/6] Check the Gradle download against its published checksum
+
+The wrapper ran whatever it downloaded. The value is the one Gradle publishes
+for gradle-9.9.4-bin.zip.
+
+---
+ gradle/wrapper/gradle-wrapper.properties | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+index da829f14..f71984fc 100644
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,6 +1,7 @@
+ #Mon Dec 14 21:33:14 CST 2026
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
++distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
+ distributionUrl=https\://services.gradle.org/distributions/gradle-9.9.4-bin.zip
+ zipStoreBase=GRADLE_USER_HOME
+ zipStorePath=wrapper/dists

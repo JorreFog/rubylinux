@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">HDR Lab</string>
+    <string name="time_up">Back to black after 8 seconds, to protect the screen.\nA or centre tap: show again after a short rest.  B: answer.</string>
+    <string name="hold_over">Back to black after 60 seconds, to protect the screen.\nB: back, to hold it again.</string>
+    <color name="icon_background">#0D1013</color>
+    <style name="HdrLab" parent="@android:style/Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
+    </style>
+</resources>

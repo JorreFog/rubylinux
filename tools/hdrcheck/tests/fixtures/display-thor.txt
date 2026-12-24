@@ -1,0 +1,57 @@
+SYNTHETIC: composed from source format strings, not captured from a device
+DISPLAY MANAGER (dumpsys display)
+  mOnlyCode=false
+
+Display Devices: size=3
+  DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4630946441858561667", 1080 x 1920, modeId 2, defaultModeId 1, supportedModes [{id=1, width=1080, height=1920, fps=120.0}], colorMode 9, supportedColorModes [0, 7, 9], hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=420.0, mMaxAverageLuminance=210.1615, mMinLuminance=0.323}, allmSupported false, density 369, touch INTERNAL, rotation 0, type INTERNAL, address {port=131, model=0x40446d40c8d6b6}, deviceProductInfo DeviceProductInfo{name=a1b2c3d4SECRET}, state ON, FLAG_SECURE, installOrientation 0}
+    mPhysicalDisplayId=4630946441858561667
+    mActiveColorMode=9
+    mDisplayDeviceConfig=DisplayDeviceConfig{mLoadedFrom=/vendor/etc/displayconfig/display_id_4630946441858561667.xml, mNits=[2.0, 500.0], isHbmEnabled=false, mHbmData=null, mQuirks=[]}
+  DisplayDeviceInfo{"Built-in Screen": uniqueId="local:4630946482288158084", 1080 x 1240, modeId 2, defaultModeId 1, supportedModes [{id=1, width=1080, height=1240, fps=120.0}], colorMode 9, supportedColorModes [0, 7, 9], hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=500.0, mMaxAverageLuminance=500.0, mMinLuminance=0.0}, allmSupported false, density 369, touch INTERNAL, rotation 0, type INTERNAL, address {port=132, model=0x40446d40c8d6b6}, deviceProductInfo DeviceProductInfo{name=a1b2c3d4SECRET}, state ON, FLAG_SECURE, installOrientation 0}
+    mPhysicalDisplayId=4630946482288158084
+    mActiveColorMode=9
+    mDisplayDeviceConfig=DisplayDeviceConfig{mLoadedFrom=/vendor/etc/displayconfig/display_id_4630946482288158084.xml, mNits=[2.0, 500.0], isHbmEnabled=false, mHbmData=null, mQuirks=[]}
+  DisplayDeviceInfo{"Anna Andersson TV": uniqueId="virtual:com.secretbank.wallet,10231,Anna,0", 1920 x 1080, modeId 9, hdrCapabilities null, touch NONE, rotation 0, type VIRTUAL, state ON, owner com.secretbank.wallet (uid 10231)}
+
+LogicalDisplayMapper:
+  Logical Displays: size=2
+  Display 0:
+    mDisplayId=0
+    mLayerStack=0
+    mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0", displayGroupId 0, FLAG_SECURE, real 1080 x 1920, hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=420.0, mMaxAverageLuminance=210.1615, mMinLuminance=0.323}, userDisabledHdrTypes [], minimalPostProcessingSupported false, rotation 0, state ON, type INTERNAL, uniqueId "local:4630946441858561667", app 1920 x 1080, layerStack 0, colorMode 9, supportedColorModes [0, 7, 9], owner com.secretbank.wallet (uid 10231), installOrientation ROTATION_0}
+    mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0", displayGroupId 0, FLAG_SECURE, real 1920 x 1080, hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=420.0, mMaxAverageLuminance=210.1615, mMinLuminance=0.323}, userDisabledHdrTypes [], minimalPostProcessingSupported false, rotation 1, state ON, type INTERNAL, uniqueId "local:4630946441858561667", app 1920 x 1080, layerStack 0, colorMode 9, supportedColorModes [0, 7, 9], owner com.secretbank.wallet (uid 10231), installOrientation ROTATION_0}
+  Display 4:
+    mDisplayId=4
+    mLayerStack=4
+    mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 4", displayGroupId 0, FLAG_SECURE, real 1080 x 1240, hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=500.0, mMaxAverageLuminance=500.0, mMinLuminance=0.0}, userDisabledHdrTypes [], minimalPostProcessingSupported false, rotation 0, state ON, type INTERNAL, uniqueId "local:4630946482288158084", app 1920 x 1080, layerStack 4, colorMode 9, supportedColorModes [0, 7, 9], owner com.secretbank.wallet (uid 10231), installOrientation ROTATION_0}
+    mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 4", displayGroupId 0, FLAG_SECURE, real 1240 x 1080, hdrCapabilities HdrCapabilities{mSupportedHdrTypes=[2, 3], mMaxLuminance=500.0, mMaxAverageLuminance=500.0, mMinLuminance=0.0}, userDisabledHdrTypes [], minimalPostProcessingSupported false, rotation 1, state ON, type INTERNAL, uniqueId "local:4630946482288158084", app 1920 x 1080, layerStack 4, colorMode 9, supportedColorModes [0, 7, 9], owner com.secretbank.wallet (uid 10231), installOrientation ROTATION_0}
+
+Display Power Controllers: size=2
+
+Display Power Controller:
+  mDisplayId=0
+  mLightSensor=null
+HighBrightnessModeController:
+  mBrightness=0.5
+  mHbmMode=off
+  mHbmStatsState=HBM_OFF
+  mHbmData=null
+  mIsHdrLayerPresent=false
+  mEvents=
+  SkinThermalStatusObserver:
+    mStarted: false
+
+Display Power Controller:
+  mDisplayId=4
+  mLightSensor=null
+HighBrightnessModeController:
+  mBrightness=0.5
+  mHbmMode=off
+  mHbmStatsState=HBM_OFF
+  mHbmData=null
+  mIsHdrLayerPresent=false
+  mEvents=
+  SkinThermalStatusObserver:
+    mStarted: false
+BrightnessTracker state:
+  events: com.secretbank.wallet user anna@example.com

@@ -1,0 +1,4 @@
+__pycache__/
+hdrcheck-*/
+hdrcheck-*.zip
+platform-tools/
