@@ -56,7 +56,7 @@ On other distributions, install the `android-tools` package instead.
 | 0 | Finish and show the result |
 
 4. Start that picture on the handheld. In HDR Lab, open **HDR check** and use the matching button under **Hold for HDR check**. It keeps the picture up for 60 seconds. Other cards vanish after 8 seconds, which is too short.
-5. Press Enter on the PC straight after the picture appears, and leave it showing until the PC says Done. That should take 10 to 20 seconds.
+5. Press Enter on the PC straight after the picture appears, and leave it showing until the PC says Done. That should take 10 to 20 seconds. Then press **B** on the handheld to leave the picture.
 6. The list comes back. Repeat for each path, and for each screen on a Thor. Type 0 to finish. Pressing Enter on its own only asks again.
 
 You get a folder named `hdrcheck-<model>-<date>`. **`report.txt`** is the file to attach to a chat.
@@ -88,7 +88,7 @@ For a report somebody else sent you, use `python3 -I hdrcheck.py analyse FILE`.
 - Files in `tests/fixtures/` are **synthetic**. They were built from that source code, not recorded.
 - If a line is missing or contradictory, the answer is "can't tell". Lines about HDR that it doesn't recognise are listed at the end of the report with unknown words hidden.
 - "Gets through" needs the line that names the mode the screen was really given. If that line is missing, the answer is "can't tell".
-- Each test takes three snapshots. The ones that show HDR must not contradict each other, and more than half must give the same answer. Otherwise it says "can't tell".
+- Each test takes three snapshots. At least two must show HDR and give the same answer, that must be more than half of those showing HDR, and none may contradict it. Otherwise it says "can't tell".
 - If the screen was in HDR mode but the picture may have been cut to 8-bit on the way, the answer is "can't tell". Compare that path with pre-rotated in HDR Lab.
 - Android limits the display hardware's report to 16 KB for all screens together. If it was cut short, close other apps and try again.
 

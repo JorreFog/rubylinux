@@ -50,15 +50,16 @@ The report contains the model, Android build, screen facts, slider levels, techn
 | Low run | Next step |
 |---|---|
 | A keeps highlights, C looks no better, or C is lost, wrong, turned or can't be shown | Stock Moonlight at 1080p |
-| C keeps highlights, and A lost them or C looks better | Patched Moonlight with Pre-rotated HDR |
+| C keeps highlights, and looks better than A, or A lost them and Compare paths isn't answered | Patched Moonlight with Pre-rotated HDR |
 | A lost highlights and C doesn't help, but B keeps them | Stock Moonlight at 4K |
+| C keeps highlights that A lost, but C looks no better | Look again. If the answers stay the same, share both reports |
 | A is decoded wrongly, or A, B and C all fail | Neither. Share both reports |
 
 If B or D is decoded wrongly, that is only added as a note.
 
 ## Hold for HDR check
 
-HDR check (`tools/hdrcheck`) runs on your computer and reads what Android did with the picture. It needs longer than 8 seconds, so **HDR check > Hold A, B, C or D** keeps one path up for up to 60 seconds, once per press. It only ever holds the ramp card, which is a real HDR10 picture but no brighter than SDR white. Set Android's screen timeout to 1 minute or more first, because the app doesn't keep the screen awake. In the tool, type the path's number first (A to D are 1 to 4), then hold the path, then press Enter.
+HDR check (`tools/hdrcheck`) runs on your computer and reads what Android did with the picture. It needs longer than 8 seconds, so **HDR check > Hold A, B, C or D** keeps one path up for up to 60 seconds, once per press. It only ever holds the ramp card, which is a real HDR10 picture but no brighter than SDR white. Set Android's screen timeout to 1 minute or more first, because the app doesn't keep the screen awake. In the tool, type the path's number first (A to D are 1 to 4), then hold the path, then press Enter. When the tool says Done, press B or tap the middle of the screen to leave.
 
 ## Protecting the screen
 

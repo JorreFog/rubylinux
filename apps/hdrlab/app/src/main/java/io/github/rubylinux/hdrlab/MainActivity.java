@@ -446,7 +446,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Disp
                 + "2.  Set Android's screen timeout to 1 minute or more, or the screen turns off too soon.\n"
                 + "3.  Start the tool and do its first step. It then lists numbers.\n"
                 + "4.  Type the number of a path on the computer and press Enter.\n"
-                + "5.  Hold that path here, then press Enter on the computer straight away. Leave it up until the computer says Done.\n"
+                + "5.  Hold that path here, then press Enter on the computer straight away. Leave it up until the computer says Done, then press B or tap the middle of the screen to leave.\n"
                 + "6.  Repeat 4 and 5 for the next path. Type 0 to finish. Share its report.txt with the report from this app."), Ui.wide(this, 10));
         left.addView(Ui.button(this, "All cards", false, () -> open(Page.HOME)), Ui.wide(this, 16));
         right.addView(Ui.heading(this, 16, "Hold for HDR check"));
@@ -696,7 +696,7 @@ public final class MainActivity extends Activity implements Stage.Listener, Disp
         route = r;
         shownSlider = Facts.slider(this);
         stage.show(card, r);
-        if (remoteLabel != null) remoteLabel.setText(targetName() + "\n" + r + "  " + r.title + (holding ? "\n\nB brings you back." : "\n\nLeft and right switch path. B brings you back."));
+        if (remoteLabel != null) remoteLabel.setText(targetName() + "\n" + r + "  " + r.title + (holding ? "\n\nB, or a tap in the middle, brings you back." : "\n\nLeft and right switch path. B brings you back."));
     }
 
     private String shownSlider = "not readable"; // when the card on the stage was started

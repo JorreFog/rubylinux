@@ -254,6 +254,40 @@ public class AppTest {
         wrong.clear();
     }
 
+    /** The handler's clock can be a moment ahead of the budget's. */
+    @Test public void startingAMomentTooEarlyWaitsInstead() {
+        String[] state = {null};
+        Budget b = Stage.cardBudget(0, new Budget.Store() {
+            @Override public String load() { return state[0]; }
+            @Override public void save(String s) { state[0] = s; }
+        });
+        long now = android.os.SystemClock.elapsedRealtime();
+        b.start(now - 8_000);
+        b.stop(now);
+        Stage stage = new Stage(app, app, b, false);
+        stage.show(Card.RAMP, Route.A);
+        state[0] = "0 8000 false " + (now + 3); // went dark 3 ms later than the timer was set for
+        idle(5_001);
+        assertFalse(stage.lit());
+        assertTrue(stage.resting());
+        idle(5);
+        assertTrue(stage.lit());
+        idle(7_900);
+        assertTrue("with its full time", stage.lit());
+        stage.clear();
+    }
+
+    @Test public void tapInTheMiddleLeavesAHold() {
+        app.open(MainActivity.Page.CHECK);
+        find(app.getWindow().getDecorView(), "Hold A").performClick();
+        idle(20);
+        View root = ((ViewGroup) app.findViewById(android.R.id.content)).getChildAt(0);
+        for (int action : new int[] {android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP})
+            root.dispatchTouchEvent(android.view.MotionEvent.obtain(0, 0, action, root.getWidth() / 2f, root.getHeight() / 2f, 0));
+        idle(20);
+        assertEquals(MainActivity.Page.CHECK, app.page());
+    }
+
     @Test public void secondHoldRestsFirstThenGetsItsFullTime() {
         app.open(MainActivity.Page.CHECK);
         find(app.getWindow().getDecorView(), "Hold A").performClick();

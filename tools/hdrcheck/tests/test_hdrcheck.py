@@ -97,12 +97,19 @@ class Verdicts(unittest.TestCase):
         for firm, outcome in ((works, verdict.WORKS), (lost, verdict.FLATTENED)):
             other = lost if firm is works else works
             for group, want in (((firm, firm, firm), outcome), ((firm, firm, unclear), outcome),
-                                ((firm, none, none), outcome), ((firm, unclear, unclear), None),
+                                ((firm, firm, none), outcome), ((firm, unclear, unclear), None),
+                                ((firm, none, none), None), ((firm,), None),
                                 ((firm, unclear, none), None), ((firm, firm, other), None),
                                 ((firm, firm, doubt), None), ((firm, doubt, doubt), None)):
                 for order in (group, group[::-1]):
                     got = verdict.judge_round(order, synth.TOP)["outcome"]
                     self.assertEqual(got, want or verdict.UNKNOWN)
+
+    def test_one_snapshot_is_not_enough(self):
+        none = snap(synth.screen())
+        for s in (synth.works(), synth.gpu()):
+            for group in ([snap(s)], [none, none, snap(s)]):
+                self.check(verdict.judge_round(group, synth.TOP), verdict.UNKNOWN, cause="too_few")
 
     def test_unclear_rotator_beats_a_clean_looking_snapshot(self):
         r = verdict.judge_round([snap(synth.works()), snap(synth.inline_unclear())], synth.TOP)
@@ -258,7 +265,7 @@ class Verdicts(unittest.TestCase):
         info[3], info[5] = types, disabled
         d = parse.parse_display(clean("display", synth.display([tuple(info)])))
         state, lines = verdict.advertised(d["devices"][synth.TOP], d["logical"][0])
-        rounds = [("t", verdict.judge_round([snapshot or snap(synth.gpu())], synth.TOP))]
+        rounds = [("t", verdict.judge_round([snapshot or snap(synth.gpu())] * 2, synth.TOP))]
         return verdict.judge_screen(state, lines, rounds)
 
     def test_not_advertised_and_disabled(self):
@@ -587,6 +594,8 @@ class EndToEnd(unittest.TestCase):
                       " ".join(out.split()))
         self.assertIn("HDR Lab, pre-rotated: gets through", out)
         self.assertIn("Using adb at:", out)
+        self.assertIn("You picked 3: HDR Lab, pre-rotated.", out)
+        self.assertEqual(out.count("Press B on the handheld to leave the picture"), 2)
         self.assertIn("Hold for HDR check", out)
         self.assertIn("Bottom screen: CAN'T TELL", out)
         self.assertIn("Pre-rotated HDR", out)
@@ -808,6 +817,7 @@ class EndToEnd(unittest.TestCase):
         with zipfile.ZipFile(path, "w") as z:
             z.writestr("a/manifest.json", json.dumps(good))
             z.writestr("a/play1/surfaceflinger.txt", synth.surfaceflinger([synth.works()]))
+            z.writestr("a/play1/surfaceflinger-2.txt", synth.surfaceflinger([synth.works()]))
         cap = capture.load(path)
         text = report.details(verdict.analyse(cap.data()))
         self.assertIn("gets through", text)
@@ -827,6 +837,7 @@ class Wording(unittest.TestCase):
         texts = {("play1", "surfaceflinger", 1): clean("surfaceflinger",
                                                        synth.surfaceflinger(screens)),
                  ("play1", "display", 1): clean("display", synth.display(synth.THOR))}
+        texts[("play1", "surfaceflinger", 2)] = texts[("play1", "surfaceflinger", 1)]
         for k, v in dict(synth.PROPS, **props).items():
             texts[("idle", "prop:" + k, 1)] = v
         return verdict.analyse({"texts": texts, "statuses": {},
@@ -854,12 +865,17 @@ class Wording(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertEqual(clean("prop:service.sf.present_timestamp", "Anna"), "(hidden)\n")
 
-    def advice(self, *rounds):
-        """Next step for the top screen after (label number, screen) rounds."""
+    def advice(self, *rounds, early=()):
+        """Next step for the top screen after (label number, screen) rounds.
+
+        Rounds in `early` show HDR only in the last snapshot, as if Enter came too soon.
+        """
         texts = {("play1", "display", 1): clean("display", synth.display(synth.THOR))}
         for i, (_, s) in enumerate(rounds, 1):
-            texts[("play%d" % i, "surfaceflinger", 1)] = clean("surfaceflinger",
-                                                               synth.surfaceflinger([s]))
+            for n in (1, 2, 3):
+                empty = i in early and n < 3
+                texts[("play%d" % i, "surfaceflinger", n)] = clean(
+                    "surfaceflinger", synth.surfaceflinger([synth.screen() if empty else s]))
         found = verdict.analyse({"texts": texts, "statuses": {}, "rounds": [
             ("play%d" % i, capture.LABELS[n - 1]) for i, (n, _) in enumerate(rounds, 1)]})
         return report.next_step(found["screens"][0]), " ".join(report.summary(found).split())
@@ -876,6 +892,23 @@ class Wording(unittest.TestCase):
         self.assertIn("Record the pre-rotated", self.advice((1, synth.inline_unclear()))[0])
         both = self.advice((1, synth.inline_unclear()), (3, flat_c))[0]
         self.assertNotIn("Record the pre-rotated", both)
+
+    def test_enter_pressed_too_early(self):
+        step, text = self.advice((1, synth.gpu()), early=(1,))
+        self.assertIn("already showing", step)
+        self.assertIn("CAN'T TELL", text)
+        self.assertNotIn("patched Moonlight", text)
+
+    def test_label_and_video_size_disagree(self):
+        def sized(*crop):
+            return synth.screen(layers=[synth.hdr_layer(crop=crop)], mode="HDR")
+        for n, crop, fits in ((1, (1920, 1080), True), (1, (1920, 1088), True),
+                              (2, (3840, 2160), True), (2, (3840, 2176), True),
+                              (2, (1920, 1080), False), (1, (3840, 2160), False),
+                              (5, (3840, 2160), True), (4, (1920, 1080), True)):
+            step, text = self.advice((n, sized(*crop)))
+            self.assertEqual("Check: you picked" in text, not fits, (n, crop))
+            self.assertEqual("Repeat the test marked" in step, not fits)
 
     def test_label_and_direction_disagree(self):
         for n, s in ((3, synth.works()), (1, synth.prerotated()), (4, synth.prerotated())):

@@ -94,6 +94,12 @@ final class Stage extends FrameLayout {
     }
 
     private void begin() {
+        // The handler's clock and the budget's can differ by a moment, so this may be early.
+        long early = budget.restNeeded(SystemClock.elapsedRealtime());
+        if (early > 0) {
+            handler.postDelayed(this::begin, early);
+            return;
+        }
         if (stuck != null && stuck.isAlive()) {
             active = resting = false;
             say("The last picture hasn't stopped yet. Wait a moment and try again, or close HDR Lab and open it again.", true);

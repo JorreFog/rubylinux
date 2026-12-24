@@ -60,7 +60,7 @@ final class Advice {
         if (a.outcome == Outcome.LOST && cKept) {
             Answer better = in.get(Question.COMPARE, Route.C);
             if (better == null || better == Answer.MORE) return PATCHED + " Path C kept the highlights and path A lost them." + RUN_CHECK;
-            return "Path C kept highlights that A lost, yet C didn't look better. Look at Compare paths again, and at the first two cards for A and C.";
+            return "Path C kept highlights that A lost, yet C didn't look better. Look at Compare paths again, and at the first two cards for A and C. If your answers stay the same: " + REPORTS;
         }
         if (a.outcome == Outcome.LOST && c.outcome == Outcome.LOST) {
             if (b.outcome == Outcome.KEPT) return ONLY_4K + RUN_CHECK;

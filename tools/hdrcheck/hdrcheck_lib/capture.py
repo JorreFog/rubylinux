@@ -27,6 +27,7 @@ LABELS = (
 )
 PATHS = "ABCD"
 PREROTATED = LABELS[2]
+VIDEO_WIDTH = {LABELS[0]: 1920, LABELS[1]: 3840}
 TURNED = (LABELS[0], LABELS[1], LABELS[3])  # Android has to turn these
 IDLE_KEYS = tuple("prop:" + p for p in PROPS) + (
     "display", "surfaceflinger", "disabled-hdr", "thermal", "media", "vendor-display-files",

@@ -3,7 +3,7 @@
 import textwrap
 
 from . import VERSION
-from .capture import PREROTATED, TURNED
+from .capture import PREROTATED, TURNED, VIDEO_WIDTH
 from .parse import HDR_TYPE_NAMES
 from .verdict import DISABLED, EIGHT_BIT, FLATTENED, NOT_ADVERTISED, UNKNOWN, WORKS
 
@@ -40,7 +40,11 @@ def _was_prerotated(label, result):
 
 
 def _wrong_label(label, result):
-    """A warning if the picture's direction doesn't fit the test that was picked."""
+    """A warning if the picture's size or direction doesn't fit the test that was picked."""
+    want = VIDEO_WIDTH.get(label)
+    if want and result["width"] and abs(result["width"] - want) > 64:  # sizes may be aligned
+        return ("Check: you picked the %s test, but this picture was %d pixels wide. Another path may"
+                " have been showing." % ("1080p" if want == 1920 else "4K", result["width"]))
     if result["turned"] is None:
         return None
     if label == PREROTATED and result["turned"]:
@@ -100,6 +104,8 @@ def next_step(screen):
     if cause in EIGHT_BIT:
         return ("Record the pre-rotated test in HDR Lab too, and compare it with this one by eye. If"
                 " it is smoother, use the patched Moonlight with 'Pre-rotated HDR' turned on.")
+    if cause == "too_few":
+        return "Repeat this test, and press Enter only when the HDR picture is already showing."
     if cause == "no_mode":
         return "Share report.txt. Until then, compare the paths in HDR Lab by eye."
     return "Run it again with the HDR picture full screen, no menus showing and other apps closed."

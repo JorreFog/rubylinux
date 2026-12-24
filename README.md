@@ -86,7 +86,7 @@ On Windows, use `py hdrcheck.py`.
 3. **Path A:** type `1` and press Enter.
 4. In HDR Lab, open the **HDR check** page. Under **Hold for HDR check**, press **Hold A, 1080p video**. It stays up for up to 60 seconds.
 5. As soon as the picture appears, press Enter on the PC. Leave the picture showing until the PC says `Done.`, about 10 to 20 seconds.
-6. **Path C:** when the list comes back, type `3` and press Enter. Press **Hold C, Pre-rotated HDR10** in HDR Lab. If the screen is still black from the last hold, wait 10 seconds and try again.
+6. **Path C:** when the list comes back, type `3` and press Enter. Press **B** on the handheld to leave the picture, then press **Hold C, Pre-rotated HDR10** in HDR Lab. If the screen is still black from the last hold, wait 10 seconds and try again.
 7. Press Enter on the PC once the picture appears, and wait for `Done.` again.
 8. Type `0` and press Enter to finish. The result appears, and `report.txt` is saved in a new folder.
 
@@ -114,7 +114,8 @@ More help is in its [README](tools/hdrcheck/README.md).
 |---|---|
 | A keeps highlights, C looks no better, and HDR check says HDR gets through on A | Use normal Moonlight at 1080p with the [PC setup guide](docs/streaming-setup.md). You don't need the patch |
 | A keeps highlights, but C loses them, is decoded wrongly, is turned or can't be shown | Use normal Moonlight at 1080p, not the patch |
-| C keeps highlights and A loses them, or C looks better, and HDR check says HDR gets through on C | Try the [patched Moonlight](patches/moonlight-android/README.md) |
+| C keeps highlights and looks better than A, and HDR check says HDR gets through on C | Try the [patched Moonlight](patches/moonlight-android/README.md) |
+| C keeps highlights and A loses them, but C doesn't look better | Those answers don't fit together. Look at Compare paths and the first two cards again. If nothing changes, share both reports |
 | Highlights kept, but HDR check says HDR is lost on both | You're seeing a conversion to SDR. Share both reports |
 | HDR gets through, but highlights look dull | Raise the slider and set normal white lower than the peak. See [brightness](docs/brightness.md) |
 | A loses highlights and C is no help (lost or decoded wrongly), but B (4K video) keeps them | Try normal Moonlight at 4K |

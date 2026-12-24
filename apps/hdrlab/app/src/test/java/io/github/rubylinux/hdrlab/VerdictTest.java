@@ -225,6 +225,13 @@ public class VerdictTest {
         assertEquals(262144, n);
     }
 
+    @Test public void keptButNotBetterEndsInReports() {
+        for (Answer a : new Answer[] {Answer.SAME, Answer.LESS}) {
+            String advice = Advice.of(sheet(Kind.CLIPPED, Kind.HW420).compare(a));
+            assertTrue(advice, advice.contains("Compare paths again") && advice.endsWith("If your answers stay the same: " + Advice.REPORTS));
+        }
+    }
+
     @Test public void nextStepIsNamed() {
         starts("Next, in the low run, open \u201cHighlight beside white\u201d, look at path A and", new Sheet());
         starts("Next, in the low run, open \u201cHighlight beside white\u201d, look at path C with Y", sheet(Kind.HW420, Kind.HW420).put(Route.C, Question.LAYER, null));

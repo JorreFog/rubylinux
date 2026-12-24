@@ -20,7 +20,8 @@ ORDER = {"low": 0, "medium": 1, "high": 2}
 
 def _result(outcome, why, confidence="low", cause=None, evidence=(), notes=(), turned=None):
     return {"outcome": outcome, "why": why, "confidence": confidence, "cause": cause,
-            "evidence": [e for e in evidence if e], "notes": list(notes), "turned": turned}
+            "evidence": [e for e in evidence if e], "notes": list(notes), "turned": turned,
+            "width": None}
 
 
 def _area(layer):
@@ -53,6 +54,16 @@ def _hardware_rows(composer):
 
 def judge_snapshot(sf, display_id):
     """Look at one `dumpsys SurfaceFlinger` for one screen."""
+    result = _judge_snapshot(sf, display_id)
+    out = sf["outputs"].get(display_id) if sf else None
+    layers = [x for x in out["layers"] if parse.is_hdr(x["dataspace"])] if out else []
+    crop = max(layers, key=_area)["crop"] if layers else None
+    if crop:  # the long side of the picture the app sent, before any scaling
+        result["width"] = round(max(crop[2] - crop[0], crop[3] - crop[1]))
+    return result
+
+
+def _judge_snapshot(sf, display_id):
     if not sf:
         return _result(UNKNOWN, "Android's display report could not be read.")
     out = sf["outputs"].get(display_id)
@@ -232,8 +243,8 @@ def _judge_hardware(composer, applied, evidence, notes, turned):
 
 
 # Which reason to show when nothing gave a firm answer, most useful first.
-RANK = {"rotator": 0, "gpu_8bit": 0, "conflict": 1, "no_mode": 2, "missing": 3, None: 4,
-        "no_hdr": 5}
+RANK = {"rotator": 0, "gpu_8bit": 0, "conflict": 1, "too_few": 1, "no_mode": 2,
+        "missing": 3, None: 4, "no_hdr": 5}
 EIGHT_BIT = ("rotator", "gpu_8bit")
 
 
@@ -241,8 +252,8 @@ def judge_round(snapshots, display_id):
     """Combine the snapshots of one test.
 
     The rule, the same for "gets through" and "lost": snapshots without an HDR picture
-    don't count. Of the rest, more than half must give that answer and none may point the
-    other way. A possible 8-bit step was seen in HDR mode, so it points away from "lost",
+    don't count. Of the rest, at least two and more than half must give that answer, and
+    none may point the other way. A possible 8-bit step was seen in HDR mode, so it points away from "lost",
     and it also takes the certainty out of "gets through".
     """
     results = [judge_snapshot(sf, display_id) for sf in snapshots]
@@ -256,7 +267,7 @@ def judge_round(snapshots, display_id):
         return _result(UNKNOWN, "The answer changed from one moment to the next. Try again with the"
                        " picture full screen and no menus showing.", cause="conflict",
                        evidence=[line for r in firm + doubt for line in r["evidence"]])
-    if firm and not doubt and 2 * len(firm) > len(seen):
+    if len(firm) >= 2 and not doubt and 2 * len(firm) > len(seen):
         best = dict(min(firm, key=lambda r: ORDER[r["confidence"]]))
         if len(firm) < len(results):
             best["confidence"] = min(best["confidence"], "medium", key=ORDER.get)
@@ -264,7 +275,15 @@ def judge_round(snapshots, display_id):
                                              % (len(firm), len(results))]
         if len({r["turned"] for r in firm}) > 1:
             best["turned"] = None
+        if len({r["width"] for r in firm}) > 1:
+            best["width"] = None
         return best
+    if firm and len(seen) == 1:
+        few = _result(UNKNOWN, "Only 1 of %d snapshots showed the HDR picture. One is not enough for"
+                      " an answer." % len(results), cause="too_few", evidence=firm[0]["evidence"],
+                      turned=firm[0]["turned"])
+        few["width"] = firm[0]["width"]
+        return few
     unclear = [r for r in results if r["outcome"] == UNKNOWN]
     best = dict(min(unclear, key=lambda r: RANK.get(r["cause"], 4)))
     if firm:
@@ -378,7 +397,7 @@ def analyse(capture):
         output = next((sf["outputs"][display_id] for sf in everything
                        if display_id in sf["outputs"]), None)
         notes = []
-        idle_result = judge_round(idle, display_id) if idle else None
+        idle_result = judge_snapshot(idle[0], display_id) if idle else None
         if idle_result and idle_result["outcome"] in (WORKS, FLATTENED):
             notes.append("An HDR picture was already showing during the idle check.")
         if output and output["hdr10"] is False and state == "yes":

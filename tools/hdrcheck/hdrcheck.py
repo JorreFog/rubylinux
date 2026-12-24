@@ -90,6 +90,7 @@ def do_capture(args):
             label = ask_label()
             if label is None:
                 break
+            print("You picked %d: %s." % (label + 1, caplib.LABELS[label]))
             print("Start it on the handheld, full screen, and leave it showing.")
             if ask("Press Enter here straight after the HDR picture appears. ") is None:
                 break
@@ -97,6 +98,8 @@ def do_capture(args):
             time.sleep(args.settle)
             cap.playing(label)
             print("Done.")
+            if label < len(caplib.PATHS):
+                print("Press B on the handheld to leave the picture before you hold the next path.")
     if cap.lost:
         print("\nThe handheld was disconnected, so this report is not complete.")
     elif not cap.rounds:

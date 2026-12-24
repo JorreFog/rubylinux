@@ -30,14 +30,14 @@ BANK = "com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 
 
 def layer(name, dataspace=SRGB, route="DEVICE", transform=4, fmt="RGBA_8888_UBWC",
           frame=(0, 0, 1080, 1920), after=None, transfer=None, override="0x0", rotator="inl",
-          after_size=(1080, 1920)):
+          after_size=(1080, 1920), crop=(1920, 1080)):
     """`after` is the format printed for the rotator's output, if the rotator is used.
 
     `rotator` is "inl" (inline) or "off" (offline). For inline rotation the real driver may
     leave that buffer unset, which prints as 0 x 0 and RGBA_8888.
     """
     return dict(name=name, ds=dataspace, route=route, tr=transform, fmt=fmt, frame=frame,
-                after=after, override=override, rot=rotator, asize=after_size,
+                after=after, override=override, rot=rotator, asize=after_size, crop=crop,
                 transfer=transfer if transfer is not None else
                 {PQ: 16, HLG: 18}.get(dataspace, 13))
 
@@ -64,8 +64,8 @@ def _output_layer(i, x):
         "  - Output Layer 0xb40000712%03x(%s)\n" % (i, x["name"]) + region +
         "      forceClientComposition=false clearClientTarget=false displayFrame=[%d %d %d %d] "
         % x["frame"] +
-        "sourceCrop=[0.000000 0.000000 1920.000000 1080.000000] bufferTransform=%s (%d) "
-        % (turn, x["tr"]) +
+        "sourceCrop=[0.000000 0.000000 %.6f %.6f] bufferTransform=%s (%d) "
+        % (x["crop"] + (turn, x["tr"])) +
         "dataspace=%s (%d) whitePointNits=500.000000 dimmingRatio=1.000000 " % (
             NAMES[x["ds"]], x["ds"]) +
         "override buffer=%s override acquire fence=0x0 " % x["override"] +
