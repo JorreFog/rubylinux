@@ -11,15 +11,15 @@ to MediaCodec and the native presenter. Nothing uses it yet.
 ---
  .../binding/video/HdrPathController.java      | 145 ++++++++
  .../limelight/binding/video/HdrPresenter.java | 167 ++++++++++
- .../binding/video/PrerotatedHdr.java          | 310 ++++++++++++++++++
- .../binding/video/PrerotatedHdrConfig.java    |  92 ++++++
+ .../binding/video/PrerotatedHdr.java          | 315 ++++++++++++++++++
+ .../binding/video/PrerotatedHdrConfig.java    |  92 +++++
  .../limelight/binding/video/SkipCounter.java  |  31 ++
  .../preferences/PreferenceConfiguration.java  |  14 +
- app/src/main/res/values/strings.xml           |  24 ++
+ app/src/main/res/values/strings.xml           |  25 ++
  .../binding/video/HdrPathControllerTest.java  | 174 ++++++++++
  .../video/PrerotatedHdrConfigTest.java        |  91 +++++
  .../binding/video/SkipCounterTest.java        |  35 ++
- 10 files changed, 1083 insertions(+)
+ 10 files changed, 1089 insertions(+)
  create mode 100644 app/src/main/java/com/limelight/binding/video/HdrPathController.java
  create mode 100644 app/src/main/java/com/limelight/binding/video/HdrPresenter.java
  create mode 100644 app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
@@ -355,10 +355,10 @@ index 00000000..1e98284b
 +}
 diff --git a/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java b/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
 new file mode 100644
-index 00000000..8255dc7d
+index 00000000..85a52380
 --- /dev/null
 +++ b/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
-@@ -0,0 +1,310 @@
+@@ -0,0 +1,315 @@
 +package com.limelight.binding.video;
 +
 +import android.annotation.SuppressLint;
@@ -396,6 +396,9 @@ index 00000000..8255dc7d
 +    // How long the UI thread may wait for a frame in progress when the surface goes away. The
 +    // renderer holds its own reference to the surface, so being late is untidy but not a crash.
 +    private static final int UI_STOP_TIMEOUT_MS = 250;
++    // Above this, Android 13 may report the wrong deadline for a frame, because it drops whole
++    // refreshes from a delay that's longer than two of them. Balanced can't promise even motion then.
++    private static final float MAX_EVEN_REFRESH_RATE = 121;
 +    private static final long LOG_INTERVAL_MS = 10000;
 +    private static final long DISPLAY_CHECK_INTERVAL_MS = 1000;
 +
@@ -507,7 +510,9 @@ index 00000000..8255dc7d
 +            return activity.getString(R.string.perf_overlay_hdr_timing_no_times);
 +        }
 +        if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED) {
-+            return activity.getString(R.string.perf_overlay_hdr_timing_balanced, stats.targetRefreshes);
++            return activity.getString(UiHelper.getDisplay(activity).getRefreshRate() > MAX_EVEN_REFRESH_RATE ?
++                    R.string.perf_overlay_hdr_timing_balanced_fast : R.string.perf_overlay_hdr_timing_balanced,
++                    stats.targetRefreshes);
 +        }
 +        return activity.getString(R.string.perf_overlay_hdr_timing_lowest);
 +    }
@@ -858,10 +863,10 @@ index 8ed01e36..7282223b 100644
          config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
          config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
 diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
-index b20e8bee..3832006e 100644
+index b20e8bee..f3318307 100644
 --- a/app/src/main/res/values/strings.xml
 +++ b/app/src/main/res/values/strings.xml
-@@ -112,6 +112,21 @@
+@@ -112,6 +112,22 @@
      <string name="perf_overlay_hostprocessinglatency">Host processing latency min/max/average: %1$.1f/%2$.1f/%3$.1f ms</string>
      <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
      <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
@@ -878,12 +883,13 @@ index b20e8bee..3832006e 100644
 +    <string name="perf_overlay_hdr_timing">Pre-rotated HDR timing: %1$s</string>
 +    <string name="perf_overlay_hdr_timing_lowest">least delay, motion may be less even</string>
 +    <string name="perf_overlay_hdr_timing_balanced">even motion, each frame timed for refresh +%1$d</string>
++    <string name="perf_overlay_hdr_timing_balanced_fast">timed for refresh +%1$d, but motion may be uneven above 120 Hz</string>
 +    <string name="perf_overlay_hdr_timing_every_frame">every frame is shown, delay can build up</string>
 +    <string name="perf_overlay_hdr_timing_no_times">no present times on this device, so up to about 1 in 120 frames is skipped to limit delay</string>
      <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
  
      <!-- AppList activity -->
-@@ -248,6 +263,15 @@
+@@ -248,6 +264,15 @@
      <string name="summary_video_format">Newer codecs can lower video bandwidth requirements if your device supports them. Codec selections may be ignored if not supported by the host software or GPU.</string>
      <string name="title_enable_hdr">Enable HDR (Experimental)</string>
      <string name="summary_enable_hdr">Stream HDR when the game and PC GPU support it. HDR requires a GPU with HEVC Main 10 encoding support.</string>

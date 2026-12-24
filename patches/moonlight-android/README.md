@@ -58,10 +58,12 @@ If the system is already using the GPU to rotate the direct path, the real diffe
 | Frame pacing setting | On the pre-rotated path |
 |---|---|
 | Prefer lowest latency | Draws the newest frame and shows it as soon as possible, like upstream. The least delay, but when frames finish close to the screen's deadline, some are repeated and others dropped, so motion can be uneven. |
-| Balanced | Shows each frame a fixed number of refreshes after Moonlight releases it, picking the smallest number the GPU can reliably meet. It's meant to keep motion as even as on the direct path, for up to one extra refresh of delay (8.3 ms at 120 Hz, 16.7 ms at 60 Hz). |
+| Balanced | Shows each frame a fixed number of refreshes after Moonlight releases it, picking the smallest number that nearly every frame can make. It's meant to keep motion as even as on the direct path at up to 120 Hz, for at most one extra refresh of delay on average (8.3 ms at 120 Hz, 16.7 ms at 60 Hz). After a run of slow frames it can add one more refresh for a few seconds. |
 | Balanced with FPS limit, or Prefer smoothest video | Every frame is drawn, in order. Delay can build up after a hiccup and stay. |
 
-In a simulation of Android 13's rules at 120 fps on 120 Hz, with uneven frame arrival and a 2-4 ms draw time, Balanced added about 4 ms on average over the direct path and repeated no frames. Lowest latency added about 3 ms and repeated about 7% of refreshes, against 6% on the direct path. At an unlucky alignment both reach 23-25%. **These are simulated figures, not device measurements.**
+In a simulation of Android 13's rules at 120 fps on 120 Hz, with uneven frame arrival and a 2-4 ms draw time, Balanced added about 4 ms on average over the direct path and repeated no frames. With a 5-7 ms draw time it added about 6 ms and repeated up to 1.3% of refreshes. Lowest latency added about 3 ms and repeated about 7% of refreshes, against 6% on the direct path. At an unlucky alignment both reach 23-25%. **These are simulated figures, not device measurements.**
+
+Above 120 Hz, don't count on even motion with Balanced. Android 13 can report too short a deadline there, depending on how the device is set up. With LineageOS's display timing, the simulation repeated up to 24% of refreshes at 144 Hz and 25% at 165 Hz, against 0% and 12% on the direct path. The stats say so when it applies. Use 120 Hz or lower.
 
 Lowest latency and Balanced need the Vulkan extension `VK_GOOGLE_display_timing`, which Android offers when its display driver reports reliable timing. Without it, the app sends about one frame per refresh and leaves one refresh free about every 120 frames, so delay drains. After a hiccup that can take several seconds.
 
@@ -94,7 +96,7 @@ None of this can be tested without one:
 | What | Run |
 |---|---|
 | Path choice, giving up, settings and metadata | `./gradlew testNonRootDebugUnitTest` in the patched source. The build script does this too. |
-| Presenter threads, buffer return, crop, errors, shutdown | `app/src/main/jni/hdr-presenter/tests/run-host-tests.sh`. Uses a fake NDK and a fake renderer, and repeats under address and thread sanitizers. Needs `g++`. |
+| Presenter threads, buffer return, crop, errors, shutdown, and a simulation of frame timing | `app/src/main/jni/hdr-presenter/tests/run-host-tests.sh`. Uses a fake NDK and a fake renderer, and repeats under address and thread sanitizers. Needs `g++`. |
 
 ## How it fits together
 

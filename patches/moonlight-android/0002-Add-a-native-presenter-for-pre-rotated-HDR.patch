@@ -21,14 +21,14 @@ The tests build and run on a computer with a fake NDK and a fake renderer.
  .../main/jni/hdr-presenter/hdr_presenter.cpp  | 411 ++++++++++++++++
  .../main/jni/hdr-presenter/hdr_presenter.h    | 123 +++++
  app/src/main/jni/hdr-presenter/jni.cpp        | 133 +++++
- .../main/jni/hdr-presenter/present_timing.h   | 148 ++++++
+ .../main/jni/hdr-presenter/present_timing.h   | 153 ++++++
  .../tests/fake_ndk/android/hardware_buffer.h  |   7 +
  .../tests/fake_ndk/android/native_window.h    |   5 +
  .../tests/fake_ndk/media/NdkImageReader.h     |  21 +
  .../tests/hdr_presenter_test.cpp              | 465 ++++++++++++++++++
- .../tests/present_timing_test.cpp             | 239 +++++++++
+ .../tests/present_timing_test.cpp             | 324 ++++++++++++
  .../jni/hdr-presenter/tests/run-host-tests.sh |  25 +
- 14 files changed, 1669 insertions(+)
+ 14 files changed, 1759 insertions(+)
  create mode 100644 app/src/main/jni/hdr-presenter/.gitignore
  create mode 100644 app/src/main/jni/hdr-presenter/Android.mk
  create mode 100644 app/src/main/jni/hdr-presenter/frame_crop.h
@@ -848,15 +848,17 @@ index 00000000..9a47c432
 +}
 diff --git a/app/src/main/jni/hdr-presenter/present_timing.h b/app/src/main/jni/hdr-presenter/present_timing.h
 new file mode 100644
-index 00000000..67778698
+index 00000000..755180e7
 --- /dev/null
 +++ b/app/src/main/jni/hdr-presenter/present_timing.h
-@@ -0,0 +1,148 @@
+@@ -0,0 +1,153 @@
 +// Decides when frames should appear, for the modes that may drop frames. No Android dependencies,
 +// so tests/present_timing_test.cpp can run it against a simulated SurfaceFlinger.
 +//
 +// What Android 13's SurfaceFlinger does with a queue of frames at each refresh:
-+//  - A frame whose GPU work isn't finished normally stays queued, and so does everything behind it.
++//  - A frame whose GPU work isn't finished stays queued, and so does everything behind it. Devices can
++//    turn this off (debug.sf.latch_unsignaled, which LineageOS sets on these handhelds), and Android
++//    also makes an exception when nothing else on screen changes. The rules below don't need either.
 +//  - A frame with a present time that has passed replaces the one before it.
 +//  - A frame without a present time ("automatic") never replaces one. It waits for the next refresh.
 +//    At a frame rate close to the refresh rate, one hiccup then delays every later frame.
@@ -882,6 +884,9 @@ index 00000000..67778698
 +// GPU is done by then. This picks the smallest number that nearly every frame can make. Asking for
 +// "as soon as possible" instead would show some frames a refresh earlier than others whenever the
 +// GPU finishes close to the deadline, and each such change repeats one frame and drops another.
++//
++// Android reports the deadline wrongly when SurfaceFlinger's work takes two refreshes or more, which
++// can happen above 120 Hz. The target is then too early, and motion can be as uneven as that.
 +class RefreshTarget {
 +public:
 +    void setDisplay(const DisplayTiming &display) {
@@ -899,44 +904,44 @@ index 00000000..67778698
 +            return now; // not a stamp we understand, or an old frame: just let it be replaced
 +        }
 +
-+        const int64_t needed = elapsed + gpuNs + mDisplay.deadline;
++        // Android adds 1 ms of padding to the deadline. That can cost a whole refresh of delay, so
++        // leave it out: a frame that just misses is counted below.
++        const int64_t needed = elapsed + gpuNs + mDisplay.deadline - 1000000;
 +        if (mRefreshes == 0) {
-+            start(refreshesFor(needed));
++            start((int) std::min<int64_t>(kMaxRefreshes, (needed + period - 1) / period));
 +        }
 +        mFrames++;
-+        mLongest = std::max(mLongest, needed);
-+        if (needed > mRefreshes * period && ++mMissed > kMaxMissed) {
-+            start(mRefreshes + 1);
-+        }
-+        else if (mFrames >= kWindow) {
-+            // Only move closer if there's clearly room, or this would go back and forth
-+            start(std::min(mRefreshes, refreshesFor(mLongest + period / 8)));
++        mMissed += needed > mRefreshes * period;
++        mMissedIfCloser += needed > (mRefreshes - 1) * period;
++        if (mFrames == kWindow) {
++            // One refresh more than the typical frame needs is enough to absorb slow ones, unless
++            // there are a lot of those
++            const bool room = mMissedIfCloser > kWindow / 2 || mMissed > kWindow / 10;
++            start(mMissed > kTooMany && room ? mRefreshes + 1 :
++                  mMissedIfCloser <= kFew ? mRefreshes - 1 : mRefreshes);
 +        }
 +
-+        // Half a refresh early, so that rounding can't push a frame into the next one
-+        return refreshTime + mRefreshes * period - period / 2;
++        // Early enough that rounding can't push a frame into the next refresh. Not half a refresh:
++        // with a second screen running twice as fast, that's when SurfaceFlinger wakes up for it.
++        return refreshTime + mRefreshes * period - period / 4;
 +    }
 +
 +    int refreshes() const { return mRefreshes; }
 +
 +private:
-+    static constexpr int kWindow = 240;  // frames to look at before moving closer
-+    static constexpr int kMaxMissed = 2; // per window. More than that moves the target away.
++    static constexpr int kWindow = 120;
++    static constexpr int kTooMany = 2; // missed frames per window. More than this moves the target away
++    static constexpr int kFew = 1;     // and no more than this lets it come closer.
 +    static constexpr int kMaxRefreshes = 4;
 +
-+    int refreshesFor(int64_t ns) const {
-+        return (int) std::min<int64_t>(kMaxRefreshes, std::max<int64_t>(1, (ns + mDisplay.period - 1) / mDisplay.period));
-+    }
 +    void start(int refreshes) {
-+        mRefreshes = std::min(refreshes, kMaxRefreshes);
-+        mFrames = mMissed = 0;
-+        mLongest = 0;
++        mRefreshes = std::max(1, std::min(refreshes, kMaxRefreshes));
++        mFrames = mMissed = mMissedIfCloser = 0;
 +    }
 +
 +    DisplayTiming mDisplay;
 +    int mRefreshes = 0;
-+    int mFrames = 0, mMissed = 0;
-+    int64_t mLongest = 0;
++    int mFrames = 0, mMissed = 0, mMissedIfCloser = 0;
 +};
 +
 +// For when frames can't carry a present time, because VK_GOOGLE_display_timing is missing. The queue
@@ -1053,7 +1058,7 @@ index 00000000..1c352929
 +media_status_t AImage_getTimestamp(const AImage *, int64_t *);
 diff --git a/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp b/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp
 new file mode 100644
-index 00000000..70d2646d
+index 00000000..f47ee39c
 --- /dev/null
 +++ b/app/src/main/jni/hdr-presenter/tests/hdr_presenter_test.cpp
 @@ -0,0 +1,465 @@
@@ -1410,7 +1415,7 @@ index 00000000..70d2646d
 +    gReader->stamp = stamp;
 +    gReader->produce(0);
 +    CHECK(eventually([&] { return p->drawnOrFailed() == 1; }));
-+    CHECK(gDrawn[0].presentNs == stamp + period / 2); // due at the first refresh after the stamp
++    CHECK(gDrawn[0].presentNs == stamp + period * 3 / 4); // due at the first refresh after the stamp
 +    CHECK(p->stats().targetRefreshes == 1);
 +
 +    gReader->stamp = 0; // not a refresh time
@@ -1524,10 +1529,10 @@ index 00000000..70d2646d
 +}
 diff --git a/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp b/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp
 new file mode 100644
-index 00000000..ceee5814
+index 00000000..4c4469c0
 --- /dev/null
 +++ b/app/src/main/jni/hdr-presenter/tests/present_timing_test.cpp
-@@ -0,0 +1,239 @@
+@@ -0,0 +1,324 @@
 +// Runs the frame timing rules against a simulated SurfaceFlinger and compares them with upstream's
 +// direct path under the same rules. Virtual time, so it says nothing about a real device's numbers.
 +//
@@ -1566,23 +1571,34 @@ index 00000000..ceee5814
 +    int64_t periodAfter = 0;     // at kEvent, the refresh rate changes; the presenter hears 1 s later
 +    int64_t burst = 0, stall = 0; // at kEvent: frames held up, or refreshes missed
 +    double drift = 1;            // the screen's real period, compared with what it claims
++    int64_t work = 0;            // how long SurfaceFlinger wakes before a refresh; 0 = depends on phase
++    int slowEvery = 0;           // one frame in this many takes a refresh longer to draw
++    int hitches = 0;             // three slow frames in a row, this many times from kEvent on
++    bool wraps = false;          // the reported deadline is wrong, so even motion isn't promised
 +};
 +
 +struct Buffer { int64_t arrived; bool automatic; int64_t time, ready; };
 +struct Result { double age = 0, worst = 0, repeats = 0; };
 +
-+// phase: 0 to 7, moves SurfaceFlinger's and the app's wake-up times around within a refresh
++// Display.getPresentationDeadlineNanos(), from getDynamicDisplayInfo() and sfDurationToOffset()
++int64_t reportedDeadline(int64_t period, int64_t work) {
++    const int64_t offset = work < period ? period - work % period : -(work % period);
++    return period - offset + kMs;
++}
++
++// phase: 0 to 7, moves SurfaceFlinger's and the app's wake-up times around within a refresh. If the
++// former is fixed, it moves the arrival of frames instead.
 +Result run(const Scenario &s, int policy, int phase) {
 +    const int64_t kStep = 50000;
 +    double period = s.period * s.drift;
-+    int64_t work = kMs + s.period * phase / 8; // SurfaceFlinger wakes this long before a refresh
++    int64_t work = s.work ? s.work : kMs + s.period * phase / 8;
 +    const int64_t appWake = s.period * (phase * 3 % 8) / 8;
 +    int64_t reported = s.period;
 +
 +    RefreshTarget target;
 +    PresentPacer pacer;
 +    auto tell = [&] {
-+        const DisplayTiming d = {reported, work + kMs, isBalanced(policy) ? 0 : s.interval};
++        const DisplayTiming d = {reported, reportedDeadline(reported, work), isBalanced(policy) ? 0 : s.interval};
 +        target.setDisplay(d);
 +        pacer.setDisplay(d);
 +    };
@@ -1594,9 +1610,10 @@ index 00000000..ceee5814
 +    std::deque<Buffer> queue, mailbox;
 +    double refresh = period;          // the next refresh SurfaceFlinger will work on
 +    double grid = 0;                  // the refresh the app's next wake-up belongs to
-+    int64_t callbackDelay = 0, lastDueAt = 0, nextMade = 0, lastReady = 0, lastStamp = -kSec;
++    int64_t callbackDelay = 0, lastDueAt = 0, nextMade = s.work ? s.period * phase / 8 : 0, lastReady = 0, lastStamp = -kSec;
 +    bool changed = false, told = false;
-+    int refreshes = 0, shown = 0;
++    int refreshes = 0, shown = 0, drawn = 0;
++    int64_t lastGpu = 3 * kMs;
 +    double ageSum = 0, worst = 0;
 +    unsigned seed = 1;
 +    auto random = [&](int64_t max) -> int64_t {
@@ -1608,7 +1625,7 @@ index 00000000..ceee5814
 +        if (s.periodAfter && !changed && now >= kEvent) {
 +            changed = true;
 +            period = s.periodAfter * s.drift;
-+            work = kMs + s.periodAfter * phase / 8;
++            work = s.work ? s.work : kMs + s.periodAfter * phase / 8;
 +            // The app's wake-ups follow the same refreshes
 +            grid = refresh + period;
 +        }
@@ -1654,10 +1671,16 @@ index 00000000..ceee5814
 +                pacer.skipped();
 +                continue;
 +            }
-+            const int64_t gpu = direct ? kMs / 5 : s.gpu + random(s.gpuJitter); // direct: only a hand-off
++            drawn++;
++            const int64_t sinceEvent = now - kEvent;
++            const bool slow = (s.slowEvery && drawn % s.slowEvery == 0) ||
++                    (sinceEvent >= 0 && sinceEvent < s.hitches * kSec && sinceEvent % kSec < 3 * s.interval);
++            const int64_t gpu = direct ? kMs / 5 : // only a hand-off
++                    s.gpu + random(s.gpuJitter) + (slow ? s.period : 0);
 +            const int64_t ready = lastReady = std::max(lastReady, now) + gpu;
 +            const bool automatic = paced || policy == LowestAutomatic;
-+            const int64_t time = policy == Target ? target.presentTime(f.stamp, now, s.gpu + random(s.gpuJitter)) : f.stamp;
++            const int64_t time = policy == Target ? target.presentTime(f.stamp, now, lastGpu) : f.stamp;
++            lastGpu = gpu;
 +            mailbox.assign(1, {f.arrived, automatic, policy == BalancedTimes ? now : time, ready});
 +            if (paced) pacer.presented(now, f.released);
 +            if (queue.size() < 3) {
@@ -1710,10 +1733,60 @@ index 00000000..ceee5814
 +    }
 +    return sum;
 +}
++
++// Hitches move the target away by one refresh at most, and it comes back even if a slow frame still
++// turns up now and then
++void ratchet() {
++    for (int64_t period : {kHz120, kHz60}) {
++        RefreshTarget target;
++        target.setDisplay({period, period / 2, 0});
++        int frame = 0;
++        auto draw = [&](double needed) { // in refreshes, deadline included
++            const int64_t stamp = kSec + frame++ * period;
++            target.presentTime(stamp, stamp, (int64_t) (needed * period) - period / 2);
++        };
++        draw(0.6);
++        CHECK(target.refreshes() == 1);
++        for (int hitch = 0; hitch < 4; hitch++) {
++            for (int i = 0; i < 3; i++) draw(1.2 + hitch);
++            for (int i = 0; i < 1000; i++) {
++                draw(i % 200 == 199 ? 1.2 + hitch : 0.6);
++                CHECK(target.refreshes() <= 2);
++            }
++            CHECK(target.refreshes() == 1);
++        }
++        // But a lasting change does get what it needs, and is forgotten afterwards
++        for (int i = 0; i < 500; i++) draw(2.5);
++        CHECK(target.refreshes() == 3);
++        for (int i = 0; i < 500; i++) draw(0.6);
++        CHECK(target.refreshes() == 1);
++    }
++}
++
++// One screen at 60 Hz while SurfaceFlinger also wakes up for another at 120 Hz: a target close to
++// one of those extra wake-ups would be met at a different one each time
++void twoScreens() {
++    RefreshTarget target;
++    target.setDisplay({kHz60, 6 * kMs, 0});
++    int last = -1;
++    unsigned seed = 1;
++    auto noise = [&] { seed = seed * 1103515245 + 12345; return (int64_t) ((seed >> 8) % 40001) - 20000; };
++    for (int i = 0; i < 3600; i++) {
++        const int64_t grid = kSec + i * 2 * kHz120, stamp = grid + noise();
++        const int64_t time = target.presentTime(stamp, stamp + 4 * kMs, 3 * kMs);
++        int tick = 0;
++        while (time >= grid + tick * kHz120 + noise()) tick++;
++        CHECK(last < 0 || tick == last);
++        last = tick;
++    }
++}
 +}
 +
 +int main() {
++    ratchet();
++    twoScreens();
 +    const int64_t gpu = 2 * kMs, gpuJitter = 2 * kMs, jitter = 3 * kMs;
++    const int64_t work1 = 10500000, work2 = 15666666;
 +    const Scenario scenarios[] = {
 +        {"120 fps on 120 Hz", kHz120, kHz120, gpu, gpuJitter, 0},
 +        {"120 on 120, uneven arrival", kHz120, kHz120, gpu, gpuJitter, jitter},
@@ -1731,6 +1804,18 @@ index 00000000..ceee5814
 +        {"120 on 120, missed refreshes", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 60 * kMs},
 +        {"60 on 60, network hiccup", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 100 * kMs},
 +        {"60 on 60, missed refreshes", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 0, 100 * kMs},
++        // SurfaceFlinger's work time in the two vendor configurations found for this chip
++        {"120 on 120, SF 10.5 ms", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1, work1},
++        {"60 on 120, SF 10.5 ms", kHz120, kHz60, gpu, gpuJitter, jitter, 0, 0, 0, 1, work1},
++        {"60 on 60, SF 10.5 ms", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 0, 0, 1, work1},
++        {"120 on 120, SF 15.67 ms", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1, work2},
++        {"60 on 120, SF 15.67 ms", kHz120, kHz60, gpu, gpuJitter, jitter, 0, 0, 0, 1, work2},
++        {"60 on 60, SF 15.67 ms", kHz60, kHz60, gpu, gpuJitter, jitter, 0, 0, 0, 1, work2},
++        {"120 on 120, 1 slow frame in 200", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1, 0, 200},
++        {"120 on 120, after 3 hitches", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1, 0, 0, 3},
++        {"same, with 1 slow frame in 200", kHz120, kHz120, gpu, gpuJitter, jitter, 0, 0, 0, 1, 0, 200, 3},
++        {"144 on 144, SF 15.67 ms, wrong deadline", kSec / 144, kSec / 144, gpu, gpuJitter, jitter, 0, 0, 0, 1, work2, 0, 0, true},
++        {"165 on 165, SF 15.67 ms, wrong deadline", kSec / 165, kSec / 165, gpu, gpuJitter, jitter, 0, 0, 0, 1, work2, 0, 0, true},
 +    };
 +    printf("From 7 s after any event. Age: decoded to on screen, ms, average over 8 phases (worst frame).\n"
 +           "Repeats: refreshes that showed an old frame although a new one was due, average (worst phase).\n");
@@ -1748,7 +1833,12 @@ index 00000000..ceee5814
 +
 +        // Balanced: as even as upstream, for at most one more refresh of delay
 +        const Summary &balanced = results[UpstreamBalanced], &lowest = results[UpstreamLowest];
-+        CHECK(results[Target].worstRepeats <= balanced.worstRepeats + 0.2);
++        // A slow frame can't be hidden for less than that refresh, so it repeats once
++        const double rareSlow = s.slowEvery ? 100.0 / s.slowEvery + 0.1 : 0;
++        // RefreshTarget accepts 2 missed frames in 120 before it adds a refresh of delay. A long draw
++        // time can end up just inside that.
++        const double accepted = draw > 5 ? 100 * 2 / 120.0 : 0.2;
++        if (!s.wraps) CHECK(results[Target].worstRepeats <= balanced.worstRepeats + accepted + rareSlow);
 +        CHECK(results[Target].worstExtra <= period + 0.5);
 +        // Lowest latency: upstream's trade-off, plus the draw time
 +        CHECK(results[Times].age <= lowest.age + draw + 0.5);
