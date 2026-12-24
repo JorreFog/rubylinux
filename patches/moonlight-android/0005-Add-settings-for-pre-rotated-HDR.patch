@@ -1,0 +1,152 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:38:23 +0000
+Subject: [PATCH 5/6] Add settings for pre-rotated HDR
+
+Off by default, and only shown on Android 13 or later on arm64 when the screen
+reports HDR10.
+
+---
+ .../preferences/SeekBarPreference.java        | 12 ++++++-
+ .../limelight/preferences/StreamSettings.java | 27 ++++++++++++++++
+ app/src/main/res/xml/preferences.xml          | 31 +++++++++++++++++++
+ 3 files changed, 69 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/com/limelight/preferences/SeekBarPreference.java b/app/src/main/java/com/limelight/preferences/SeekBarPreference.java
+index 360ef29c..121c6f50 100644
+--- a/app/src/main/java/com/limelight/preferences/SeekBarPreference.java
++++ b/app/src/main/java/com/limelight/preferences/SeekBarPreference.java
+@@ -34,6 +34,7 @@ public class SeekBarPreference extends DialogPreference
+     private final int stepSize;
+     private final int keyStepSize;
+     private final int divisor;
++    private final String offText;
+     private int currentValue;
+ 
+     public SeekBarPreference(Context context, AttributeSet attrs) {
+@@ -65,6 +66,10 @@ public class SeekBarPreference extends DialogPreference
+         stepSize = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "step", 1);
+         divisor = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "divisor", 1);
+         keyStepSize = attrs.getAttributeIntValue(SEEKBAR_SCHEMA_URL, "keyStep", 0);
++
++        // Optional text to show in place of the number 0
++        int offTextId = attrs.getAttributeResourceValue(SEEKBAR_SCHEMA_URL, "offText", 0);
++        offText = offTextId == 0 ? null : context.getString(offTextId);
+     }
+ 
+     @Override
+@@ -86,7 +91,7 @@ public class SeekBarPreference extends DialogPreference
+         valueText.setGravity(Gravity.CENTER_HORIZONTAL);
+         valueText.setTextSize(32);
+         // Default text for value; hides bug where OnSeekBarChangeListener isn't called when opacity is 0%
+-        valueText.setText("0%");
++        valueText.setText(offText == null ? "0%" : offText);
+         params = new LinearLayout.LayoutParams(
+                 LinearLayout.LayoutParams.MATCH_PARENT,
+                 LinearLayout.LayoutParams.WRAP_CONTENT);
+@@ -107,6 +112,11 @@ public class SeekBarPreference extends DialogPreference
+                     return;
+                 }
+ 
++                if (value == 0 && offText != null) {
++                    valueText.setText(offText);
++                    return;
++                }
++
+                 String t;
+                 if (divisor != 1) {
+                     float floatValue = roundedValue / (float)divisor;
+diff --git a/app/src/main/java/com/limelight/preferences/StreamSettings.java b/app/src/main/java/com/limelight/preferences/StreamSettings.java
+index 53746ac2..78eee6ee 100644
+--- a/app/src/main/java/com/limelight/preferences/StreamSettings.java
++++ b/app/src/main/java/com/limelight/preferences/StreamSettings.java
+@@ -31,6 +31,7 @@ import com.limelight.LimeLog;
+ import com.limelight.PcView;
+ import com.limelight.R;
+ import com.limelight.binding.video.MediaCodecHelper;
++import com.limelight.binding.video.PrerotatedHdr;
+ import com.limelight.utils.Dialog;
+ import com.limelight.utils.UiHelper;
+ 
+@@ -270,6 +271,22 @@ public class StreamSettings extends Activity {
+             return view;
+         }
+ 
++        private static boolean displaySupportsHdr10(Display display) {
++            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
++                return false;
++            }
++
++            Display.HdrCapabilities hdrCaps = display.getHdrCapabilities();
++            if (hdrCaps != null) {
++                for (int hdrType : hdrCaps.getSupportedHdrTypes()) {
++                    if (hdrType == Display.HdrCapabilities.HDR_TYPE_HDR10) {
++                        return true;
++                    }
++                }
++            }
++            return false;
++        }
++
+         @Override
+         public void onCreate(Bundle savedInstanceState) {
+             super.onCreate(savedInstanceState);
+@@ -572,6 +589,16 @@ public class StreamSettings extends Activity {
+                 }
+             });
+ 
++            // This must come before the HDR preference is removed below, because these depend on it
++            if (!displaySupportsHdr10(display) || !PrerotatedHdr.isSupported()) {
++                LimeLog.info("Excluding pre-rotated HDR settings");
++                PreferenceCategory category =
++                        (PreferenceCategory) findPreference("category_advanced_settings");
++                category.removePreference(findPreference(PreferenceConfiguration.PREROTATED_HDR_WHITE_PREF_STRING));
++                category.removePreference(findPreference(PreferenceConfiguration.PREROTATED_HDR_PEAK_PREF_STRING));
++                category.removePreference(findPreference(PreferenceConfiguration.PREROTATED_HDR_PREF_STRING));
++            }
++
+             // Remove HDR preference for devices below Nougat
+             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                 LimeLog.info("Excluding HDR toggle based on OS");
+diff --git a/app/src/main/res/xml/preferences.xml b/app/src/main/res/xml/preferences.xml
+index 5b09082b..6535a743 100644
+--- a/app/src/main/res/xml/preferences.xml
++++ b/app/src/main/res/xml/preferences.xml
+@@ -253,6 +253,37 @@
+             android:title="@string/title_enable_hdr"
+             android:summary="@string/summary_enable_hdr"
+             android:defaultValue="false" />
++        <CheckBoxPreference
++            android:key="checkbox_prerotated_hdr"
++            android:dependency="checkbox_enable_hdr"
++            android:title="@string/title_prerotated_hdr"
++            android:summary="@string/summary_prerotated_hdr"
++            android:defaultValue="false" />
++        <com.limelight.preferences.SeekBarPreference
++            android:key="seekbar_prerotated_hdr_white"
++            android:dependency="checkbox_prerotated_hdr"
++            android:dialogMessage="@string/summary_prerotated_hdr_white"
++            seekbar:min="80"
++            seekbar:step="1"
++            seekbar:keyStep="5"
++            android:max="480"
++            android:defaultValue="203"
++            android:summary="@string/summary_prerotated_hdr_white"
++            android:text="@string/suffix_nits"
++            android:title="@string/title_prerotated_hdr_white" />
++        <com.limelight.preferences.SeekBarPreference
++            android:key="seekbar_prerotated_hdr_peak"
++            android:dependency="checkbox_prerotated_hdr"
++            android:dialogMessage="@string/summary_prerotated_hdr_peak"
++            seekbar:min="0"
++            seekbar:step="50"
++            seekbar:keyStep="50"
++            seekbar:offText="@string/prerotated_hdr_peak_off"
++            android:max="2000"
++            android:defaultValue="0"
++            android:summary="@string/summary_prerotated_hdr_peak"
++            android:text="@string/suffix_nits"
++            android:title="@string/title_prerotated_hdr_peak" />
+         <CheckBoxPreference
+             android:key="checkbox_full_range"
+             android:title="@string/title_full_range"

@@ -1,0 +1,214 @@
+SYNTHETIC: composed from source format strings, not captured from a device
+Build configuration: [sf PRESENT_TIME_OFFSET=0]
+
+Display identification data:
+Display 4630946441858561667 (HWC display 0): port=131 pnpId=QCM displayName="icna3520 amol"
+Display 4630946482288158084 (HWC display 1): port=132 pnpId=QCM displayName="ch13726a vide"
+
+Wide-Color information:
+Device has wide color built-in display: 1
+Device uses color management: 1
+DisplayColorSetting: Managed
+Display 4630946441858561667 color modes:
+    ColorMode::NATIVE (0)
+    ColorMode::SRGB (7)
+    ColorMode::DISPLAY_P3 (9)
+    Current color mode: ColorMode::DISPLAY_P3 (9)
+Display 4630946482288158084 color modes:
+    ColorMode::NATIVE (0)
+    ColorMode::SRGB (7)
+    ColorMode::DISPLAY_P3 (9)
+    Current color mode: ColorMode::DISPLAY_P3 (9)
+
+Visible layers (count = 9)
+Composition layers
+* Layer 0xb40000712000 (SurfaceView[com.limelight/com.limelight.Game](BLAST)#412)
+      isOpaque=true hasProtectedContent=false isColorspaceAgnostic=false dataspace=BT2020_PQ (163971072) hdr metadata types=3 dimming enabled=true 
+* Layer 0xb40000712001 (com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88)
+      isOpaque=true hasProtectedContent=false isColorspaceAgnostic=false dataspace=V0_SRGB (142671872) hdr metadata types=3 dimming enabled=true 
+* Layer 0xb40000712000 (com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88)
+      isOpaque=true hasProtectedContent=false isColorspaceAgnostic=false dataspace=V0_SRGB (142671872) hdr metadata types=3 dimming enabled=true 
+Displays (2 entries)
+Display 4630946441858561667 (internal, primary, "Built-in Screen")
+   deviceProductInfo={name="a1b2c3d4SECRET", manufacturerPnpId=QCM, productId=1, manufactureYear=1990, relativeAddress=[]}
+   powerMode=On
+
+Display 4630946482288158084 (internal, "Built-in Screen")
+   deviceProductInfo={name="a1b2c3d4SECRET", manufacturerPnpId=QCM, productId=1, manufactureYear=1990, relativeAddress=[]}
+   powerMode=On
+
+Display 4630946441858561667 (physical, "Built-in Screen")
+   Composition Display State:
+   isEnabled=true isSecure=true usesDeviceComposition=true 
+   usesClientComposition=true flipClientTarget=false reusedClientComposition=false 
+   layerFilter={layerStack=0 toInternalDisplay=true }
+   transform (ROT_90) (ROTATE TRANSLATE)
+   needsFiltering=false 
+   colorMode=DISPLAY_P3 (9) renderIntent=COLORIMETRIC (0) dataspace=DISPLAY_P3 (143261696) targetDataspace=UNKNOWN (0) 
+   displayBrightnessNits=-1.000000 sdrWhitePointNits=-1.000000 
+
+   Composition Display Color State:
+   HWC Support: wideColorGamut=true hdr10plus=false hdr10=true hlg=true dv=false metadata=7 
+
+   Composition RenderSurface State:
+   size=[1080 1920] ANativeWindow=0xb400 (format 1) flips=5 
+
+   2 Layers
+  - Output Layer 0xb40000712000(SurfaceView[com.limelight/com.limelight.Game](BLAST)#412)
+        Region visibleRegion (this=0xb4000071, count=1)
+    [  0,   0, 1080, 1920]
+      forceClientComposition=false clearClientTarget=false displayFrame=[0 0 1080 1920] sourceCrop=[0.000000 0.000000 1920.000000 1080.000000] bufferTransform=ROT_90 (4) dataspace=BT2020_PQ (163971072) whitePointNits=500.000000 dimmingRatio=1.000000 override buffer=0x0 override acquire fence=0x0 override display frame=[0 0 -1 -1] override dataspace=UNKNOWN (0) 
+      hwc: layer=0x0820 composition=CLIENT (1) 
+  - Output Layer 0xb40000712001(com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88)
+        Region visibleRegion (this=0xb4000071, count=1)
+    [  0,   0, 1080, 1920]
+      forceClientComposition=false clearClientTarget=false displayFrame=[0 0 1080 1920] sourceCrop=[0.000000 0.000000 1920.000000 1080.000000] bufferTransform=ROT_90 (4) dataspace=V0_SRGB (142671872) whitePointNits=500.000000 dimmingRatio=1.000000 override buffer=0x0 override acquire fence=0x0 override display frame=[0 0 -1 -1] override dataspace=UNKNOWN (0) 
+      hwc: layer=0x0821 composition=CLIENT (1) 
+
+Display 4630946482288158084 (physical, "Built-in Screen")
+   Composition Display State:
+   isEnabled=true isSecure=true usesDeviceComposition=true 
+   usesClientComposition=false flipClientTarget=false reusedClientComposition=false 
+   layerFilter={layerStack=0 toInternalDisplay=true }
+   transform (ROT_90) (ROTATE TRANSLATE)
+   needsFiltering=false 
+   colorMode=DISPLAY_P3 (9) renderIntent=COLORIMETRIC (0) dataspace=DISPLAY_P3 (143261696) targetDataspace=UNKNOWN (0) 
+   displayBrightnessNits=-1.000000 sdrWhitePointNits=-1.000000 
+
+   Composition Display Color State:
+   HWC Support: wideColorGamut=true hdr10plus=false hdr10=true hlg=true dv=false metadata=7 
+
+   Composition RenderSurface State:
+   size=[1080 1240] ANativeWindow=0xb400 (format 1) flips=5 
+
+   1 Layers
+  - Output Layer 0xb40000712000(com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88)
+        Region visibleRegion (this=0xb4000071, count=1)
+    [  0,   0, 1080, 1920]
+      forceClientComposition=false clearClientTarget=false displayFrame=[0 0 1080 1240] sourceCrop=[0.000000 0.000000 1920.000000 1080.000000] bufferTransform=ROT_90 (4) dataspace=V0_SRGB (142671872) whitePointNits=500.000000 dimmingRatio=1.000000 override buffer=0x0 override acquire fence=0x0 override display frame=[0 0 -1 -1] override dataspace=UNKNOWN (0) 
+      hwc: layer=0x0820 composition=DEVICE (2) 
+
+Display 9223372036854775809 (virtual, "Anna Andersson TV")
+   Composition Display State:
+   isEnabled=true isSecure=false 
+   0 Layers
+
+SurfaceFlinger global state:
+Display 4630946441858561667 (active) HWC layers:
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Layer name
+           Z | 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ SurfaceView[com.limelight/com.limelight.Game](BLAST)#412
+  rel      0 |            1 |     CLIENT |     ROT_90 |    0    0 1080 1920 |    0.0    0.0 1920.0 1080.0 |                                              [*]
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
+  rel      1 |            1 |     CLIENT |     ROT_90 |    0    0 1080 1920 |    0.0    0.0 1920.0 1080.0 |                                              [*]
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+Display 4630946482288158084 (active) HWC layers:
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ Layer name
+           Z | 
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+ com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
+  rel      0 |            1 |     DEVICE |     ROT_90 |    0    0 1080 1240 |    0.0    0.0 1920.0 1080.0 |                                              [*]
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
+h/w composer state:
+  h/w composer enabled
+
+------------HWC----------------
+HWC2 display_id: 0
+layer:   32 name:                                             SurfaceView[com.limelight/com.limelight.Game](BLAST)#412 z: 0 composition: Device/Client alpha: 255 format:   Y_CBCR_420_TP10_UBWC dataspace:0x09c60000 transform: 90/0/0 buffer_id: 0x5f0000 secure: 0
+layer:   33 name:         com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88 z: 1 composition: Device/Client alpha: 255 format:         RGBA_8888_UBWC dataspace:0x08810000 transform: 90/0/0 buffer_id: 0x5f0001 secure: 0
+
+---------client target---------
+format: RGBA_8888_UBWC dataspace:0x088a0000  buffer_id: 0x5fff secure: 0
+
+----------Color Modes---------
+color modes supported: 
+mode: 0 RIs { 0 dynamic_range [ 0 ] } 
+mode: 9 RIs { 0 dynamic_range [ 0 1 ] } 
+current mode: 9
+current render_intent: 0
+current dynamic_range: HDR
+current transform: 
+  1.00   0.00   0.00   0.00 
+
+------------SDM----------------
+device type:0 DrawMethod: 0
+state: 1 vsync on: 1 max. mixer stages: 11
+num configs: 2 active config index: 1
+Display Attributes:
+ Mode:Command Primary:true DynFPS:false
+ HDR Panel:true QSync:false DynBitclk:false
+ Left Split:1080 Right Split:0
+ PartialUpdate:false
+ FPS min:120 max:120 cur:120 TransferTime: 0us MaxBrightness:3413
+ Display WxH: 1080x1920 MixerWxH: 1080x1920 DPI: 369.3x369.8 LM_Split: false
+Current Color Mode: gamut 1 gamma 1 intent 0 Dynamice_range SDR
+
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+| Idx |   Comp Type   |   Split   | Pipe |    W x H    |          Format          |  Src Rect (L T R B) |  Dst Rect (L T R B) |  Z | Pipe Flags | Deci(HxV) | CS | Rng | Tr |
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+|   2 |    GPU_TARGET |    Pipe-1 |   70 | 1080 x 1920 |           RGBA_8888_UBWC |    0    0 1080 1920 |    0    0 1080 1920 |  0 | 0x00000000 |   0 x   0 |  1 |   1 | 13 |
+AynToneMapper: hdr lut enabled for Anna Andersson com.secretbank.wallet nits 420
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+
+
+------------HWC----------------
+HWC2 display_id: 1
+layer:   32 name:         com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88 z: 0 composition: Device/Device alpha: 255 format:         RGBA_8888_UBWC dataspace:0x08810000 transform: 90/0/0 buffer_id: 0x5f0000 secure: 0
+
+----------Color Modes---------
+color modes supported: 
+mode: 0 RIs { 0 dynamic_range [ 0 ] } 
+mode: 9 RIs { 0 dynamic_range [ 0 1 ] } 
+current mode: 9
+current render_intent: 0
+current dynamic_range: SDR
+current transform: 
+  1.00   0.00   0.00   0.00 
+
+------------SDM----------------
+device type:0 DrawMethod: 0
+state: 1 vsync on: 1 max. mixer stages: 11
+num configs: 2 active config index: 1
+Display Attributes:
+ Mode:Command Primary:true DynFPS:false
+ HDR Panel:false QSync:false DynBitclk:false
+ Left Split:1080 Right Split:0
+ PartialUpdate:false
+ FPS min:120 max:120 cur:120 TransferTime: 0us MaxBrightness:3413
+ Display WxH: 1080x1240 MixerWxH: 1080x1240 DPI: 369.3x369.8 LM_Split: false
+Current Color Mode: gamut 1 gamma 1 intent 0 Dynamice_range SDR
+
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+| Idx |   Comp Type   |   Split   | Pipe |    W x H    |          Format          |  Src Rect (L T R B) |  Dst Rect (L T R B) |  Z | Pipe Flags | Deci(HxV) | CS | Rng | Tr |
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+|   0 |           SDE |    Pipe-1 |   60 | 1920 x 1080 |           RGBA_8888_UBWC |    0    0 1920 1080 |    0    0 1080 1240 |  0 | 0x00000004 |   0 x   0 |  1 |   2 | 13 |
+AynToneMapper: hdr lut enabled for Anna Andersson com.secretbank.wallet nits 420
+|-----|---------------|-----------|------|-------------|--------------------------|---------------------|---------------------|----|------------|-----------|----|-----|----|
+
+
+GraphicBufferAllocator buffers:
+0xb400: 100 KiB | com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
++ BufferStateLayer (SurfaceView[com.limelight/com.limelight.Game](BLAST)#412) uid=10231
+  Region VisibleRegion (this=0 count=1)
+      layerStack=   0, z=        1, pos=(0,0), size=(1920,1080), crop=[0], isProtected=0, dataspace=BT2020 SMPTE 2084 Limited range, defaultPixelFormat=RGBA_1010102, tr=[1.00]
+      parent=HDR com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
+      zOrderRelativeOf=none
+      activeBuffer=[1920x1080:1920,Unknown 0x7fa30c04], tr=[0] queued-frames=0 metadata={ownerUID:10231, owner:com.secretbank.wallet},
++ BufferStateLayer (com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88) uid=10231
+  Region VisibleRegion (this=0 count=1)
+      layerStack=   0, z=        1, pos=(0,0), size=(1920,1080), crop=[0], isProtected=0, dataspace=BT709 sRGB Full range, defaultPixelFormat=RGBA_8888, tr=[1.00]
+      parent=HDR com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
+      zOrderRelativeOf=none
+      activeBuffer=[1920x1080:1920,Unknown 0x7fa30c04], tr=[0] queued-frames=0 metadata={ownerUID:10231, owner:com.secretbank.wallet},
++ BufferStateLayer (com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88) uid=10231
+  Region VisibleRegion (this=0 count=1)
+      layerStack=   0, z=        1, pos=(0,0), size=(1920,1080), crop=[0], isProtected=0, dataspace=BT709 sRGB Full range, defaultPixelFormat=RGBA_8888, tr=[1.00]
+      parent=HDR com.secretbank.wallet/com.secretbank.wallet.Main (Anna Andersson HDR z: 9 composition: x)#88
+      zOrderRelativeOf=none
+      activeBuffer=[1920x1080:1920,Unknown 0x7fa30c04], tr=[0] queued-frames=0 metadata={ownerUID:10231, owner:com.secretbank.wallet},

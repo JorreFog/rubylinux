@@ -1,0 +1,1225 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:38:23 +0000
+Subject: [PATCH 3/6] Add the pre-rotated HDR video path
+
+HdrPathController decides which path to use and when to give up.
+PrerotatedHdrConfig maps settings and host metadata to renderer values. Both
+are free of Android dependencies and unit tested. PrerotatedHdr connects them
+to MediaCodec and the native presenter. Nothing uses it yet.
+
+---
+ .../binding/video/HdrPathController.java      | 145 ++++++++
+ .../limelight/binding/video/HdrPresenter.java | 167 ++++++++++
+ .../binding/video/PrerotatedHdr.java          | 315 ++++++++++++++++++
+ .../binding/video/PrerotatedHdrConfig.java    |  92 +++++
+ .../limelight/binding/video/SkipCounter.java  |  31 ++
+ .../preferences/PreferenceConfiguration.java  |  14 +
+ app/src/main/res/values/strings.xml           |  25 ++
+ .../binding/video/HdrPathControllerTest.java  | 174 ++++++++++
+ .../video/PrerotatedHdrConfigTest.java        |  91 +++++
+ .../binding/video/SkipCounterTest.java        |  35 ++
+ 10 files changed, 1089 insertions(+)
+ create mode 100644 app/src/main/java/com/limelight/binding/video/HdrPathController.java
+ create mode 100644 app/src/main/java/com/limelight/binding/video/HdrPresenter.java
+ create mode 100644 app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
+ create mode 100644 app/src/main/java/com/limelight/binding/video/PrerotatedHdrConfig.java
+ create mode 100644 app/src/main/java/com/limelight/binding/video/SkipCounter.java
+ create mode 100644 app/src/test/java/com/limelight/binding/video/HdrPathControllerTest.java
+ create mode 100644 app/src/test/java/com/limelight/binding/video/PrerotatedHdrConfigTest.java
+ create mode 100644 app/src/test/java/com/limelight/binding/video/SkipCounterTest.java
+
+diff --git a/app/src/main/java/com/limelight/binding/video/HdrPathController.java b/app/src/main/java/com/limelight/binding/video/HdrPathController.java
+new file mode 100644
+index 00000000..009c596e
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/HdrPathController.java
+@@ -0,0 +1,145 @@
++package com.limelight.binding.video;
++
++/**
++ * Decides whether frames should go straight from the decoder to the screen (upstream behaviour) or
++ * through the pre-rotated HDR renderer, and when to give up on the latter.
++ *
++ * This only makes decisions. Switching paths needs a decoder restart, which
++ * MediaCodecDecoderRenderer does through its usual codec recovery. There are no Android
++ * dependencies here, so this can be unit tested on a computer.
++ */
++class HdrPathController {
++    enum Path { DIRECT, PREROTATED }
++
++    // Same values as MediaFormat.COLOR_TRANSFER_ST2084 and "key not present"
++    static final int TRANSFER_UNKNOWN = 0;
++    static final int TRANSFER_PQ = 6;
++
++    // Give up after switching to the renderer this many times without it showing much
++    static final int MAX_SHORT_RUNS = 4;
++    static final int SHORT_RUN_FRAMES = 30;
++
++    // Give up when the decoder produces this many frames, over at least this long, and none of
++    // them reach the screen
++    static final int STALL_FRAMES = 60;
++    static final long STALL_MS = 2000;
++
++    private boolean hostHdr;
++    private int pendingTransfer = TRANSFER_UNKNOWN;
++    private int transfer = TRANSFER_UNKNOWN;
++    private Path activePath = Path.DIRECT;
++    private String failure;
++
++    private int shortRuns;
++    private long drawnThisRun;
++    private int framesSinceProgress;
++    private long lastProgressMs;
++
++    /** The host switched HDR on or off. */
++    synchronized void onHostHdrMode(boolean enabled) {
++        if (hostHdr != enabled) {
++            // What the decoder said before the switch is out of date. Trust the host until the
++            // decoder reports a format again.
++            transfer = pendingTransfer = TRANSFER_UNKNOWN;
++        }
++        hostHdr = enabled;
++    }
++
++    /**
++     * The decoder reported a new output format. It describes the next frame, so it doesn't count
++     * until that frame arrives. Decoders may report several in a row before the first frame.
++     */
++    synchronized void onOutputFormat(int colorTransfer) {
++        pendingTransfer = colorTransfer;
++    }
++
++    /**
++     * The decoder produced a frame.
++     *
++     * @param drawnFrames frames the renderer has shown since it was started, ignored on the direct path
++     * @return true if this call made the controller give up on the renderer
++     */
++    synchronized boolean onFrameDecoded(long nowMs, long drawnFrames) {
++        transfer = pendingTransfer;
++
++        if (activePath != Path.PREROTATED || failure != null) {
++            return false;
++        }
++
++        if (drawnFrames != drawnThisRun || framesSinceProgress == 0) {
++            drawnThisRun = drawnFrames;
++            lastProgressMs = nowMs;
++            framesSinceProgress = 1;
++            return false;
++        }
++
++        framesSinceProgress++;
++        if (framesSinceProgress > STALL_FRAMES && nowMs - lastProgressMs >= STALL_MS) {
++            return fail("frames stopped reaching the screen");
++        }
++        return false;
++    }
++
++    /** Give up on the renderer until the stream ends. Returns false if it already had. */
++    synchronized boolean fail(String reason) {
++        if (failure != null) {
++            return false;
++        }
++        failure = reason;
++        return true;
++    }
++
++    /**
++     * The decoder has been configured for this path.
++     *
++     * @return true if this call made the controller give up on the renderer
++     */
++    synchronized boolean onPathActive(Path path) {
++        boolean gaveUp = false;
++        if (activePath == Path.PREROTATED && path == Path.DIRECT && failure == null) {
++            shortRuns = drawnThisRun < SHORT_RUN_FRAMES ? shortRuns + 1 : 0;
++            if (shortRuns >= MAX_SHORT_RUNS) {
++                gaveUp = fail("the stream kept switching between HDR and SDR");
++            }
++        }
++        if (activePath != path) {
++            drawnThisRun = 0;
++        }
++        activePath = path;
++        framesSinceProgress = 0;
++        return gaveUp;
++    }
++
++    synchronized Path desiredPath() {
++        return failure == null && streamIsHdr() ? Path.PREROTATED : Path.DIRECT;
++    }
++
++    synchronized Path activePath() {
++        return activePath;
++    }
++
++    synchronized boolean needsSwitch() {
++        return desiredPath() != activePath;
++    }
++
++    /**
++     * True if the frame that was just decoded must not go to the renderer. It assumes PQ, so an SDR
++     * frame would come out far too bright. The direct path shows any frame correctly.
++     */
++    synchronized boolean shouldDiscardFrame() {
++        return activePath == Path.PREROTATED && !streamIsHdr();
++    }
++
++    /**
++     * The host says when it switches, and the decoder says what's really in the video. Both have to
++     * agree, but not every decoder reports a transfer function.
++     */
++    synchronized boolean streamIsHdr() {
++        return hostHdr && (transfer == TRANSFER_UNKNOWN || transfer == TRANSFER_PQ);
++    }
++
++    /** Null unless the renderer has been given up on. */
++    synchronized String failure() {
++        return failure;
++    }
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/HdrPresenter.java b/app/src/main/java/com/limelight/binding/video/HdrPresenter.java
+new file mode 100644
+index 00000000..1e98284b
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/HdrPresenter.java
+@@ -0,0 +1,167 @@
++package com.limelight.binding.video;
++
++import android.view.Display;
++import android.view.Surface;
++
++/**
++ * Java side of the native pre-rotated HDR presenter. See jni/hdr-presenter/hdr_presenter.h.
++ *
++ * Callers must serialise start(), stop() and close(), and must not use an object after close().
++ */
++class HdrPresenter {
++    private static Boolean libraryLoaded;
++
++    private final long handle;
++    private final Surface decoderSurface;
++    private boolean started;
++
++    static synchronized boolean loadLibrary() {
++        if (libraryLoaded == null) {
++            try {
++                System.loadLibrary("hdrpresenter");
++                libraryLoaded = true;
++            } catch (UnsatisfiedLinkError e) {
++                libraryLoaded = false;
++            }
++        }
++        return libraryLoaded;
++    }
++
++    /** Throws IllegalStateException if the image queue can't be created. */
++    HdrPresenter(int width, int height, PrerotatedHdrConfig config) {
++        handle = nativeCreate(width, height, config.balanced, !config.lowLatency);
++        decoderSurface = nativeGetDecoderSurface(handle);
++        if (decoderSurface == null) {
++            // MediaCodec would take null to mean that no frames should be shown at all
++            nativeDestroy(handle);
++            throw new IllegalStateException("no surface for the decoder");
++        }
++    }
++
++    /** Where MediaCodec should render. */
++    Surface getDecoderSurface() {
++        return decoderSurface;
++    }
++
++    boolean isStarted() {
++        return started;
++    }
++
++    /**
++     * Takes over the screen's surface. No other producer may be connected to it.
++     * Throws IllegalStateException if the renderer can't run, with the surface free again.
++     */
++    void start(Surface screen, PrerotatedHdrConfig config) {
++        nativeStart(handle, screen, config.lowLatency, config.whiteNits, config.peakNits,
++                config.metadataMaxNits, config.metadataMinNits);
++        started = true;
++    }
++
++    void setConfig(PrerotatedHdrConfig config) {
++        nativeSetConfig(handle, config.lowLatency, config.whiteNits, config.peakNits,
++                config.metadataMaxNits, config.metadataMinNits);
++    }
++
++    /** The crop's right and bottom are exclusive. All zero means the decoder didn't say. */
++    void setSource(int cropLeft, int cropTop, int cropRight, int cropBottom,
++                   int streamWidth, int streamHeight, boolean fullRange) {
++        nativeSetSource(handle, cropLeft, cropTop, cropRight, cropBottom, streamWidth, streamHeight, fullRange);
++    }
++
++    /** The modes that may drop frames time them by this. Call again when the display changes. */
++    void setDisplay(Display display, int streamFps) {
++        float hz = display.getRefreshRate();
++        if (hz >= 1) {
++            nativeSetDisplay(handle, (long) (1e9 / hz), display.getPresentationDeadlineNanos(),
++                    streamFps > 0 ? 1000000000L / streamFps : 0);
++        }
++    }
++
++    /** Releases the screen's surface. With a negative timeout, it is free when this returns. */
++    boolean stop(int timeoutMs) {
++        return nativeStop(handle, timeoutMs);
++    }
++
++    /** The decoder must have stopped using getDecoderSurface(). */
++    void close() {
++        nativeDestroy(handle);
++        decoderSurface.release();
++    }
++
++    /** Frames drawn so far, or -1 if the renderer failed. Cheap enough to call for every frame. */
++    long drawnOrFailed() {
++        return nativeDrawnOrFailed(handle);
++    }
++
++    String getFailure() {
++        return nativeGetFailure(handle);
++    }
++
++    Stats getStats() {
++        return new Stats(nativeGetStats(handle));
++    }
++
++    /** Totals since the presenter was created, plus the current state of the output. */
++    static class Stats {
++        final long drawn, skipped, cpuUs, wallUs, gpuUs, gpuSamples;
++        final int width, height, transform, dataspace;
++        final boolean tenBit, prerotated;
++        /** Android can't replace queued frames here, so the presenter limits the queue itself. */
++        final boolean pacing;
++        /** Balanced: refreshes between Moonlight releasing a frame and its turn on screen, or 0. */
++        final int targetRefreshes;
++
++        Stats(long[] v) {
++            drawn = v[0];
++            skipped = v[1];
++            cpuUs = v[2];
++            wallUs = v[3];
++            gpuUs = v[4];
++            gpuSamples = v[5];
++            width = (int) v[6];
++            height = (int) v[7];
++            transform = (int) v[8];
++            dataspace = (int) v[9];
++            tenBit = v[10] != 0;
++            prerotated = v[11] != 0;
++            pacing = v[12] != 0;
++            targetRefreshes = (int) v[13];
++        }
++
++        /** Average milliseconds per drawn frame since an earlier snapshot, or since the start if null. */
++        float cpuMsSince(Stats earlier) {
++            return averageMs(cpuUs, drawn, earlier == null ? 0 : earlier.cpuUs, earlier == null ? 0 : earlier.drawn);
++        }
++
++        float wallMsSince(Stats earlier) {
++            return averageMs(wallUs, drawn, earlier == null ? 0 : earlier.wallUs, earlier == null ? 0 : earlier.drawn);
++        }
++
++        /** Negative if the GPU doesn't report timings. */
++        float gpuMsSince(Stats earlier) {
++            if (gpuSamples == 0) {
++                return -1;
++            }
++            return averageMs(gpuUs, gpuSamples, earlier == null ? 0 : earlier.gpuUs, earlier == null ? 0 : earlier.gpuSamples);
++        }
++
++        private static float averageMs(long us, long count, long earlierUs, long earlierCount) {
++            return count > earlierCount ? (us - earlierUs) / 1000f / (count - earlierCount) : 0;
++        }
++    }
++
++    private static native long nativeCreate(int width, int height, boolean balanced, boolean everyFrame);
++    private static native Surface nativeGetDecoderSurface(long handle);
++    private static native void nativeStart(long handle, Surface screen, boolean lowLatency, float whiteNits,
++                                           float peakNits, float metadataMaxNits, float metadataMinNits);
++    private static native void nativeSetConfig(long handle, boolean lowLatency, float whiteNits,
++                                               float peakNits, float metadataMaxNits, float metadataMinNits);
++    private static native void nativeSetSource(long handle, int cropLeft, int cropTop, int cropRight, int cropBottom,
++                                               int streamWidth, int streamHeight, boolean fullRange);
++    private static native void nativeSetDisplay(long handle, long periodNs, long deadlineNs, long frameIntervalNs);
++    private static native boolean nativeStop(long handle, int timeoutMs);
++    private static native void nativeDestroy(long handle);
++    private static native long nativeDrawnOrFailed(long handle);
++    private static native String nativeGetFailure(long handle);
++    private static native long[] nativeGetStats(long handle);
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java b/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
+new file mode 100644
+index 00000000..85a52380
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/PrerotatedHdr.java
+@@ -0,0 +1,315 @@
++package com.limelight.binding.video;
++
++import android.annotation.SuppressLint;
++import android.app.Activity;
++import android.media.MediaCodec;
++import android.media.MediaFormat;
++import android.os.Build;
++import android.os.Process;
++import android.os.SystemClock;
++import android.view.Surface;
++import android.widget.Toast;
++
++import com.limelight.LimeLog;
++import com.limelight.R;
++import com.limelight.preferences.PreferenceConfiguration;
++import com.limelight.utils.UiHelper;
++
++import java.util.Arrays;
++import java.util.Locale;
++
++/**
++ * Optional second video path for screens where HDR gets lost while the system rotates the picture.
++ * The decoder renders into an image queue, and a native renderer draws each frame, already rotated,
++ * as BT.2020 PQ into the SurfaceView's surface.
++ *
++ * MediaCodecDecoderRenderer only has one of these when the user turned the setting on. The decoder
++ * always starts on the direct path. It moves here through a codec restart once the host says HDR is
++ * on, and back when HDR goes off or anything here fails.
++ *
++ * Threads: configureDecoder(), onDecoderDetached() and close() run while nothing else uses the
++ * decoder. The other methods may overlap with stopPresenting(), which comes from the UI thread.
++ */
++@SuppressLint({"NewApi", "InlinedApi"}) // Never created unless isSupported(), which needs Android 13
++public class PrerotatedHdr {
++    // How long the UI thread may wait for a frame in progress when the surface goes away. The
++    // renderer holds its own reference to the surface, so being late is untidy but not a crash.
++    private static final int UI_STOP_TIMEOUT_MS = 250;
++    // Above this, Android 13 may report the wrong deadline for a frame, because it drops whole
++    // refreshes from a delay that's longer than two of them. Balanced can't promise even motion then.
++    private static final float MAX_EVEN_REFRESH_RATE = 121;
++    private static final long LOG_INTERVAL_MS = 10000;
++    private static final long DISPLAY_CHECK_INTERVAL_MS = 1000;
++
++    private final Activity activity;
++    private final PreferenceConfiguration prefs;
++    private final HdrPathController controller;
++    private final int streamWidth, streamHeight, streamFps;
++
++    private volatile HdrPresenter presenter;
++    private HdrPresenter detachedPresenter;
++    private volatile boolean stopping;
++
++    private HdrPresenter.Stats lastOverlayStats, lastLogStats;
++    private long lastOverlaySkipped;
++    private long lastLogTimeMs;
++    private long lastDisplayCheckMs;
++
++    // Counts frames the image queue replaced before the presenter could see them. Null in modes
++    // where the queue replaces nothing.
++    private volatile SkipCounter skipCounter;
++
++    /** Whether this device and this build can use the setting at all. */
++    public static boolean isSupported() {
++        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
++                Process.is64Bit() &&
++                Arrays.asList(Build.SUPPORTED_64_BIT_ABIS).contains("arm64-v8a") &&
++                HdrPresenter.loadLibrary();
++    }
++
++    /** Only for 10-bit streams. An 8-bit stream can't be HDR. */
++    PrerotatedHdr(Activity activity, PreferenceConfiguration prefs, int streamWidth, int streamHeight,
++                  int streamFps) {
++        this.activity = activity;
++        this.prefs = prefs;
++        this.controller = new HdrPathController();
++        this.streamWidth = streamWidth;
++        this.streamHeight = streamHeight;
++        this.streamFps = streamFps;
++    }
++
++    void onHostHdrMode(boolean enabled) {
++        controller.onHostHdrMode(enabled);
++    }
++
++    /** True if the decoder has to be restarted to end up on the right path. */
++    boolean needsSwitch() {
++        HdrPresenter p = presenter;
++        if (p != null && p.drawnOrFailed() < 0) {
++            reportFailure(controller.fail(p.getFailure()));
++        }
++        return !stopping && controller.needsSwitch();
++    }
++
++    void onOutputFormat(MediaFormat format) {
++        controller.onOutputFormat(format.getInteger(MediaFormat.KEY_COLOR_TRANSFER, HdrPathController.TRANSFER_UNKNOWN));
++
++        HdrPresenter p = presenter;
++        if (p != null) {
++            int cropRight = format.getInteger(MediaFormat.KEY_CROP_RIGHT, -1) + 1; // inclusive in MediaFormat
++            int cropBottom = format.getInteger(MediaFormat.KEY_CROP_BOTTOM, -1) + 1;
++            int range = format.getInteger(MediaFormat.KEY_COLOR_RANGE, 0);
++            p.setSource(format.getInteger(MediaFormat.KEY_CROP_LEFT, 0), format.getInteger(MediaFormat.KEY_CROP_TOP, 0),
++                    cropRight, cropBottom, streamWidth, streamHeight,
++                    range != 0 ? range == MediaFormat.COLOR_RANGE_FULL : prefs.fullRange);
++        }
++    }
++
++    /** Call for every decoded frame. Returns true if it must be dropped instead of rendered. */
++    boolean onFrameDecoded() {
++        HdrPresenter p = presenter;
++        long now = SystemClock.uptimeMillis();
++        reportFailure(controller.onFrameDecoded(now, p == null ? 0 : p.drawnOrFailed()));
++
++        if (p != null && now - lastDisplayCheckMs >= DISPLAY_CHECK_INTERVAL_MS) {
++            // The refresh rate can change during a stream
++            p.setDisplay(UiHelper.getDisplay(activity), streamFps);
++            lastDisplayCheckMs = now;
++        }
++
++        if (p != null && now - lastLogTimeMs >= LOG_INTERVAL_MS) {
++            HdrPresenter.Stats stats = p.getStats();
++            if (lastLogStats != null || stats.drawn > 0) {
++                LimeLog.info("Pre-rotated HDR: " + describeOutput(stats) + String.format((Locale) null,
++                        ", timing: %s, drawn %d, skipped %d, until handed to Android: CPU %.2f ms, with waiting %.2f ms, GPU %.2f ms",
++                        describeTiming(stats),
++                        stats.drawn, skipped(stats), stats.cpuMsSince(lastLogStats),
++                        stats.wallMsSince(lastLogStats), stats.gpuMsSince(lastLogStats)));
++                lastLogStats = stats;
++                lastLogTimeMs = now;
++            }
++        }
++
++        return controller.shouldDiscardFrame();
++    }
++
++    /** Call just before a decoded frame is released for rendering. */
++    void onFrameReleased() {
++        SkipCounter counter = skipCounter;
++        if (counter != null) {
++            counter.onReleased();
++        }
++    }
++
++    private String describeTiming(HdrPresenter.Stats stats) {
++        if (!PrerotatedHdrConfig.isLowLatency(prefs.framePacing)) {
++            return activity.getString(R.string.perf_overlay_hdr_timing_every_frame);
++        }
++        if (stats.pacing) {
++            return activity.getString(R.string.perf_overlay_hdr_timing_no_times);
++        }
++        if (prefs.framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED) {
++            return activity.getString(UiHelper.getDisplay(activity).getRefreshRate() > MAX_EVEN_REFRESH_RATE ?
++                    R.string.perf_overlay_hdr_timing_balanced_fast : R.string.perf_overlay_hdr_timing_balanced,
++                    stats.targetRefreshes);
++        }
++        return activity.getString(R.string.perf_overlay_hdr_timing_lowest);
++    }
++
++    private long skipped(HdrPresenter.Stats stats) {
++        SkipCounter counter = skipCounter;
++        return counter == null ? stats.skipped : counter.update(stats.drawn, stats.skipped);
++    }
++
++    /**
++     * Configures a stopped decoder for the pre-rotated path, if that's the path to use.
++     *
++     * @param allowed false to force the direct path for now
++     * @return false if the caller should configure the decoder for the screen's surface as usual.
++     *         The surface is free by then.
++     */
++    boolean configureDecoder(MediaCodec decoder, MediaFormat format, Surface screen, byte[] hostMetadata, boolean allowed) {
++        if (!allowed || stopping || controller.desiredPath() == HdrPathController.Path.DIRECT) {
++            useDirectPath(format);
++            return false;
++        }
++
++        PrerotatedHdrConfig config = new PrerotatedHdrConfig(prefs.prerotatedHdrWhiteNits,
++                prefs.prerotatedHdrPeakNits, prefs.framePacing, hostMetadata);
++        HdrPresenter p = presenter;
++        try {
++            if (p == null) {
++                p = new HdrPresenter(streamWidth, streamHeight, config);
++                presenter = p;
++                skipCounter = config.lowLatency ? new SkipCounter() : null;
++                lastOverlayStats = lastLogStats = null;
++                lastOverlaySkipped = 0;
++                lastLogTimeMs = lastDisplayCheckMs = 0;
++            }
++
++            // The decoder may only skip frames in modes that don't promise to show them all
++            format.setInteger(MediaFormat.KEY_ALLOW_FRAME_DROP, config.lowLatency ? 1 : 0);
++
++            // The renderer needs the screen's surface to itself. Stopping a decoder disconnects it
++            // on Android 13, but configuring it for another surface first doesn't rely on that. It
++            // also means that the screen is left alone if the decoder rejects this format.
++            decoder.configure(format, p.getDecoderSurface(), null, 0);
++
++            if (!p.isStarted()) {
++                p.setSource(0, 0, 0, 0, streamWidth, streamHeight, prefs.fullRange);
++                p.setDisplay(UiHelper.getDisplay(activity), streamFps);
++                p.start(screen, config);
++                LimeLog.info("Pre-rotated HDR started: white " + config.whiteNits + " nits, peak " +
++                        config.peakNits + " nits, low latency " + config.lowLatency);
++            }
++            else {
++                p.setConfig(config);
++            }
++        } catch (IllegalArgumentException | IllegalStateException e) {
++            LimeLog.warning("Pre-rotated HDR failed to start: " + e);
++            reportFailure(controller.fail(e.getMessage()));
++            useDirectPath(format);
++            // The decoder may already be configured. If it's beyond repair, this throws and the
++            // usual codec recovery carries on, on the direct path.
++            decoder.reset();
++            return false;
++        }
++
++        controller.onPathActive(HdrPathController.Path.PREROTATED);
++        return true;
++    }
++
++    private synchronized void useDirectPath(MediaFormat format) {
++        if (presenter != null) {
++            // Frees the screen's surface. The image queue has to outlive the decoder's use of it.
++            presenter.stop(-1);
++            detachedPresenter = presenter;
++            presenter = null;
++            format.removeKey(MediaFormat.KEY_ALLOW_FRAME_DROP);
++        }
++        reportFailure(controller.onPathActive(HdrPathController.Path.DIRECT));
++    }
++
++    /** Call once the decoder has been configured for the screen's surface, or released. */
++    synchronized void onDecoderDetached() {
++        if (detachedPresenter != null) {
++            detachedPresenter.close();
++            detachedPresenter = null;
++        }
++    }
++
++    /** The surface is going away or the stream is ending. Called from any thread, more than once. */
++    synchronized void stopPresenting() {
++        stopping = true;
++        if (presenter != null && !presenter.stop(UI_STOP_TIMEOUT_MS)) {
++            LimeLog.warning("Pre-rotated HDR is still busy with a frame");
++        }
++    }
++
++    /** Call after the decoder has been released and its threads have ended. */
++    synchronized void close() {
++        stopping = true;
++        onDecoderDetached();
++        if (presenter != null) {
++            presenter.close();
++            presenter = null;
++        }
++    }
++
++    private void reportFailure(boolean justFailed) {
++        // Failures while stopping are just the surface going away
++        if (!justFailed || stopping) {
++            return;
++        }
++        LimeLog.warning("Pre-rotated HDR is off for the rest of this stream: " + controller.failure());
++        activity.runOnUiThread(() ->
++                Toast.makeText(activity, R.string.prerotated_hdr_failed, Toast.LENGTH_LONG).show());
++    }
++
++    private static String describeOutput(HdrPresenter.Stats stats) {
++        return stats.width + "x" + stats.height + ", transform " + stats.transform + ", pre-rotated " + stats.prerotated +
++                ", 10-bit " + stats.tenBit + ", dataspace 0x" + Integer.toHexString(stats.dataspace);
++    }
++
++    void appendStats(StringBuilder sb) {
++        HdrPresenter p = presenter;
++        String failure = controller.failure();
++        if (failure != null) {
++            sb.append('\n').append(activity.getString(R.string.perf_overlay_hdr_path_failed, failure));
++            return;
++        }
++        if (p == null || controller.activePath() != HdrPathController.Path.PREROTATED) {
++            sb.append('\n').append(activity.getString(R.string.perf_overlay_hdr_path_direct));
++            return;
++        }
++
++        HdrPresenter.Stats stats = p.getStats();
++        int degrees = PrerotatedHdrConfig.degreesForTransform(stats.transform);
++        String rotation;
++        if (stats.drawn == 0) {
++            rotation = activity.getString(R.string.perf_overlay_hdr_rotation_waiting);
++        }
++        else if (stats.prerotated && degrees > 0) {
++            rotation = activity.getString(R.string.perf_overlay_hdr_rotation_done, degrees);
++        }
++        else if (degrees == 0) {
++            rotation = activity.getString(R.string.perf_overlay_hdr_rotation_not_needed);
++        }
++        else {
++            rotation = activity.getString(R.string.perf_overlay_hdr_rotation_failed);
++        }
++        sb.append('\n').append(activity.getString(R.string.perf_overlay_hdr_path_prerotated,
++                rotation, stats.width, stats.height, stats.tenBit ? 10 : 8,
++                activity.getString(stats.drawn == 0 || stats.dataspace == PrerotatedHdrConfig.DATASPACE_BT2020_PQ ?
++                        R.string.perf_overlay_hdr_tagged : R.string.perf_overlay_hdr_not_tagged)));
++        long skipped = skipped(stats);
++        float gpuMs = stats.gpuMsSince(lastOverlayStats);
++        String gpu = gpuMs < 0 ? "?" : String.format(Locale.getDefault(), "%.2f", gpuMs);
++        sb.append('\n').append(activity.getString(R.string.perf_overlay_hdr_added_time,
++                stats.cpuMsSince(lastOverlayStats), stats.wallMsSince(lastOverlayStats), gpu,
++                skipped - lastOverlaySkipped));
++        sb.append('\n').append(activity.getString(R.string.perf_overlay_hdr_timing, describeTiming(stats)));
++        lastOverlayStats = stats;
++        lastOverlaySkipped = skipped;
++    }
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/PrerotatedHdrConfig.java b/app/src/main/java/com/limelight/binding/video/PrerotatedHdrConfig.java
+new file mode 100644
+index 00000000..8804bbb3
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/PrerotatedHdrConfig.java
+@@ -0,0 +1,92 @@
++package com.limelight.binding.video;
++
++import com.limelight.preferences.PreferenceConfiguration;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++
++/**
++ * Turns settings and the host's HDR metadata into what the pre-rotated HDR renderer expects.
++ * There are no Android dependencies here, so this can be unit tested on a computer.
++ */
++class PrerotatedHdrConfig {
++    // ITU-R BT.2408 reference white, which is where normal white sits in the incoming video
++    static final float REFERENCE_WHITE_NITS = 203;
++
++    // ADATASPACE_BT2020_PQ. The screen's surface has to report this back, or it isn't HDR.
++    static final int DATASPACE_BT2020_PQ = 163971072;
++
++    private static final float MIN_WHITE_NITS = 80;
++    private static final float MAX_WHITE_NITS = 480;
++    private static final float PQ_MAX_NITS = 10000;
++
++    // Offsets into SS_HDR_METADATA, which is made of little-endian 16-bit values
++    private static final int METADATA_MAX_LUMINANCE = 16; // 1 nit units
++    private static final int METADATA_MIN_LUMINANCE = 18; // 0.0001 nit units
++
++    final float whiteNits;
++    final float peakNits;        // 0 = highlights pass through
++    final float metadataMaxNits; // 0 = unknown
++    final float metadataMinNits;
++
++    /**
++     * True for modes that favour delay over showing every frame. "Balanced" counts too: the
++     * Choreographer already releases at most one frame per refresh, so a queue behind it would only
++     * turn a single late frame into lasting delay.
++     */
++    final boolean lowLatency;
++
++    /** Within the low latency modes: keep motion even, at the cost of up to a refresh of delay. */
++    final boolean balanced;
++
++    PrerotatedHdrConfig(int whiteSetting, int peakSetting, int framePacing, byte[] hostMetadata) {
++        whiteNits = Math.max(MIN_WHITE_NITS, Math.min(MAX_WHITE_NITS, whiteSetting));
++
++        // A peak at or near normal white would flatten the highlights this is meant to show
++        peakNits = peakSetting <= 0 ? 0 :
++                Math.min(PQ_MAX_NITS, Math.max(peakSetting, whiteNits * 1.5f));
++
++        lowLatency = isLowLatency(framePacing);
++        balanced = framePacing == PreferenceConfiguration.FRAME_PACING_BALANCED;
++
++        float maxNits = 0;
++        float minNits = 0;
++        if (hostMetadata != null && hostMetadata.length >= METADATA_MIN_LUMINANCE + 2) {
++            ByteBuffer metadata = ByteBuffer.wrap(hostMetadata).order(ByteOrder.LITTLE_ENDIAN);
++            maxNits = metadata.getShort(METADATA_MAX_LUMINANCE) & 0xFFFF;
++            minNits = (metadata.getShort(METADATA_MIN_LUMINANCE) & 0xFFFF) / 10000f;
++        }
++        if (maxNits > 0) {
++            // The renderer scales the whole picture with normal white, then rolls off to the peak
++            float scale = whiteNits / REFERENCE_WHITE_NITS;
++            maxNits = Math.min(PQ_MAX_NITS, maxNits * scale);
++            minNits *= scale;
++            if (peakNits > 0) {
++                maxNits = Math.min(maxNits, peakNits);
++            }
++        }
++        metadataMaxNits = maxNits;
++        metadataMinNits = maxNits > minNits ? minNits : 0;
++    }
++
++    static boolean isLowLatency(int framePacing) {
++        return framePacing != PreferenceConfiguration.FRAME_PACING_CAP_FPS &&
++                framePacing != PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS;
++    }
++
++    /** Clockwise degrees for a VkSurfaceTransformFlagBitsKHR value, or -1 for mirrored ones. */
++    static int degreesForTransform(int transform) {
++        switch (transform) {
++            case 0x1:
++                return 0;
++            case 0x2:
++                return 90;
++            case 0x4:
++                return 180;
++            case 0x8:
++                return 270;
++            default:
++                return -1;
++        }
++    }
++}
+diff --git a/app/src/main/java/com/limelight/binding/video/SkipCounter.java b/app/src/main/java/com/limelight/binding/video/SkipCounter.java
+new file mode 100644
+index 00000000..e26bd806
+--- /dev/null
++++ b/app/src/main/java/com/limelight/binding/video/SkipCounter.java
+@@ -0,0 +1,31 @@
++package com.limelight.binding.video;
++
++/**
++ * Counts frames that were released for rendering but never drawn.
++ *
++ * In the low-latency modes, the image queue replaces a waiting frame with a newer one without
++ * telling anyone, so the only way to see it is to compare both ends. A few frames are always on
++ * their way, and those aren't skipped yet. The count therefore trails the truth by up to
++ * MAX_IN_FLIGHT over the whole stream, but never runs ahead of it.
++ */
++class SkipCounter {
++    // One waiting in the decoder, one in the image queue and one being drawn
++    static final int MAX_IN_FLIGHT = 3;
++
++    private long released;
++    private long skipped;
++
++    synchronized void onReleased() {
++        released++;
++    }
++
++    /**
++     * @param drawn frames drawn so far
++     * @param seenSkipped frames the presenter itself knows it skipped
++     * @return frames skipped so far. Never goes down.
++     */
++    synchronized long update(long drawn, long seenSkipped) {
++        skipped = Math.max(skipped, Math.max(seenSkipped, released - drawn - MAX_IN_FLIGHT));
++        return skipped;
++    }
++}
+diff --git a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+index 8ed01e36..7282223b 100644
+--- a/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
++++ b/app/src/main/java/com/limelight/preferences/PreferenceConfiguration.java
+@@ -7,6 +7,7 @@ import android.os.Build;
+ import android.preference.PreferenceManager;
+ import android.view.Display;
+ 
++import com.limelight.binding.video.PrerotatedHdr;
+ import com.limelight.nvstream.jni.MoonBridge;
+ 
+ public class PreferenceConfiguration {
+@@ -47,6 +48,9 @@ public class PreferenceConfiguration {
+     private static final String SHOW_GUIDE_BUTTON_PREF_STRING = "checkbox_show_guide_button";
+     private static final String LEGACY_DISABLE_FRAME_DROP_PREF_STRING = "checkbox_disable_frame_drop";
+     private static final String ENABLE_HDR_PREF_STRING = "checkbox_enable_hdr";
++    static final String PREROTATED_HDR_PREF_STRING = "checkbox_prerotated_hdr";
++    static final String PREROTATED_HDR_WHITE_PREF_STRING = "seekbar_prerotated_hdr_white";
++    static final String PREROTATED_HDR_PEAK_PREF_STRING = "seekbar_prerotated_hdr_peak";
+     private static final String ENABLE_PIP_PREF_STRING = "checkbox_enable_pip";
+     private static final String ENABLE_PERF_OVERLAY_STRING = "checkbox_enable_perf_overlay";
+     private static final String BIND_ALL_USB_STRING = "checkbox_usb_bind_all";
+@@ -86,6 +90,9 @@ public class PreferenceConfiguration {
+     private static final boolean ONLY_L3_R3_DEFAULT = false;
+     private static final boolean SHOW_GUIDE_BUTTON_DEFAULT = true;
+     private static final boolean DEFAULT_ENABLE_HDR = false;
++    private static final boolean DEFAULT_PREROTATED_HDR = false;
++    private static final int DEFAULT_PREROTATED_HDR_WHITE = 203; // unchanged
++    private static final int DEFAULT_PREROTATED_HDR_PEAK = 0; // off
+     private static final boolean DEFAULT_ENABLE_PIP = false;
+     private static final boolean DEFAULT_ENABLE_PERF_OVERLAY = false;
+     private static final boolean DEFAULT_BIND_ALL_USB = false;
+@@ -127,6 +134,8 @@ public class PreferenceConfiguration {
+     public FormatOption videoFormat;
+     public int deadzonePercentage;
+     public int oscOpacity;
++    public boolean enablePrerotatedHdr;
++    public int prerotatedHdrWhiteNits, prerotatedHdrPeakNits;
+     public boolean stretchVideo, enableSops, playHostAudio, disableWarnings;
+     public String language;
+     public boolean smallIconMode, multiController, usbDriver, flipFaceButtons;
+@@ -582,6 +591,11 @@ public class PreferenceConfiguration {
+         config.onlyL3R3 = prefs.getBoolean(ONLY_L3_R3_PREF_STRING, ONLY_L3_R3_DEFAULT);
+         config.showGuideButton = prefs.getBoolean(SHOW_GUIDE_BUTTON_PREF_STRING, SHOW_GUIDE_BUTTON_DEFAULT);
+         config.enableHdr = prefs.getBoolean(ENABLE_HDR_PREF_STRING, DEFAULT_ENABLE_HDR) && !isShieldAtvFirmwareWithBrokenHdr();
++        // The checkbox may have been carried over from another device, so check support here too
++        config.enablePrerotatedHdr = config.enableHdr &&
++                prefs.getBoolean(PREROTATED_HDR_PREF_STRING, DEFAULT_PREROTATED_HDR) && PrerotatedHdr.isSupported();
++        config.prerotatedHdrWhiteNits = prefs.getInt(PREROTATED_HDR_WHITE_PREF_STRING, DEFAULT_PREROTATED_HDR_WHITE);
++        config.prerotatedHdrPeakNits = prefs.getInt(PREROTATED_HDR_PEAK_PREF_STRING, DEFAULT_PREROTATED_HDR_PEAK);
+         config.enablePip = prefs.getBoolean(ENABLE_PIP_PREF_STRING, DEFAULT_ENABLE_PIP);
+         config.enablePerfOverlay = prefs.getBoolean(ENABLE_PERF_OVERLAY_STRING, DEFAULT_ENABLE_PERF_OVERLAY);
+         config.bindAllUsb = prefs.getBoolean(BIND_ALL_USB_STRING, DEFAULT_BIND_ALL_USB);
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index b20e8bee..f3318307 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -112,6 +112,22 @@
+     <string name="perf_overlay_hostprocessinglatency">Host processing latency min/max/average: %1$.1f/%2$.1f/%3$.1f ms</string>
+     <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
+     <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
++    <string name="perf_overlay_hdr_path_direct">HDR path: normal (waiting for an HDR picture from the PC)</string>
++    <string name="perf_overlay_hdr_path_failed">HDR path: normal, because pre-rotated HDR failed: %1$s</string>
++    <string name="perf_overlay_hdr_path_prerotated">HDR path: pre-rotated renderer, %1$s, %2$dx%3$d, %4$d-bit, %5$s</string>
++    <string name="perf_overlay_hdr_tagged">marked as HDR10</string>
++    <string name="perf_overlay_hdr_not_tagged">NOT marked as HDR</string>
++    <string name="perf_overlay_hdr_rotation_waiting">waiting for the first frame</string>
++    <string name="perf_overlay_hdr_rotation_done">rotated %1$d° in advance</string>
++    <string name="perf_overlay_hdr_rotation_not_needed">NOT rotated (Android says the screen isn\'t turned)</string>
++    <string name="perf_overlay_hdr_rotation_failed">NOT rotated</string>
++    <string name="perf_overlay_hdr_added_time">Pre-rotated HDR, decoder to Android: %2$.2f ms per frame (CPU work %1$.2f ms). GPU work: %3$s ms. The wait for the screen isn\'t included. Frames skipped: %4$d</string>
++    <string name="perf_overlay_hdr_timing">Pre-rotated HDR timing: %1$s</string>
++    <string name="perf_overlay_hdr_timing_lowest">least delay, motion may be less even</string>
++    <string name="perf_overlay_hdr_timing_balanced">even motion, each frame timed for refresh +%1$d</string>
++    <string name="perf_overlay_hdr_timing_balanced_fast">timed for refresh +%1$d, but motion may be uneven above 120 Hz</string>
++    <string name="perf_overlay_hdr_timing_every_frame">every frame is shown, delay can build up</string>
++    <string name="perf_overlay_hdr_timing_no_times">no present times on this device, so up to about 1 in 120 frames is skipped to limit delay</string>
+     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
+ 
+     <!-- AppList activity -->
+@@ -248,6 +264,15 @@
+     <string name="summary_video_format">Newer codecs can lower video bandwidth requirements if your device supports them. Codec selections may be ignored if not supported by the host software or GPU.</string>
+     <string name="title_enable_hdr">Enable HDR (Experimental)</string>
+     <string name="summary_enable_hdr">Stream HDR when the game and PC GPU support it. HDR requires a GPU with HEVC Main 10 encoding support.</string>
++    <string name="title_prerotated_hdr">Pre-rotated HDR (experimental)</string>
++    <string name="summary_prerotated_hdr">Only for when normal HDR looks washed out or no brighter than SDR. Rotates the picture before it reaches the screen, which adds some delay to every frame.</string>
++    <string name="title_prerotated_hdr_white">Pre-rotated HDR: normal white brightness</string>
++    <string name="summary_prerotated_hdr_white">How bright ordinary white should be. 203 nits leaves the picture unchanged. A lower or higher value dims or brightens the whole picture, highlights included.</string>
++    <string name="title_prerotated_hdr_peak">Pre-rotated HDR: peak brightness</string>
++    <string name="summary_prerotated_hdr_peak">Set this near your screen\'s real peak if bright areas lose detail. Highlights are then eased off to fit below it. When off, highlights pass through unchanged.</string>
++    <string name="prerotated_hdr_peak_off">Off</string>
++    <string name="suffix_nits">nits</string>
++    <string name="prerotated_hdr_failed">Pre-rotated HDR stopped working, so this stream is using normal HDR. The performance stats show the reason.</string>
+     <string name="title_full_range">Force full range video (Experimental)</string>
+     <string name="summary_full_range">This will cause loss of detail in light and dark areas if your device doesn\'t properly display full range video content.</string>
+     <string name="title_enable_perf_overlay">Show performance stats while streaming</string>
+diff --git a/app/src/test/java/com/limelight/binding/video/HdrPathControllerTest.java b/app/src/test/java/com/limelight/binding/video/HdrPathControllerTest.java
+new file mode 100644
+index 00000000..43b2b453
+--- /dev/null
++++ b/app/src/test/java/com/limelight/binding/video/HdrPathControllerTest.java
+@@ -0,0 +1,174 @@
++package com.limelight.binding.video;
++
++import static com.limelight.binding.video.HdrPathController.Path.DIRECT;
++import static com.limelight.binding.video.HdrPathController.Path.PREROTATED;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotNull;
++import static org.junit.Assert.assertNull;
++import static org.junit.Assert.assertTrue;
++
++import org.junit.Test;
++
++public class HdrPathControllerTest {
++    private static final int SDR_VIDEO = 3; // MediaFormat.COLOR_TRANSFER_SDR_VIDEO
++    private static final int PQ = 6; // MediaFormat.COLOR_TRANSFER_ST2084
++    private static final int HLG = 7; // MediaFormat.COLOR_TRANSFER_HLG
++
++    private final HdrPathController c = new HdrPathController();
++
++    private void start() {
++        c.onHostHdrMode(true);
++        assertFalse(c.onPathActive(PREROTATED));
++    }
++
++    @Test
++    public void startsDirectAndFollowsTheHost() {
++        assertEquals(DIRECT, c.desiredPath());
++        assertFalse(c.needsSwitch());
++
++        c.onHostHdrMode(true);
++        assertTrue(c.needsSwitch());
++        c.onPathActive(PREROTATED);
++        assertFalse(c.needsSwitch());
++
++        c.onHostHdrMode(false);
++        assertTrue(c.needsSwitch());
++        assertEquals(DIRECT, c.desiredPath());
++    }
++
++    @Test
++    public void sdrFramesNeverReachTheRenderer() {
++        start();
++        c.onOutputFormat(SDR_VIDEO);
++        assertFalse("a format only counts once its frame arrives", c.shouldDiscardFrame());
++        c.onFrameDecoded(0, 0);
++        assertTrue(c.shouldDiscardFrame());
++        assertTrue(c.needsSwitch());
++
++        c.onPathActive(DIRECT);
++        assertFalse("the direct path shows anything", c.shouldDiscardFrame());
++
++        // The video itself becomes HDR later
++        c.onOutputFormat(PQ);
++        c.onFrameDecoded(10, 0);
++        assertEquals(PREROTATED, c.desiredPath());
++    }
++
++    @Test
++    public void framesAreDiscardedAsSoonAsTheHostLeavesHdr() {
++        start();
++        c.onHostHdrMode(false);
++        assertTrue(c.shouldDiscardFrame());
++    }
++
++    @Test
++    public void onlyTheLastFormatBeforeAFrameCounts() {
++        start();
++        c.onOutputFormat(SDR_VIDEO);
++        c.onOutputFormat(PQ);
++        c.onFrameDecoded(0, 0);
++        assertFalse(c.needsSwitch());
++    }
++
++    @Test
++    public void hlgAndUnknownTransfers() {
++        start();
++        c.onOutputFormat(HLG);
++        c.onFrameDecoded(0, 0);
++        assertEquals(DIRECT, c.desiredPath());
++        c.onOutputFormat(HdrPathController.TRANSFER_UNKNOWN);
++        c.onFrameDecoded(0, 0);
++        assertEquals(PREROTATED, c.desiredPath());
++    }
++
++    @Test
++    public void hostSwitchForgetsTheOldTransfer() {
++        c.onOutputFormat(SDR_VIDEO);
++        c.onFrameDecoded(0, 0);
++        c.onHostHdrMode(true);
++        assertEquals(PREROTATED, c.desiredPath());
++
++        // New metadata without a mode change isn't a switch
++        c.onOutputFormat(SDR_VIDEO);
++        c.onFrameDecoded(0, 0);
++        c.onHostHdrMode(true);
++        assertEquals(DIRECT, c.desiredPath());
++    }
++
++    @Test
++    public void failureIsFinalAndReportedOnce() {
++        start();
++        assertTrue(c.fail("first"));
++        assertFalse(c.fail("second"));
++        assertEquals("first", c.failure());
++        assertEquals(DIRECT, c.desiredPath());
++        c.onPathActive(DIRECT);
++        c.onHostHdrMode(false);
++        c.onHostHdrMode(true);
++        assertFalse(c.needsSwitch());
++    }
++
++    @Test
++    public void stallNeedsBothFramesAndTime() {
++        start();
++        // Lots of frames in a short time
++        for (int i = 0; i < 200; i++) {
++            assertFalse(c.onFrameDecoded(i, 0));
++        }
++        assertTrue(c.onFrameDecoded(HdrPathController.STALL_MS, 0));
++        assertNotNull(c.failure());
++        assertFalse("reported once", c.onFrameDecoded(HdrPathController.STALL_MS * 2, 0));
++    }
++
++    @Test
++    public void aQuietStreamIsNotAStall() {
++        start();
++        // One frame a second: the time passes, but there's hardly anything to draw
++        for (int i = 0; i < HdrPathController.STALL_FRAMES / 2; i++) {
++            assertFalse(c.onFrameDecoded(i * 1000L, 0));
++        }
++        // Drawing resets both counts
++        assertFalse(c.onFrameDecoded(100000, 1));
++        for (int i = 0; i < 100; i++) {
++            assertFalse(c.onFrameDecoded(100000 + i, 1));
++        }
++        assertNull(c.failure());
++    }
++
++    @Test
++    public void aRestartRestartsTheStallClock() {
++        start();
++        for (int i = 0; i < 100; i++) {
++            c.onFrameDecoded(i, 5);
++        }
++        c.onPathActive(PREROTATED);
++        assertFalse(c.onFrameDecoded(60000, 5));
++        assertFalse(c.onFrameDecoded(60001, 5));
++    }
++
++    @Test
++    public void givesUpWhenItKeepsFlipping() {
++        boolean gaveUp = false;
++        for (int i = 0; i < HdrPathController.MAX_SHORT_RUNS; i++) {
++            assertFalse(gaveUp);
++            start();
++            c.onFrameDecoded(i, 3);
++            c.onHostHdrMode(false);
++            gaveUp = c.onPathActive(DIRECT);
++        }
++        assertTrue(gaveUp);
++        c.onHostHdrMode(true);
++        assertFalse(c.needsSwitch());
++    }
++
++    @Test
++    public void normalHdrTogglingIsFine() {
++        for (int i = 0; i < 50; i++) {
++            start();
++            c.onFrameDecoded(i, HdrPathController.SHORT_RUN_FRAMES);
++            c.onHostHdrMode(false);
++            assertFalse(c.onPathActive(DIRECT));
++        }
++    }
++}
+diff --git a/app/src/test/java/com/limelight/binding/video/PrerotatedHdrConfigTest.java b/app/src/test/java/com/limelight/binding/video/PrerotatedHdrConfigTest.java
+new file mode 100644
+index 00000000..c2b175c9
+--- /dev/null
++++ b/app/src/test/java/com/limelight/binding/video/PrerotatedHdrConfigTest.java
+@@ -0,0 +1,91 @@
++package com.limelight.binding.video;
++
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertTrue;
++
++import com.limelight.preferences.PreferenceConfiguration;
++
++import org.junit.Test;
++
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++
++public class PrerotatedHdrConfigTest {
++    private static final int LATENCY = PreferenceConfiguration.FRAME_PACING_MIN_LATENCY;
++    private static final float EPSILON = 0.001f;
++
++    private static byte[] metadata(int maxNits, int minTenThousandths) {
++        ByteBuffer b = ByteBuffer.allocate(26).order(ByteOrder.LITTLE_ENDIAN);
++        b.putShort(16, (short) maxNits);
++        b.putShort(18, (short) minTenThousandths);
++        return b.array();
++    }
++
++    @Test
++    public void defaultsChangeNothing() {
++        PrerotatedHdrConfig c = new PrerotatedHdrConfig(203, 0, LATENCY, metadata(1000, 50));
++        assertEquals(203, c.whiteNits, 0);
++        assertEquals(0, c.peakNits, 0);
++        assertEquals(1000, c.metadataMaxNits, EPSILON);
++        assertEquals(0.005, c.metadataMinNits, EPSILON);
++    }
++
++    @Test
++    public void slidersAreKeptInASensibleRange() {
++        assertEquals(80, new PrerotatedHdrConfig(0, 0, LATENCY, null).whiteNits, 0);
++        assertEquals(480, new PrerotatedHdrConfig(9999, 0, LATENCY, null).whiteNits, 0);
++        assertEquals(800, new PrerotatedHdrConfig(203, 800, LATENCY, null).peakNits, 0);
++        // A peak below white would leave no highlights
++        assertEquals(304.5, new PrerotatedHdrConfig(203, 50, LATENCY, null).peakNits, EPSILON);
++        assertEquals(600, new PrerotatedHdrConfig(400, 500, LATENCY, null).peakNits, EPSILON);
++        assertEquals(0, new PrerotatedHdrConfig(203, -1, LATENCY, null).peakNits, 0);
++    }
++
++    @Test
++    public void metadataFollowsWhiteAndPeak() {
++        assertEquals(500, new PrerotatedHdrConfig(203, 0, LATENCY, metadata(500, 0)).metadataMaxNits, EPSILON);
++        assertEquals(2000, new PrerotatedHdrConfig(406, 0, LATENCY, metadata(1000, 0)).metadataMaxNits, EPSILON);
++        assertEquals(800, new PrerotatedHdrConfig(203, 800, LATENCY, metadata(3805, 0)).metadataMaxNits, EPSILON);
++        assertEquals(10000, new PrerotatedHdrConfig(480, 0, LATENCY, metadata(9000, 0)).metadataMaxNits, EPSILON);
++        // Values above 32767 must not come out negative
++        assertEquals(10000, new PrerotatedHdrConfig(203, 0, LATENCY, metadata(40000, 0)).metadataMaxNits, EPSILON);
++    }
++
++    @Test
++    public void missingMetadataMeansUnknown() {
++        assertEquals(0, new PrerotatedHdrConfig(203, 800, LATENCY, null).metadataMaxNits, 0);
++        assertEquals(0, new PrerotatedHdrConfig(203, 800, LATENCY, new byte[4]).metadataMaxNits, 0);
++        assertEquals(0, new PrerotatedHdrConfig(203, 0, LATENCY, metadata(0, 50)).metadataMinNits, 0);
++    }
++
++    @Test
++    public void onlySmoothModesKeepEveryFrame() {
++        assertTrue(new PrerotatedHdrConfig(203, 0, PreferenceConfiguration.FRAME_PACING_MIN_LATENCY, null).lowLatency);
++        assertTrue(new PrerotatedHdrConfig(203, 0, PreferenceConfiguration.FRAME_PACING_BALANCED, null).lowLatency);
++        assertFalse(new PrerotatedHdrConfig(203, 0, PreferenceConfiguration.FRAME_PACING_CAP_FPS, null).lowLatency);
++        assertFalse(new PrerotatedHdrConfig(203, 0, PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS, null).lowLatency);
++    }
++
++    @Test
++    public void transformsToDegrees() {
++        assertEquals(0, PrerotatedHdrConfig.degreesForTransform(1));
++        assertEquals(90, PrerotatedHdrConfig.degreesForTransform(2));
++        assertEquals(180, PrerotatedHdrConfig.degreesForTransform(4));
++        assertEquals(270, PrerotatedHdrConfig.degreesForTransform(8));
++        assertEquals(-1, PrerotatedHdrConfig.degreesForTransform(0x10));
++    }
++
++    @Test
++    public void averagesUseOnlyTheTimeSinceTheSnapshot() {
++        HdrPresenter.Stats a = new HdrPresenter.Stats(new long[] {10, 0, 10000, 20000, 9000, 9, 0, 0, 0, 0, 0, 0, 0, 0});
++        HdrPresenter.Stats b = new HdrPresenter.Stats(new long[] {20, 1, 40000, 60000, 19000, 14, 0, 0, 0, 0, 0, 0, 0, 0});
++        assertEquals(1, a.cpuMsSince(null), EPSILON);
++        assertEquals(3, b.cpuMsSince(a), EPSILON);
++        assertEquals(4, b.wallMsSince(a), EPSILON);
++        assertEquals(2, b.gpuMsSince(a), EPSILON);
++        assertEquals(0, b.cpuMsSince(b), EPSILON);
++        HdrPresenter.Stats none = new HdrPresenter.Stats(new long[] {5, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0});
++        assertEquals(-1, none.gpuMsSince(null), EPSILON);
++    }
++}
+diff --git a/app/src/test/java/com/limelight/binding/video/SkipCounterTest.java b/app/src/test/java/com/limelight/binding/video/SkipCounterTest.java
+new file mode 100644
+index 00000000..2da1122a
+--- /dev/null
++++ b/app/src/test/java/com/limelight/binding/video/SkipCounterTest.java
+@@ -0,0 +1,35 @@
++package com.limelight.binding.video;
++
++import static org.junit.Assert.assertEquals;
++
++import org.junit.Test;
++
++public class SkipCounterTest {
++    private static SkipCounter released(int frames) {
++        SkipCounter counter = new SkipCounter();
++        for (int i = 0; i < frames; i++) {
++            counter.onReleased();
++        }
++        return counter;
++    }
++
++    @Test
++    public void framesOnTheirWayAreNotSkipped() {
++        assertEquals(0, released(SkipCounter.MAX_IN_FLIGHT).update(0, 0));
++        assertEquals(0, released(100).update(100 - SkipCounter.MAX_IN_FLIGHT, 0));
++    }
++
++    @Test
++    public void countsFramesReplacedInTheQueue() {
++        // The presenter only noticed 5 of the 40 frames that went missing
++        assertEquals(40, released(103).update(60, 5));
++        assertEquals(40, released(100).update(60, 40));
++    }
++
++    @Test
++    public void neverGoesDown() {
++        SkipCounter counter = released(100);
++        long before = counter.update(80, 0);
++        assertEquals(before, counter.update(85, 0));
++    }
++}

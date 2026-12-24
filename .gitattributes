@@ -1,0 +1,5 @@
+# Keep these byte-exact on Windows, or the patches and scripts break
+*.patch -text
+*.sh text eol=lf
+gradlew text eol=lf
+*.mp4 binary
